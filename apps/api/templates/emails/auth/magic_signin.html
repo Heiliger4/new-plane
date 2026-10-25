@@ -1,0 +1,9 @@
+{% extends "emails/_layout.html" %}
+{% block title %}Your Eaglelion login code{% endblock %}
+{% block preheader %}Your Eaglelion login code {{ code }} is valid for 10 minutes.{% endblock %}
+{% block heading %}Your login code for Eaglelion{% endblock %}
+{% block content %}
+{% include "emails/_code.html" with code=code %}
+<p style="margin: 0;">This code is valid for the next 10 minutes. Enter it on the sign-in page to complete your login.</p>
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} If you were not expecting a sign-in code, you can safely ignore this message.{% endblock %}

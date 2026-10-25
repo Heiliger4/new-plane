@@ -1,0 +1,124 @@
+{
+  "metadata": {
+    "source": "Production Monitoring & Incident Management System",
+    "endpoint": "/api/v1/incidents/engineer/{engineerId}",
+    "description": "Returns production incidents (P0/P1/P2) attributed to an engineer's deployed work within observation window",
+    "lastUpdated": "2026-10-13T10:30:00Z",
+    "observationWindow": "14 days"
+  },
+  "requiredFields": ["incidentId", "engineerId", "engineerName", "severity"],
+  "evaluationMetric": "severity",
+  "note": "This data comes from external Incident Management platform. Only engineerId, engineerName, and severity are used for KPI calculation. All other fields are informational only.",
+  "incidents": [
+    {
+      "incidentId": "INC-1001",
+      "engineerId": "eng-1",
+      "engineerName": "Alice Chen",
+      "workItemId": "wi-101",
+      "title": "Wallet Transfer API High Latency",
+      "priority": "P1",
+      "severity": "Major",
+      "status": "Resolved",
+      "detectedDate": "2026-09-10T22:15:00Z",
+      "resolvedDate": "2026-09-11T02:45:00Z",
+      "mttr": 270,
+      "impactedUsers": 1250,
+      "rootCause": "Database connection pool exhaustion under load spike",
+      "assignee": "eng-1",
+      "oncallEngineer": "eng-1"
+    },
+    {
+      "incidentId": "INC-1002",
+      "engineerId": "eng-1",
+      "engineerName": "Alice Chen",
+      "workItemId": "wi-106",
+      "title": "OAuth Token Refresh Service Outage",
+      "priority": "P0",
+      "severity": "Critical",
+      "status": "Resolved",
+      "detectedDate": "2026-09-28T18:30:00Z",
+      "resolvedDate": "2026-09-28T19:15:00Z",
+      "mttr": 45,
+      "impactedUsers": 5420,
+      "rootCause": "Token cache invalidation logic triggered cascading failures",
+      "assignee": "eng-1",
+      "oncallEngineer": "eng-5"
+    },
+    {
+      "incidentId": "INC-1003",
+      "engineerId": "eng-2",
+      "engineerName": "Bob Martinez",
+      "workItemId": "wi-102",
+      "title": "Audit Trail Service Slow Writes",
+      "priority": "P2",
+      "severity": "Minor",
+      "status": "Resolved",
+      "detectedDate": "2026-09-13T14:20:00Z",
+      "resolvedDate": "2026-09-13T16:00:00Z",
+      "mttr": 100,
+      "impactedUsers": 0,
+      "rootCause": "Index rebuild job running during peak hours",
+      "assignee": "eng-2",
+      "oncallEngineer": "eng-2"
+    },
+    {
+      "incidentId": "INC-1004",
+      "engineerId": "eng-5",
+      "engineerName": "Elena Popov",
+      "workItemId": "wi-105",
+      "title": "Kubernetes Cluster Node Failure",
+      "priority": "P1",
+      "severity": "Major",
+      "status": "Resolved",
+      "detectedDate": "2026-09-24T03:45:00Z",
+      "resolvedDate": "2026-09-24T05:30:00Z",
+      "mttr": 105,
+      "impactedUsers": 3200,
+      "rootCause": "Auto-scaling policy triggered aggressive pod eviction",
+      "assignee": "eng-5",
+      "oncallEngineer": "eng-5"
+    }
+  ],
+  "priorityLevels": [
+    {
+      "priority": "P0",
+      "label": "Critical Outage",
+      "deduction": 25,
+      "description": "Complete service unavailability affecting all users",
+      "sla": "15 minutes response time, 1 hour resolution target"
+    },
+    {
+      "priority": "P1",
+      "label": "Major Degradation",
+      "deduction": 10,
+      "description": "Significant performance degradation or partial feature unavailability",
+      "sla": "30 minutes response time, 4 hours resolution target"
+    },
+    {
+      "priority": "P2",
+      "label": "Minor Incident",
+      "deduction": 5,
+      "description": "Non-critical issue with limited user impact or workaround available",
+      "sla": "2 hours response time, 24 hours resolution target"
+    },
+    {
+      "priority": "P3",
+      "label": "Low Impact",
+      "deduction": 0,
+      "description": "Minimal impact, cosmetic issue, or informational alert",
+      "sla": "Best effort, no SLA"
+    }
+  ],
+  "calculationFormula": {
+    "baseline": 100,
+    "deductions": "Score = max(0, 100 - (Critical_count × 25) - (Major_count × 10) - (Minor_count × 5))",
+    "observationWindow": "14 days rolling window from task completion date",
+    "note": "Evaluation is based solely on incident severity. All other fields are informational."
+  },
+  "apiNotes": {
+    "authentication": "Requires Bearer token in Authorization header",
+    "rateLimit": "50 requests per minute per API key",
+    "filtering": "Supports ?priority=P0,P1&startDate=2026-09-01&endDate=2026-10-01&workItemId=wi-101",
+    "attribution": "Incidents are attributed to the engineer responsible for the deployed work item that caused the issue"
+  }
+}

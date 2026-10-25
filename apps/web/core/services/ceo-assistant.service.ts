@@ -1,0 +1,74 @@
+import { API_BASE_URL } from "@plane/constants";
+import { APIService } from "@/services/api.service";
+
+export type TAssistantConversation = { id: string; title: string; last_message_at: string };
+
+export type TAssistantMessage = { id: string; role: "user" | "assistant"; text: string; created_at: string };
+
+export type TAssistantAnswer = { reply: string; conversation: TAssistantConversation };
+
+export type TAssistantRule = { id: string; title: string; content: string; is_active: boolean; updated_at: string };
+
+export type TAssistantRuleInput = Partial<Pick<TAssistantRule, "title" | "content" | "is_active">>;
+
+/** Griffin, the C-Suite's read-only AI assistant: questions, saved conversations and the admins' knowledge base. */
+export class CEOAssistantService extends APIService {
+  constructor() {
+    super(API_BASE_URL);
+  }
+
+  private base(workspaceSlug: string) {
+    return `/api/workspaces/${workspaceSlug}/assistant`;
+  }
+
+  private unwrap<T>(request: Promise<{ data: T }>): Promise<T> {
+    return request
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  ask(workspaceSlug: string, question: string, conversationId?: string | null): Promise<TAssistantAnswer> {
+    return this.unwrap(
+      this.post(`${this.base(workspaceSlug)}/ask/`, { question, conversation_id: conversationId ?? undefined })
+    );
+  }
+
+  listConversations(workspaceSlug: string): Promise<TAssistantConversation[]> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug)}/conversations/`));
+  }
+
+  getConversation(
+    workspaceSlug: string,
+    conversationId: string
+  ): Promise<TAssistantConversation & { messages: TAssistantMessage[] }> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug)}/conversations/${conversationId}/`));
+  }
+
+  renameConversation(workspaceSlug: string, conversationId: string, title: string): Promise<TAssistantConversation> {
+    return this.unwrap(this.patch(`${this.base(workspaceSlug)}/conversations/${conversationId}/`, { title }));
+  }
+
+  deleteConversation(workspaceSlug: string, conversationId: string): Promise<void> {
+    return this.unwrap(this.delete(`${this.base(workspaceSlug)}/conversations/${conversationId}/`));
+  }
+
+  listRules(workspaceSlug: string): Promise<TAssistantRule[]> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug)}/rules/`));
+  }
+
+  createRule(workspaceSlug: string, data: TAssistantRuleInput): Promise<TAssistantRule> {
+    return this.unwrap(this.post(`${this.base(workspaceSlug)}/rules/`, data));
+  }
+
+  updateRule(workspaceSlug: string, ruleId: string, data: TAssistantRuleInput): Promise<TAssistantRule> {
+    return this.unwrap(this.patch(`${this.base(workspaceSlug)}/rules/${ruleId}/`, data));
+  }
+
+  deleteRule(workspaceSlug: string, ruleId: string): Promise<void> {
+    return this.unwrap(this.delete(`${this.base(workspaceSlug)}/rules/${ruleId}/`));
+  }
+}
+
+export const ceoAssistantService = new CEOAssistantService();

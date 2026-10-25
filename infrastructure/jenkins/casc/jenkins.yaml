@@ -1,0 +1,53 @@
+# Jenkins configured as code (Configuration as Code plugin): applied at every start, so nothing is set up by hand.
+jenkins:
+  systemMessage: "Eaglelion CI: the pipeline is infrastructure/jenkins/Jenkinsfile"
+  # one build at a time: the checks need most of this machine's memory
+  numExecutors: 1
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        # the password comes from Vault (secret/eaglelion/<environment>/jenkins), via scripts/start.py
+        - id: "admin"
+          name: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  disableRememberMe: true
+  markupFormatter: "plainText"
+  # no inbound agents: builds run on this controller only
+  slaveAgentPort: -1
+  # protection against cross-site request forgery (on by default; kept explicit)
+  crumbIssuer: "standard"
+
+unclassified:
+  location:
+    url: "http://127.0.0.1:8080/"
+
+jobs:
+  - script: >
+      pipelineJob('eaglelion') {
+        description('Every check on main: secrets, code scanning, dependencies, images, tests, lint, format, types.')
+        logRotator { numToKeep(30) }
+        properties {
+          pipelineTriggers {
+            triggers {
+              pollSCM { scmpoll_spec('H/2 * * * *') }
+            }
+          }
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('file:///repos/plane-custom.git') }
+                branch('*/main')
+              }
+            }
+            scriptPath('infrastructure/jenkins/Jenkinsfile')
+            lightweight(false)
+          }
+        }
+      }

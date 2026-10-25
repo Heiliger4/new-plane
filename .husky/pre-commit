@@ -1,0 +1,25 @@
+# Secret scanning of the staged changes (CI scans every push too). Uses gitleaks if installed, otherwise its
+# pinned Docker image; refuses the commit when neither is available (set SKIP_GITLEAKS=1 to bypass knowingly).
+GITLEAKS_IMAGE="zricethezav/gitleaks:v8.24.3"
+leak_message="gitleaks found what looks like a secret in the staged changes. Remove it (use environment variables) and commit again."
+if [ "${SKIP_GITLEAKS:-}" = "1" ]; then
+  echo "warning: SKIP_GITLEAKS=1, staged changes weren't scanned for secrets"
+elif command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner -c security/config/gitleaks.toml || {
+    echo "$leak_message"
+    exit 1
+  }
+elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  # a git worktree keeps its git data in the main checkout: mount that too (at the same path) so it can be scanned
+  GIT_COMMON_DIR="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -v "$GIT_COMMON_DIR:$GIT_COMMON_DIR:ro" -w /repo \
+    "$GITLEAKS_IMAGE" git --pre-commit --staged --redact --no-banner -c security/config/gitleaks.toml /repo || {
+    echo "$leak_message"
+    exit 1
+  }
+else
+  echo "gitleaks isn't installed and Docker isn't available, so staged changes can't be scanned for secrets."
+  echo "Install gitleaks (https://github.com/gitleaks/gitleaks#installing) or commit with SKIP_GITLEAKS=1 to bypass."
+  exit 1
+fi
+pnpm lint-staged

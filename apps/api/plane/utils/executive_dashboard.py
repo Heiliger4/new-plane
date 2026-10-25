@@ -1,0 +1,662 @@
+"""
+Read-only aggregations for the Executive Dashboard. Every figure comes from the built-in work items,
+sprints (cycles), modules and teamspaces, and is limited to what the viewer can already see in Eaglelion.
+
+Counting rules, used everywhere:
+- A work item counts when it is not a draft, not deleted and not in triage. Archived items still count
+  (Eaglelion archives completed work automatically).
+- Cancelled items are reported separately and are not part of "total" or the completion percentage.
+- Completion % = completed / total × 100, or None when total is 0 (shown as "no data", never 0%).
+- Overdue = has a due date before today and is not completed or cancelled.
+- Blocked = has an unfinished "blocked by" relation.
+"""
+
+# Python imports
+from collections import defaultdict
+
+# Django imports
+from django.db.models import Count, Exists, OuterRef, Q
+from django.utils import timezone
+
+# Module imports
+from plane.db.models import (
+    GlobalTeamMember,
+    Cycle,
+    CycleIssue,
+    Issue,
+    IssueAssignee,
+    IssueRelation,
+    Module,
+    ModuleIssue,
+    Project,
+    ProjectMember,
+    ProjectTeam,
+    ProjectTeamMember,
+    WorkspaceMember,
+)
+from plane.db.models.state import StateGroup
+
+ADMIN, MEMBER, GUEST = 20, 15, 5
+DONE_GROUPS = (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value)
+
+
+# ---------------------------------------------------------------- visibility
+
+
+def visible_project_ids(user, workspace):
+    """
+    Projects whose work the viewer may see in aggregate: active, non-archived projects they are an active
+    member of. Guests only count when the project lets guests see all features, as in Eaglelion itself.
+    """
+    memberships = ProjectMember.objects.filter(
+        member=user,
+        workspace=workspace,
+        is_active=True,
+        project__archived_at__isnull=True,
+        project__deleted_at__isnull=True,
+    ).values_list("project_id", "role", "project__guest_view_all_features")
+    return [
+        project_id
+        for project_id, role, guests_see_all in memberships
+        if role >= MEMBER or (role == GUEST and guests_see_all)
+    ]
+
+
+def visible_teamspaces(user, workspace):
+    """Teamspaces in projects where the viewer is a non-guest member (the same rule as the teamspace pages)."""
+    project_ids = ProjectMember.objects.filter(
+        member=user,
+        workspace=workspace,
+        is_active=True,
+        role__gte=MEMBER,
+        project__archived_at__isnull=True,
+        project__deleted_at__isnull=True,
+        project__teamspace_view=True,
+    ).values("project_id")
+    return ProjectTeam.objects.filter(workspace=workspace, project_id__in=project_ids).select_related("project")
+
+
+# ---------------------------------------------------------------- counting
+
+
+def work_items(**filters):
+    return Issue.objects.filter(is_draft=False, **filters).exclude(state__group=StateGroup.TRIAGE.value)
+
+
+def blocked_condition(outer="pk"):
+    return Exists(
+        IssueRelation.objects.filter(
+            issue_id=OuterRef(outer),
+            relation_type="blocked_by",
+            deleted_at__isnull=True,
+            related_issue__deleted_at__isnull=True,
+        ).exclude(related_issue__state__group__in=DONE_GROUPS)
+    )
+
+
+def stats_aggregates(prefix=""):
+    """Counts over work items; `prefix` reaches the item from a link row (e.g. "issue__" from CycleIssue)."""
+    today = timezone.localdate()
+    item_id = f"{prefix}id"
+    group = f"{prefix}state__group"
+    open_item = ~Q(**{f"{group}__in": DONE_GROUPS})
+    return {
+        "all": Count(item_id, distinct=True),
+        "cancelled": Count(item_id, distinct=True, filter=Q(**{group: StateGroup.CANCELLED.value})),
+        "completed": Count(item_id, distinct=True, filter=Q(**{group: StateGroup.COMPLETED.value})),
+        "in_progress": Count(item_id, distinct=True, filter=Q(**{group: StateGroup.STARTED.value})),
+        "not_started": Count(
+            item_id,
+            distinct=True,
+            filter=Q(**{f"{group}__in": (StateGroup.BACKLOG.value, StateGroup.UNSTARTED.value)}),
+        ),
+        "overdue": Count(item_id, distinct=True, filter=Q(**{f"{prefix}target_date__lt": today}) & open_item),
+        "blocked": Count(item_id, distinct=True, filter=Q(is_blocked=True) & open_item),
+    }
+
+
+def percentage(completed, total):
+    return None if not total else round(completed / total * 100, 1)
+
+
+def finish_stats(raw):
+    total = raw["all"] - raw["cancelled"]
+    return {
+        "total": total,
+        "completed": raw["completed"],
+        "in_progress": raw["in_progress"],
+        "not_started": raw["not_started"],
+        "remaining": total - raw["completed"],
+        "cancelled": raw["cancelled"],
+        "overdue": raw["overdue"],
+        "blocked": raw["blocked"],
+        "completion": percentage(raw["completed"], total),
+    }
+
+
+def empty_raw():
+    return {"all": 0, "cancelled": 0, "completed": 0, "in_progress": 0, "not_started": 0, "overdue": 0, "blocked": 0}
+
+
+def grouped_stats(queryset, group_field, prefix="", outer="pk"):
+    """
+    {group value: stats}. `queryset` is either work items (group by e.g. "project_id") or link rows such as
+    CycleIssue / ModuleIssue / IssueAssignee with prefix="issue__" and outer="issue_id", so each item is
+    counted once per group and never multiplied by joins.
+    """
+    rows = (
+        queryset.annotate(is_blocked=blocked_condition(outer))
+        .values(group_field)
+        .annotate(**stats_aggregates(prefix))
+        .order_by()
+    )
+    return {row[group_field]: finish_stats(row) for row in rows}
+
+
+def single_stats(queryset):
+    raw = queryset.annotate(is_blocked=blocked_condition()).aggregate(**stats_aggregates())
+    return finish_stats({key: value or 0 for key, value in raw.items()})
+
+
+def empty_stats():
+    return finish_stats(empty_raw())
+
+
+# ---------------------------------------------------------------- sprints & modules
+
+
+def cycle_status(cycle, now=None):
+    now = now or timezone.now()
+    if not cycle.start_date or not cycle.end_date:
+        return "draft"
+    if cycle.end_date < now:
+        return "completed"
+    if cycle.start_date > now:
+        return "upcoming"
+    return "current"
+
+
+def cycle_items(cycle_ids):
+    return work_items(
+        id__in=CycleIssue.objects.filter(cycle_id__in=cycle_ids, deleted_at__isnull=True).values("issue_id")
+    )
+
+
+def module_items(module_ids):
+    return work_items(
+        id__in=ModuleIssue.objects.filter(module_id__in=module_ids, deleted_at__isnull=True).values("issue_id")
+    )
+
+
+def cycle_stats_by_id(cycle_ids):
+    links = CycleIssue.objects.filter(cycle_id__in=cycle_ids, deleted_at__isnull=True, issue__in=work_items())
+    return grouped_stats(links, "cycle_id", prefix="issue__", outer="issue_id")
+
+
+def module_stats_by_id(module_ids):
+    links = ModuleIssue.objects.filter(module_id__in=module_ids, deleted_at__isnull=True, issue__in=work_items())
+    return grouped_stats(links, "module_id", prefix="issue__", outer="issue_id")
+
+
+def serialize_cycle(cycle, stats, now=None):
+    return {
+        "id": str(cycle.id),
+        "name": cycle.name,
+        "status": cycle_status(cycle, now),
+        "start_date": cycle.start_date,
+        "end_date": cycle.end_date,
+        "stats": stats or empty_stats(),
+    }
+
+
+def serialize_module(module, stats):
+    return {
+        "id": str(module.id),
+        "name": module.name,
+        "status": module.status,
+        "start_date": module.start_date,
+        "target_date": module.target_date,
+        "lead_id": str(module.lead_id) if module.lead_id else None,
+        "stats": stats or empty_stats(),
+    }
+
+
+def project_cycles(project_ids):
+    return Cycle.objects.filter(project_id__in=project_ids, archived_at__isnull=True).order_by("-start_date", "name")
+
+
+def project_modules(project_ids):
+    return Module.objects.filter(project_id__in=project_ids, archived_at__isnull=True).order_by("sort_order", "name")
+
+
+def health(stats):
+    """
+    A project's status, derived from its work (Eaglelion projects have no status field): not_started (nothing
+    done or under way yet), in_progress, or completed. Overdue and blocked work is reported alongside,
+    not as a status.
+    """
+    if not stats["total"] or (stats["completed"] == 0 and stats["in_progress"] == 0):
+        return "not_started"
+    if stats["remaining"] == 0:
+        return "completed"
+    return "in_progress"
+
+
+def sprint_summary(sprints):
+    """Sprints delivered so far out of all dated sprints."""
+    dated = [sprint for sprint in sprints if sprint["status"] != "draft"]
+    return {
+        "completed": sum(1 for sprint in dated if sprint["status"] == "completed"),
+        "total": len(dated),
+    }
+
+
+# ---------------------------------------------------------------- overview
+
+
+def project_overview(user, workspace):
+    project_ids = visible_project_ids(user, workspace)
+    projects = list(Project.objects.filter(id__in=project_ids).order_by("name"))
+    stats = grouped_stats(work_items(project_id__in=project_ids), "project_id")
+    now = timezone.now()
+
+    cycles = list(project_cycles(project_ids))
+    cycle_stats = cycle_stats_by_id([cycle.id for cycle in cycles])
+    cycles_by_project = defaultdict(list)
+    for cycle in cycles:
+        cycles_by_project[cycle.project_id].append(serialize_cycle(cycle, cycle_stats.get(cycle.id), now))
+
+    modules = list(project_modules(project_ids))
+    module_stats = module_stats_by_id([module.id for module in modules])
+    modules_by_project = defaultdict(list)
+    for module in modules:
+        modules_by_project[module.project_id].append(serialize_module(module, module_stats.get(module.id)))
+
+    team_counts = dict(
+        ProjectTeam.objects.filter(project_id__in=project_ids)
+        .values("project_id")
+        .annotate(total=Count("id"))
+        .values_list("project_id", "total")
+    )
+    people_counts = dict(
+        ProjectMember.objects.filter(project_id__in=project_ids, is_active=True, role__gte=MEMBER, member__is_bot=False)
+        .values("project_id")
+        .annotate(total=Count("member_id", distinct=True))
+        .values_list("project_id", "total")
+    )
+
+    rows = []
+    for project in projects:
+        project_stats = stats.get(project.id) or empty_stats()
+        project_cycles_list = cycles_by_project.get(project.id, [])
+        current = [cycle for cycle in project_cycles_list if cycle["status"] == "current"]
+        upcoming = sorted(
+            (cycle for cycle in project_cycles_list if cycle["status"] == "upcoming"),
+            key=lambda cycle: cycle["start_date"],
+        )
+        rows.append(
+            {
+                "id": str(project.id),
+                "name": project.name,
+                "identifier": project.identifier,
+                "logo_props": project.logo_props,
+                "project_lead_id": str(project.project_lead_id) if project.project_lead_id else None,
+                "cycles_enabled": project.cycle_view,
+                "modules_enabled": project.module_view,
+                "status": health(project_stats),
+                "stats": project_stats,
+                "current_sprint": current[0] if current else None,
+                "next_sprint": upcoming[0] if upcoming else None,
+                "sprint_count": len(project_cycles_list),
+                "sprints_delivered": sprint_summary(project_cycles_list),
+                "delivery": delivery_metrics(project_cycles_list),
+                "recent_sprints": recent_sprints(project_cycles_list),
+                "people_count": people_counts.get(project.id, 0),
+                "teamspace_count": team_counts.get(project.id, 0),
+                "modules": modules_by_project.get(project.id, []),
+            }
+        )
+    return rows
+
+
+def recent_sprints(sprints, limit=6):
+    """The last finished sprints, oldest first, for a delivery trend."""
+    finished = sorted(
+        (sprint for sprint in sprints if sprint["status"] == "completed"), key=lambda sprint: sprint["end_date"]
+    )
+    return finished[-limit:]
+
+
+def delivery_metrics(sprints):
+    """
+    How a project delivers sprint by sprint, for comparing projects: work items completed per finished
+    sprint (velocity) and the average completion of finished sprints. None when no sprint has finished.
+    """
+    finished = [sprint for sprint in sprints if sprint["status"] == "completed"]
+    if not finished:
+        return {"velocity": None, "average_sprint_completion": None, "finished_sprints": 0}
+    completions = [sprint["stats"]["completion"] for sprint in finished if sprint["stats"]["completion"] is not None]
+    return {
+        "velocity": round(sum(sprint["stats"]["completed"] for sprint in finished) / len(finished), 1),
+        "average_sprint_completion": round(sum(completions) / len(completions), 1) if completions else None,
+        "finished_sprints": len(finished),
+    }
+
+
+def project_detail(project):
+    now = timezone.now()
+    cycles = list(project_cycles([project.id]))
+    cycle_stats = cycle_stats_by_id([cycle.id for cycle in cycles])
+    modules = list(project_modules([project.id]))
+    module_stats = module_stats_by_id([module.id for module in modules])
+    project_stats = single_stats(work_items(project_id=project.id))
+    sprints = [serialize_cycle(cycle, cycle_stats.get(cycle.id), now) for cycle in cycles]
+    return {
+        "id": str(project.id),
+        "name": project.name,
+        "identifier": project.identifier,
+        "logo_props": project.logo_props,
+        "status": health(project_stats),
+        "stats": project_stats,
+        "cycles_enabled": project.cycle_view,
+        "modules_enabled": project.module_view,
+        "sprints": sprints,
+        "sprints_delivered": sprint_summary(sprints),
+        "modules": [serialize_module(module, module_stats.get(module.id)) for module in modules],
+    }
+
+
+def serialize_work_item(item):
+    """A work item as a dashboard row; needs `state` and `project` selected."""
+    return {
+        "id": str(item.id),
+        "name": item.name,
+        "identifier": f"{item.project.identifier}-{item.sequence_id}",
+        "project_id": str(item.project_id),
+        "state_name": item.state.name if item.state else None,
+        "state_group": item.state.group if item.state else None,
+        "target_date": item.target_date,
+    }
+
+
+def item_breakdown(queryset, limit=25):
+    """Per-assignee stats plus the overdue and blocked items, for a single sprint or module."""
+    today = timezone.localdate()
+    by_assignee = grouped_stats(
+        IssueAssignee.objects.filter(issue__in=queryset, deleted_at__isnull=True),
+        "assignee_id",
+        prefix="issue__",
+        outer="issue_id",
+    )
+    unassigned = single_stats(
+        queryset.filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"), deleted_at__isnull=True)))
+    )
+    open_items = queryset.exclude(state__group__in=DONE_GROUPS).select_related("state", "project")
+
+    def serialize_items(items):
+        return [serialize_work_item(item) for item in items[:limit]]
+
+    return {
+        "stats": single_stats(queryset),
+        "assignees": sorted(
+            ({"member_id": str(member_id), "stats": stats} for member_id, stats in by_assignee.items() if member_id),
+            key=lambda row: -row["stats"]["total"],
+        ),
+        "unassigned": unassigned,
+        "overdue_items": serialize_items(open_items.filter(target_date__lt=today).order_by("target_date")),
+        "blocked_items": serialize_items(
+            open_items.annotate(is_blocked=blocked_condition()).filter(is_blocked=True).order_by("sequence_id")
+        ),
+    }
+
+
+# ---------------------------------------------------------------- teamspaces & workload
+
+
+def assigned_to(member_ids):
+    return IssueAssignee.objects.filter(assignee_id__in=member_ids, deleted_at__isnull=True).values("issue_id")
+
+
+def team_member_ids(team):
+    return list(ProjectTeamMember.objects.filter(team=team).values_list("member_id", flat=True))
+
+
+def member_roles(workspace, member_ids):
+    """Job title (company role) when set, else the workspace role name, per member."""
+    from plane.utils.permissions.access import effective_role, ensure_roles
+
+    roles_by_key = {role.key: role for role in ensure_roles(workspace.id)}
+    result = {}
+    for member in WorkspaceMember.objects.filter(
+        workspace=workspace, member_id__in=member_ids, is_active=True
+    ).select_related("custom_role"):
+        role = effective_role(member, roles_by_key)
+        result[member.member_id] = (member.company_role or "").strip() or (role.name if role else "")
+    return result
+
+
+def teamspace_summary(team, member_ids=None):
+    """A teamspace with its lead, members and each person's work in the teamspace's project."""
+    member_ids = team_member_ids(team) if member_ids is None else member_ids
+    items = work_items(project_id=team.project_id, id__in=assigned_to(member_ids))
+    per_member = grouped_stats(
+        IssueAssignee.objects.filter(
+            assignee_id__in=member_ids,
+            deleted_at__isnull=True,
+            issue__in=work_items(project_id=team.project_id),
+        ),
+        "assignee_id",
+        prefix="issue__",
+        outer="issue_id",
+    )
+    titles = member_roles(team.workspace, member_ids)
+    members = [
+        {
+            "member_id": str(member_id),
+            "is_lead": member_id == team.lead_id,
+            "role": titles.get(member_id, ""),
+            "stats": per_member.get(member_id) or empty_stats(),
+        }
+        for member_id in member_ids
+    ]
+    members.sort(key=lambda member: (not member["is_lead"], -member["stats"]["total"]))
+    return {
+        "id": str(team.id),
+        "name": team.name,
+        "logo_props": team.logo_props,
+        "project_id": str(team.project_id),
+        "project_name": team.project.name,
+        "lead_id": str(team.lead_id) if team.lead_id else None,
+        "member_ids": [str(member_id) for member_id in member_ids],
+        "members": members,
+        "stats": single_stats(items) if member_ids else empty_stats(),
+    }
+
+
+def people_overview(user, workspace, member_ids=None):
+    """
+    Everyone's work across all the projects the viewer can see: totals per person and per project,
+    plus their teamspaces. A developer on several projects shows their whole load in one place.
+
+    Every active workspace member is listed, including people with no assigned work (idle) and people
+    in no visible project or teamspace, so those gaps can be found too. A project a person belongs to
+    but has no work in is listed with empty stats.
+    """
+    project_ids = visible_project_ids(user, workspace)
+    links = IssueAssignee.objects.filter(
+        deleted_at__isnull=True,
+        assignee__is_bot=False,
+        issue__in=work_items(project_id__in=project_ids),
+    )
+    workspace_members = WorkspaceMember.objects.filter(workspace=workspace, is_active=True, member__is_bot=False)
+    memberships = ProjectMember.objects.filter(
+        project_id__in=project_ids, is_active=True, member__is_bot=False, deleted_at__isnull=True
+    )
+    if member_ids is not None:
+        links = links.filter(assignee_id__in=member_ids)
+        workspace_members = workspace_members.filter(member_id__in=member_ids)
+        memberships = memberships.filter(member_id__in=member_ids)
+    totals = grouped_stats(links, "assignee_id", prefix="issue__", outer="issue_id")
+    per_project = (
+        links.annotate(is_blocked=blocked_condition("issue_id"))
+        .values("assignee_id", "issue__project_id", "issue__project__name")
+        .annotate(**stats_aggregates("issue__"))
+        .order_by()
+    )
+    projects_by_member = defaultdict(dict)
+    for row in per_project:
+        projects_by_member[row["assignee_id"]][str(row["issue__project_id"])] = {
+            "project_id": str(row["issue__project_id"]),
+            "project_name": row["issue__project__name"],
+            "stats": finish_stats(row),
+        }
+    for member_id, project_id, project_name in memberships.values_list("member_id", "project_id", "project__name"):
+        projects_by_member[member_id].setdefault(
+            str(project_id), {"project_id": str(project_id), "project_name": project_name, "stats": empty_stats()}
+        )
+    teams_by_member = defaultdict(list)
+    for member_id, team_id, team_name, lead_id, team_project_id in ProjectTeamMember.objects.filter(
+        team__in=visible_teamspaces(user, workspace)
+    ).values_list("member_id", "team_id", "team__name", "team__lead_id", "team__project_id"):
+        teams_by_member[member_id].append(
+            {
+                "id": str(team_id),
+                "name": team_name,
+                "is_lead": member_id == lead_id,
+                "project_id": str(team_project_id),
+            }
+        )
+    # the workspace-wide teamspace each person belongs to (Frontend, Backend...), as in Settings
+    global_team_of = {
+        member_id: {"id": str(team_id), "name": name}
+        for member_id, team_id, name in GlobalTeamMember.objects.filter(workspace=workspace).values_list(
+            "member_id", "team_id", "team__name"
+        )
+    }
+    everyone = set(workspace_members.values_list("member_id", flat=True)) | {pid for pid in totals if pid}
+    titles = member_roles(workspace, list(everyone))
+    people = [
+        {
+            "member_id": str(member_id),
+            "role": titles.get(member_id, ""),
+            "stats": totals.get(member_id) or empty_stats(),
+            "projects": sorted(
+                projects_by_member[member_id].values(),
+                key=lambda item: (-item["stats"]["total"], item["project_name"]),
+            ),
+            "teamspaces": teams_by_member.get(member_id, []),
+            "global_team": global_team_of.get(member_id),
+        }
+        for member_id in everyone
+    ]
+    people.sort(key=lambda person: (-person["stats"]["remaining"], -person["stats"]["total"], person["member_id"]))
+    return people
+
+
+def all_projects_summary(person):
+    """A person's open work across every visible project, for spotting people stretched over projects."""
+    if person is None:
+        return {"open": 0, "total": 0, "completed": 0, "project_count": 0}
+    return {
+        "open": person["stats"]["remaining"],
+        "total": person["stats"]["total"],
+        "completed": person["stats"]["completed"],
+        # projects they have work in, not every project they belong to
+        "project_count": sum(1 for project in person["projects"] if project["stats"]["total"]),
+    }
+
+
+def member_sprint_items(team, cycle, member_id):
+    """
+    The items in a sprint assigned to one teamspace member, the same set their workload row counts
+    (cancelled excluded): open work first, soonest due first.
+    """
+    in_sprint = cycle_items([cycle.id]).filter(project_id=team.project_id)
+    items = (
+        in_sprint.exclude(state__group=StateGroup.CANCELLED.value)
+        .filter(id__in=assigned_to([member_id]))
+        .select_related("state", "project")
+        .annotate(is_blocked=blocked_condition())
+    )
+    today = timezone.localdate()
+    rows = []
+    for item in items:
+        done = item.state is not None and item.state.group in DONE_GROUPS
+        rows.append(
+            {
+                **serialize_work_item(item),
+                "priority": item.priority,
+                "is_overdue": bool(item.target_date and item.target_date < today and not done),
+                "is_blocked": bool(item.is_blocked and not done),
+            }
+        )
+    rows.sort(
+        key=lambda row: (
+            row["state_group"] in DONE_GROUPS,
+            row["target_date"] is None,
+            row["target_date"] or today,
+            row["identifier"],
+        )
+    )
+    return rows
+
+
+def sprint_workload(team, cycle, viewer=None):
+    """
+    Each teamspace member's work in one sprint: items in the sprint assigned to them, and how many are
+    completed. An item with several assignees counts once for each of them, and once in the team total.
+    """
+    member_ids = team_member_ids(team)
+    in_sprint = cycle_items([cycle.id]).filter(project_id=team.project_id)
+    rows = (
+        IssueAssignee.objects.filter(
+            issue__in=in_sprint.exclude(state__group=StateGroup.CANCELLED.value),
+            assignee_id__in=member_ids,
+            deleted_at__isnull=True,
+        )
+        .values("assignee_id")
+        .annotate(
+            assigned=Count("issue_id", distinct=True),
+            completed=Count("issue_id", distinct=True, filter=Q(issue__state__group=StateGroup.COMPLETED.value)),
+            in_progress=Count("issue_id", distinct=True, filter=Q(issue__state__group=StateGroup.STARTED.value)),
+            overdue=Count(
+                "issue_id",
+                distinct=True,
+                filter=Q(issue__target_date__lt=timezone.localdate()) & ~Q(issue__state__group__in=DONE_GROUPS),
+            ),
+        )
+        .order_by()
+    )
+    by_member = {row["assignee_id"]: row for row in rows}
+    titles = member_roles(team.workspace, member_ids)
+    across = (
+        {person["member_id"]: person for person in people_overview(viewer, team.workspace, member_ids)}
+        if viewer is not None
+        else {}
+    )
+    people = []
+    for member_id in member_ids:
+        row = by_member.get(member_id) or {}
+        assigned = row.get("assigned", 0)
+        completed = row.get("completed", 0)
+        people.append(
+            {
+                "member_id": str(member_id),
+                "is_lead": member_id == team.lead_id,
+                "role": titles.get(member_id, ""),
+                "assigned": assigned,
+                "completed": completed,
+                "in_progress": row.get("in_progress", 0),
+                "overdue": row.get("overdue", 0),
+                "completion": percentage(completed, assigned),
+                "all_projects": all_projects_summary(across.get(str(member_id))),
+            }
+        )
+    people.sort(key=lambda person: (not person["is_lead"], -person["assigned"]))
+    team_items = in_sprint.filter(id__in=assigned_to(member_ids))
+    return {
+        "team": {"id": str(team.id), "name": team.name, "lead_id": str(team.lead_id) if team.lead_id else None},
+        "sprint": serialize_cycle(cycle, None),
+        "members": people,
+        "team_stats": single_stats(team_items),
+    }

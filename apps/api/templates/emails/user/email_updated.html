@@ -1,0 +1,8 @@
+{% extends "emails/_layout.html" %}
+{% block title %}Your Eaglelion email address was updated{% endblock %}
+{% block preheader %}Your Eaglelion email address is now {{ email }}.{% endblock %}
+{% block heading %}Your email address was updated{% endblock %}
+{% block content %}
+<p style="margin: 0;">You've updated the email address for your Eaglelion account to <strong style="color: #560d21;">{{ email }}</strong>. Use this address to sign in from now on.</p>
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} If you didn't make this change, contact your Eaglelion administrator right away.{% endblock %}

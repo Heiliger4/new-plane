@@ -1,0 +1,10 @@
+{% extends "emails/_layout.html" %}
+{% block title %}A webhook was turned off{% endblock %}
+{% block preheader %}{{ message }}{% endblock %}
+{% block heading %}A webhook was turned off{% endblock %}
+{% block content %}
+<p style="margin: 0;">{{ message }}</p>
+{% include "emails/_button.html" with url=webhook_url label="View webhook" %}
+{% include "emails/_link_fallback.html" with url=webhook_url %}
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} Please delete it if you aren't the intended recipient.{% endblock %}

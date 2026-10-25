@@ -1,0 +1,71 @@
+# Django imports
+from typing import Any
+from django.core.management import BaseCommand, CommandError
+
+# Module imports
+from plane.db.models import (
+    User,
+    WorkspaceMember,
+    ProjectMember,
+    Project,
+    ProjectUserProperty,
+)
+
+
+class Command(BaseCommand):
+    help = "Add a member to a project. If present in the workspace"
+
+    def add_arguments(self, parser):
+        # Positional argument
+        parser.add_argument("--project_id", type=str, nargs="?", help="Project ID")
+        parser.add_argument("--user_email", type=str, nargs="?", help="User Email")
+        parser.add_argument("--role", type=int, nargs="?", help="Role of the user in the project")
+
+    def handle(self, *args: Any, **options: Any):
+        try:
+            if not options["project_id"]:
+                raise CommandError("Project ID is required")
+            if not options["user_email"]:
+                raise CommandError("User Email is required")
+
+            project_id = options["project_id"]
+            user_email = options["user_email"]
+            # Member unless a role is given; never above what the workspace role allows
+            role = options.get("role") or 15
+            if role not in (5, 15, 20):
+                raise CommandError("Role must be 5 (guest), 15 (member) or 20 (admin)")
+
+            user = User.objects.filter(email=user_email).first()
+            if not user:
+                raise CommandError("User not found")
+
+            # Check if the project exists
+            project = Project.objects.filter(pk=project_id).first()
+            if not project:
+                raise CommandError("Project not found")
+
+            # Check if the user exists in the workspace
+            workspace_member = WorkspaceMember.objects.filter(
+                workspace=project.workspace, member=user, is_active=True
+            ).first()
+            if not workspace_member:
+                raise CommandError("User not member in workspace")
+            if workspace_member.role == 5 and role > 5:
+                raise CommandError("A workspace guest can only be a project guest")
+
+            if ProjectMember.objects.filter(project=project, member=user).exists():
+                # Update the project member
+                ProjectMember.objects.filter(project=project, member=user).update(is_active=True, role=role)
+            else:
+                # Create the project member
+                ProjectMember.objects.create(project=project, member=user, role=role)
+
+            # Issue Property
+            ProjectUserProperty.objects.get_or_create(user=user, project=project)
+
+            # Success message
+            self.stdout.write(self.style.SUCCESS(f"User {user_email} added to project {project_id}"))
+            return
+        except CommandError as e:
+            self.stdout.write(self.style.ERROR(str(e)))
+            return

@@ -1,0 +1,10 @@
+{% extends "emails/_layout.html" %}
+{% block title %}{{ first_name }} invited you to {{ project_name }} on Eaglelion{% endblock %}
+{% block preheader %}{{ first_name }} has invited you to join the {{ project_name }} project on Eaglelion.{% endblock %}
+{% block heading %}Join the {{ project_name }} project{% endblock %}
+{% block content %}
+<p style="margin: 0;">{{ first_name }} has invited you to join the <strong style="color: #560d21;">{{ project_name }}</strong> project on Eaglelion.</p>
+{% include "emails/_button.html" with url=invitation_url label="Accept the invite" %}
+{% include "emails/_link_fallback.html" with url=invitation_url %}
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} If you were not expecting this invitation, you can ignore this email.{% endblock %}

@@ -1,0 +1,37 @@
+{
+  "command_k": {
+    "empty_state": {
+      "search": {
+        "title": "Tidak ada hasil ditemukan"
+      }
+    }
+  },
+  "sidebar": {
+    "stickies": "Stickies",
+    "your_work": "Pekerjaan anda",
+    "projects": "Projek",
+    "pages": "Halaman",
+    "new_work_item": "Item kerja baru",
+    "home": "Beranda",
+    "inbox": "Inbox",
+    "workspace": "Workspace",
+    "views": "Views",
+    "analytics": "Analitik",
+    "engineering_kpis": "Papan peringkat",
+    "work_items": "Item kerja",
+    "cycles": "Siklus",
+    "modules": "Modul",
+    "intake": "Intake",
+    "teamspaces": "Ruang tim",
+    "releases": "Rilis",
+    "drafts": "Draft",
+    "favorites": "Favorit",
+    "pro": "Pro",
+    "upgrade": "Upgrade",
+    "pi_chat": "Eaglelion AI",
+    "epics": "Epics",
+    "upgrade_plan": "Tingkatkan paket",
+    "plane_pro": "Eaglelion Pro",
+    "business": "Bisnis"
+  }
+}

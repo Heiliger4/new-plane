@@ -1,0 +1,37 @@
+{
+  "command_k": {
+    "empty_state": {
+      "search": {
+        "title": "No se encontraron resultados"
+      }
+    }
+  },
+  "sidebar": {
+    "stickies": "Notas adhesivas",
+    "your_work": "Tu trabajo",
+    "projects": "Proyectos",
+    "pages": "Páginas",
+    "new_work_item": "Nuevo elemento de trabajo",
+    "home": "Inicio",
+    "inbox": "Bandeja de entrada",
+    "workspace": "Espacio de trabajo",
+    "views": "Vistas",
+    "analytics": "Análisis",
+    "engineering_kpis": "Clasificación",
+    "work_items": "Elementos de trabajo",
+    "cycles": "Ciclos",
+    "modules": "Módulos",
+    "intake": "Entrada",
+    "teamspaces": "Espacios de equipo",
+    "releases": "Versiones",
+    "drafts": "Borradores",
+    "favorites": "Favoritos",
+    "pro": "Pro",
+    "upgrade": "Mejorar",
+    "pi_chat": "Eaglelion AI",
+    "epics": "Epics",
+    "upgrade_plan": "Actualizar plan",
+    "plane_pro": "Eaglelion Pro",
+    "business": "Business"
+  }
+}

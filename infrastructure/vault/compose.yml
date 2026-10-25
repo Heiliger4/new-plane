@@ -1,0 +1,20 @@
+# HashiCorp Vault for Eaglelion. Start (and unseal) it with: python3 infrastructure/vault/scripts/start.py
+name: eaglelion-vault
+
+services:
+  vault:
+    image: hashicorp/vault:2.1.1
+    command: server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8200:8200" # this machine only; never published on the network or through a tunnel
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+    volumes:
+      - ./config:/vault/config:ro
+      - data:/vault/file
+      - logs:/vault/logs # the audit log: every request, with secrets hashed
+
+volumes:
+  data:
+  logs:

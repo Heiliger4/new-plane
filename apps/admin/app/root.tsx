@@ -1,0 +1,105 @@
+import type { ReactNode } from "react";
+import { isRouteErrorResponse, Links, Meta, Outlet, Scripts } from "react-router";
+import type { LinksFunction } from "react-router";
+import { SITE_DESCRIPTION } from "@plane/constants";
+import { Button } from "@plane/propel/button";
+import appleTouchIcon from "@/app/assets/favicon/apple-touch-icon.png?url";
+import favicon16 from "@/app/assets/favicon/favicon-16x16.png?url";
+import favicon32 from "@/app/assets/favicon/favicon-32x32.png?url";
+import faviconIco from "@/app/assets/favicon/favicon.ico?url";
+import PageNotFound from "@/app/components/404";
+import { LogoSpinner } from "@/components/common/logo-spinner";
+import globalStyles from "@/styles/globals.css?url";
+import { AppProviders } from "@/providers";
+import type { Route } from "./+types/root";
+// fonts
+// oxlint-disable-next-line import/no-unassigned-import -- stylesheet and font side effects
+import "@fontsource-variable/inter";
+import interVariableWoff2 from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+// oxlint-disable-next-line import/no-unassigned-import -- stylesheet and font side effects
+import "@fontsource/material-symbols-rounded";
+// oxlint-disable-next-line import/no-unassigned-import -- stylesheet and font side effects
+import "@fontsource/ibm-plex-mono";
+
+const APP_TITLE = "Eaglelion Admin";
+const APP_DESCRIPTION = SITE_DESCRIPTION;
+
+export const links: LinksFunction = () => [
+  { rel: "apple-touch-icon", sizes: "180x180", href: appleTouchIcon },
+  { rel: "icon", type: "image/png", sizes: "32x32", href: favicon32 },
+  { rel: "icon", type: "image/png", sizes: "16x16", href: favicon16 },
+  { rel: "shortcut icon", href: faviconIco },
+  { rel: "manifest", href: `/site.webmanifest.json` },
+  { rel: "stylesheet", href: globalStyles },
+  {
+    rel: "preload",
+    href: interVariableWoff2,
+    as: "font",
+    type: "font/woff2",
+    crossOrigin: "anonymous",
+  },
+];
+
+export function Layout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <Meta />
+        <Links />
+      </head>
+      <body className="antialiased" suppressHydrationWarning>
+        <AppProviders>{children}</AppProviders>
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+
+export const meta: Route.MetaFunction = () => [
+  { title: APP_TITLE },
+  { name: "description", content: APP_DESCRIPTION },
+  { property: "og:title", content: APP_TITLE },
+  { property: "og:description", content: APP_DESCRIPTION },
+  {
+    name: "keywords",
+    content: "project management, sprints, KPIs, work item tracking, agile, scrum, kanban, collaboration",
+  },
+];
+
+export default function Root() {
+  return (
+    <div className="min-h-screen bg-canvas">
+      <Outlet />
+    </div>
+  );
+}
+
+export function HydrateFallback() {
+  return (
+    <div className="relative flex h-screen w-full items-center justify-center">
+      <LogoSpinner />
+    </div>
+  );
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  if (isRouteErrorResponse(error) && error.status === 404) return <PageNotFound />;
+
+  // keep the details in the browser console for whoever is fixing it; the page itself stays plain
+  console.error(error);
+  return (
+    <div className="grid h-screen w-full place-items-center bg-surface-1 p-4">
+      <div className="space-y-4 text-center">
+        <h3 className="text-16 font-semibold">Something went wrong.</h3>
+        <p className="text-13 text-secondary">
+          The page couldn't load. Reloading usually fixes it, for example after an update.
+        </p>
+        <Button variant="secondary" size="lg" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,15 @@
+[
+  {
+    "id": 1,
+    "name": "Eaglelion Demo Project",
+    "identifier": "PDP",
+    "description": "Welcome to the Eaglelion Demo Project! This project throws you into the driver’s seat of Eaglelion, work management software. Through curated work items, you’ll uncover key features, pick up best practices, and see how Eaglelion can streamline your team’s workflow. Whether you’re a startup hungry to scale or an enterprise sharpening efficiency, this demo is your launchpad to mastering Eaglelion. Jump in and see what it can do!",
+    "network": 2,
+    "logo_props": {
+      "emoji": {
+        "value": "128071"
+      },
+      "in_use": "emoji"
+    }
+  }
+]

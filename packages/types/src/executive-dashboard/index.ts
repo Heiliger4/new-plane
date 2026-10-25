@@ -1,0 +1,151 @@
+/** Work item counts. `completion` is null when there is nothing to measure (not 0%). */
+export interface IDashboardStats {
+  total: number;
+  completed: number;
+  in_progress: number;
+  not_started: number;
+  remaining: number;
+  cancelled: number;
+  overdue: number;
+  blocked: number;
+  completion: number | null;
+}
+
+/** Derived from the project's work (projects have no status field); risks are separate counts */
+export type TDashboardProjectStatus = "not_started" | "in_progress" | "completed";
+
+/** Dated sprints delivered so far */
+export interface IDashboardSprintsDelivered {
+  completed: number;
+  total: number;
+}
+export type TDashboardSprintStatus = "current" | "upcoming" | "completed" | "draft";
+
+export interface IDashboardSprint {
+  id: string;
+  name: string;
+  status: TDashboardSprintStatus;
+  start_date: string | null;
+  end_date: string | null;
+  stats: IDashboardStats;
+}
+
+export interface IDashboardModule {
+  id: string;
+  name: string;
+  status: string;
+  start_date: string | null;
+  target_date: string | null;
+  lead_id: string | null;
+  stats: IDashboardStats;
+}
+
+export interface IDashboardProjectCard {
+  id: string;
+  name: string;
+  identifier: string;
+  logo_props: Record<string, unknown>;
+  project_lead_id: string | null;
+  cycles_enabled: boolean;
+  modules_enabled: boolean;
+  status: TDashboardProjectStatus;
+  stats: IDashboardStats;
+  current_sprint: IDashboardSprint | null;
+  next_sprint: IDashboardSprint | null;
+  sprint_count: number;
+  sprints_delivered: IDashboardSprintsDelivered;
+  /** sprint-by-sprint delivery; null when no sprint has finished */
+  delivery: { velocity: number | null; average_sprint_completion: number | null; finished_sprints: number };
+  /** the last finished sprints, oldest first */
+  recent_sprints: IDashboardSprint[];
+  /** active non-guest project members */
+  people_count: number;
+  teamspace_count: number;
+  modules: IDashboardModule[];
+}
+
+export interface IDashboardProjectDetail {
+  id: string;
+  name: string;
+  identifier: string;
+  logo_props: Record<string, unknown>;
+  status: TDashboardProjectStatus;
+  stats: IDashboardStats;
+  cycles_enabled: boolean;
+  modules_enabled: boolean;
+  sprints: IDashboardSprint[];
+  sprints_delivered: IDashboardSprintsDelivered;
+  modules: IDashboardModule[];
+}
+
+export interface IDashboardWorkItem {
+  id: string;
+  name: string;
+  identifier: string;
+  project_id: string;
+  state_name: string | null;
+  state_group: string | null;
+  target_date: string | null;
+}
+
+/** A single sprint or module, with its per-assignee split and problem items */
+export interface IDashboardBreakdown {
+  id: string;
+  name: string;
+  status: string;
+  stats: IDashboardStats;
+  assignees: { member_id: string; stats: IDashboardStats }[];
+  unassigned: IDashboardStats;
+  overdue_items: IDashboardWorkItem[];
+  blocked_items: IDashboardWorkItem[];
+}
+
+export interface IDashboardTeamspace {
+  id: string;
+  name: string;
+  logo_props: Record<string, unknown>;
+  project_id: string;
+  project_name: string;
+  lead_id: string | null;
+  member_ids: string[];
+  /** lead first; each person's work in the teamspace's project */
+  members: { member_id: string; is_lead: boolean; role: string; stats: IDashboardStats }[];
+  stats: IDashboardStats;
+}
+
+export interface IDashboardTeamspaceDetail extends IDashboardTeamspace {
+  sprints: IDashboardSprint[];
+  default_sprint_id: string | null;
+}
+
+export interface IDashboardWorkloadRow {
+  member_id: string;
+  is_lead: boolean;
+  /** job title, or the workspace role name */
+  role: string;
+  assigned: number;
+  completed: number;
+  in_progress: number;
+  overdue: number;
+  completion: number | null;
+  /** the person's work across every project the viewer can see */
+  all_projects: { open: number; total: number; completed: number; project_count: number };
+}
+
+export interface IDashboardWorkload {
+  team: { id: string; name: string; lead_id: string | null };
+  sprint: IDashboardSprint;
+  members: IDashboardWorkloadRow[];
+  team_stats: IDashboardStats;
+}
+
+/** One person's work across all the projects the viewer can see */
+export interface IDashboardPerson {
+  member_id: string;
+  role: string;
+  stats: IDashboardStats;
+  projects: { project_id: string; project_name: string; stats: IDashboardStats }[];
+  teamspaces: { id: string; name: string; is_lead: boolean; project_id: string }[];
+  /** the workspace-wide teamspace they belong to (Frontend, Backend...), if any */
+  global_team: { id: string; name: string } | null;
+}

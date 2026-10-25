@@ -1,0 +1,175 @@
+// Eaglelion CI (Jenkins, infrastructure/jenkins). Runs on every new commit on main.
+//
+// Fails the build on: any secret in the git history (Gitleaks); any Semgrep finding; HIGH/CRITICAL vulnerabilities
+// with a fix in the dependencies or the API image, or HIGH/CRITICAL misconfigurations in the Dockerfiles (Trivy);
+// any advisory in the JS dependencies (pnpm audit); known vulnerabilities in the Python packages (pip-audit) or
+// high-severity Bandit findings; Ruff errors in the API; formatting, lint or type errors in the web code; missing
+// translations; a failing backend test; or backend line coverage below its floor. Accepted exceptions:
+// security/config/trivyignore.yaml (with a reason and an expiry date) and nosemgrep comments (with the reason on the
+// line above).
+//
+// Every check runs in its own throwaway container on the private Docker daemon (compose.yml), as the Jenkins user,
+// so files it writes stay removable. Each stage runs even when an earlier one failed, so one build shows every
+// problem.
+
+def check(String name, Closure body) {
+  stage(name) {
+    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+      body()
+    }
+  }
+}
+
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    // generous for a slow connection: a first build downloads every image and package (later builds use caches)
+    timeout(time: 240, unit: 'MINUTES')
+    disableConcurrentBuilds()
+    buildDiscarder(logRotator(numToKeepStr: '30'))
+  }
+
+  environment {
+    // images pinned to exact versions
+    GITLEAKS = 'zricethezav/gitleaks:v8.24.3'
+    SEMGREP = 'semgrep/semgrep:1.180.0@sha256:529ee8a277ec8adc5b534d7c74eea0a47e9de21d62852b6ba7ac6ba9566845c3'
+    TRIVY = 'aquasec/trivy:0.69.1'
+    NODE = 'node:22.18.0-bookworm'
+    PYTHON = 'python:3.12-bookworm'
+    // download caches kept between builds (in the Jenkins home, outside the workspace)
+    CACHE = "${env.JENKINS_HOME}/caches"
+  }
+
+  stages {
+    stage('Prepare') {
+      steps {
+        sh 'mkdir -p "$CACHE/trivy" "$CACHE/pnpm" "$CACHE/pip" "$CACHE/corepack" && rm -rf reports && mkdir reports'
+      }
+    }
+
+    stage('Checks') {
+      steps {
+        script {
+          check('Secrets (Gitleaks)') {
+            sh '''
+              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" "$GITLEAKS" \
+                git /repo --redact --no-banner -c /repo/security/config/gitleaks.toml --exit-code 1
+              # the image build ignore files must be identical, or one image could pick up .env files or keys
+              bash docs/scripts/qa/check-dockerignore.sh
+            '''
+          }
+
+          check('Code scanning (Semgrep)') {
+            sh '''
+              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SEMGREP_SEND_METRICS=off \
+                -v "$WORKSPACE:/src" -w /src "$SEMGREP" sh -c '
+                  git config --global --add safe.directory /src &&
+                  semgrep scan --config p/default --config p/owasp-top-ten --config p/python --config p/django \
+                    --config p/typescript --config p/react --config p/secrets \
+                    --exclude "**/tests/**" --exclude "**/*.test.*" --exclude "**/*.spec.*" \
+                    --exclude "packages/codemods/**" --exclude "*.min.js" \
+                    --error --metrics off --sarif-output=reports/semgrep.sarif'
+            '''
+          }
+
+          check('Dependencies and Dockerfiles (Trivy)') {
+            // --timeout: the first run downloads the vulnerability database (cached for later builds), which takes
+            // longer than Trivy's default 5 minutes on a slow connection
+            sh '''
+              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" -v "$CACHE/trivy:/cache" "$TRIVY" \
+                fs /repo --cache-dir /cache --timeout 30m --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
+                --ignorefile /repo/security/config/trivyignore.yaml --skip-files "apps/*/Dockerfile.dev" \
+                --skip-dirs node_modules --exit-code 1
+              # software bill of materials, kept with the build
+              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" -v "$CACHE/trivy:/cache" "$TRIVY" \
+                fs /repo --cache-dir /cache --timeout 30m --format cyclonedx --skip-dirs node_modules --output /repo/reports/sbom.cdx.json
+            '''
+          }
+
+          check('JS dependencies (pnpm audit)') {
+            sh '''
+              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
+                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -v "$CACHE/corepack:/corepack" \
+                -v "$WORKSPACE:/w" -w /w "$NODE" corepack pnpm audit --audit-level low
+            '''
+          }
+
+          check('Python dependencies and SAST (pip-audit, Bandit)') {
+            sh '''
+              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache \
+                -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
+                  python -m venv /tmp/venv && . /tmp/venv/bin/activate &&
+                  # pip-audit checks everything installed, including the old pip that comes with the image: update it first
+                  pip install -q --upgrade pip &&
+                  pip install -q -r apps/api/requirements/production.txt pip-audit bandit &&
+                  pip-audit --strict &&
+                  bandit -r apps/api/plane -x apps/api/plane/tests,apps/api/plane/db/migrations --severity-level high -q'
+            '''
+          }
+
+          check('API lint (Ruff)') {
+            sh '''
+              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache \
+                -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
+                  python -m venv /tmp/venv && /tmp/venv/bin/pip install -q ruff==0.9.7 && /tmp/venv/bin/ruff check apps/api'
+            '''
+          }
+
+          check('Web: format, lint, types, translations') {
+            sh '''
+              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
+                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e NODE_OPTIONS=--max-old-space-size=4096 \
+                -e TURBO_TELEMETRY_DISABLED=1 -v "$CACHE/corepack:/corepack" -v "$CACHE/pnpm:/pnpm-store" \
+                -v "$WORKSPACE:/w" -w /w "$NODE" sh -c '
+                  # a slow connection: longer timeouts, more retries and fewer parallel requests, so the supply-chain
+                  # policy check of every lockfile entry can finish (the policy itself stays as it is)
+                  # turbo looks for a pnpm command on the PATH: put the pinned one there (no root needed)
+                  mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin pnpm && export PATH=/tmp/bin:$PATH &&
+                  pnpm install --frozen-lockfile --store-dir /pnpm-store --fetch-timeout 300000 \
+                    --fetch-retries 5 --network-concurrency 8 &&
+                  pnpm turbo run check:format check:lint check:types --concurrency=2 --continue &&
+                  pnpm dlx tsx packages/i18n/scripts/sync-check.ts --ci'
+            '''
+          }
+
+          check('API image (Trivy)') {
+            sh '''
+              docker build --progress=plain -f apps/api/Dockerfile.api -t eaglelion-api:ci apps/api
+              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$WORKSPACE:/repo" \
+                -v "$CACHE/trivy:/cache" "$TRIVY" image --cache-dir /cache --timeout 30m --severity HIGH,CRITICAL --ignore-unfixed \
+                --ignorefile /repo/security/config/trivyignore.yaml --exit-code 1 eaglelion-api:ci
+            '''
+          }
+
+          check('Backend tests and coverage') {
+            try {
+              sh '''
+                # the example settings only (no secrets): the test stack is isolated and thrown away
+                cp apps/api/.env.example apps/api/.env
+                export HOST_UID="$(id -u)"
+                docker compose -f infrastructure/docker/compose/test.yml up -d test-db test-redis test-mq
+                # the whole backend suite, including the security regression tests (access rules, every route
+                # called by outsiders, sign-in, two-factor, encryption). Coverage may only go up: raise the floor
+                # when it does, never lower it. The Postman test needs the docs folder, which isn't in the image.
+                docker compose -f infrastructure/docker/compose/test.yml run --no-deps --rm \
+                  -e COVERAGE_FILE=/tmp/.coverage api-tests pytest -q -p no:cacheprovider --create-db \
+                  --deselect plane/tests/contract/app/test_postman_collection_app.py \
+                  --cov=plane --cov-report=term:skip-covered --cov-fail-under=94
+              '''
+            } finally {
+              sh 'docker compose -f infrastructure/docker/compose/test.yml down -v || true; rm -f apps/api/.env'
+            }
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      archiveArtifacts artifacts: 'reports/*', allowEmptyArchive: true
+    }
+  }
+}

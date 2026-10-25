@@ -1,0 +1,235 @@
+{
+  "metadata": {
+    "source": "Security Scanning & Vulnerability Management System (SAST/DAST/Dependency Audit)",
+    "endpoint": "/api/v1/security/engineer/{engineerId}",
+    "description": "Returns security audit results and vulnerability scan data for an engineer's code commits and deployed work items",
+    "lastUpdated": "2026-10-13T10:30:00Z"
+  },
+  "requiredFields": [
+    "scanId",
+    "engineerId",
+    "engineerName",
+    "auditPassRate"
+  ],
+  "evaluationMetric": "auditPassRate",
+  "note": "This data comes from external Security Scanner platform. Only engineerId, engineerName, and auditPassRate are used for KPI calculation. All other fields are informational only.",
+  "securityScans": [
+    {
+      "scanId": "SCAN-5001",
+      "engineerId": "eng-1",
+      "engineerName": "Alice Chen",
+      "workItemId": "wi-101",
+      "scanType": "SAST",
+      "scanDate": "2026-09-08T10:30:00Z",
+      "auditPassRate": 95.0,
+      "tool": "SonarQube",
+      "totalChecks": 240,
+      "passedChecks": 228,
+      "failedChecks": 12,
+      "vulnerabilities": [
+        {
+          "cveId": null,
+          "severity": "Low",
+          "category": "Code Smell",
+          "description": "Unused variable declaration in walletTransfer.js",
+          "line": 145,
+          "file": "src/wallet/walletTransfer.js",
+          "remediation": "Remove unused variable or refactor"
+        },
+        {
+          "cveId": null,
+          "severity": "Medium",
+          "category": "Security Hotspot",
+          "description": "Hardcoded timeout value should be configurable",
+          "line": 78,
+          "file": "src/wallet/config.js",
+          "remediation": "Move to environment configuration"
+        }
+      ]
+    },
+    {
+      "scanId": "SCAN-5002",
+      "engineerId": "eng-1",
+      "engineerName": "Alice Chen",
+      "workItemId": "wi-106",
+      "scanType": "DAST",
+      "scanDate": "2026-09-27T14:20:00Z",
+      "auditPassRate": 88.0,
+      "tool": "OWASP ZAP",
+      "totalChecks": 150,
+      "passedChecks": 132,
+      "failedChecks": 18,
+      "vulnerabilities": [
+        {
+          "cveId": null,
+          "severity": "Medium",
+          "category": "Injection",
+          "description": "Potential SQL injection in query parameter validation",
+          "endpoint": "/api/oauth/refresh",
+          "remediation": "Use parameterized queries"
+        }
+      ]
+    },
+    {
+      "scanId": "SCAN-5003",
+      "engineerId": "eng-1",
+      "engineerName": "Alice Chen",
+      "workItemId": "wi-106",
+      "scanType": "Dependency Audit",
+      "scanDate": "2026-09-27T14:25:00Z",
+      "auditPassRate": 100.0,
+      "tool": "Snyk",
+      "totalDependencies": 87,
+      "vulnerableDependencies": 0,
+      "vulnerabilities": []
+    },
+    {
+      "scanId": "SCAN-5004",
+      "engineerId": "eng-1",
+      "engineerName": "Alice Chen",
+      "workItemId": "wi-108",
+      "scanType": "SAST",
+      "scanDate": "2026-10-07T09:15:00Z",
+      "auditPassRate": 100.0,
+      "tool": "SonarQube",
+      "totalChecks": 180,
+      "passedChecks": 180,
+      "failedChecks": 0,
+      "vulnerabilities": []
+    },
+    {
+      "scanId": "SCAN-5005",
+      "engineerId": "eng-2",
+      "engineerName": "Bob Martinez",
+      "workItemId": "wi-102",
+      "scanType": "SAST",
+      "scanDate": "2026-09-12T11:00:00Z",
+      "auditPassRate": 92.0,
+      "tool": "SonarQube",
+      "totalChecks": 220,
+      "passedChecks": 202,
+      "failedChecks": 18,
+      "vulnerabilities": [
+        {
+          "cveId": null,
+          "severity": "Low",
+          "category": "Code Smell",
+          "description": "Complex conditional logic should be refactored",
+          "line": 234,
+          "file": "src/audit/auditTrail.js",
+          "remediation": "Extract method for readability"
+        }
+      ]
+    },
+    {
+      "scanId": "SCAN-5006",
+      "engineerId": "eng-2",
+      "engineerName": "Bob Martinez",
+      "workItemId": "wi-102",
+      "scanType": "Dependency Audit",
+      "scanDate": "2026-09-12T11:05:00Z",
+      "auditPassRate": 100.0,
+      "tool": "Snyk",
+      "totalDependencies": 92,
+      "vulnerableDependencies": 0,
+      "vulnerabilities": []
+    },
+    {
+      "scanId": "SCAN-5007",
+      "engineerId": "eng-2",
+      "engineerName": "Bob Martinez",
+      "workItemId": "wi-107",
+      "scanType": "SAST",
+      "scanDate": "2026-09-25T13:30:00Z",
+      "auditPassRate": 96.0,
+      "tool": "SonarQube",
+      "totalChecks": 200,
+      "passedChecks": 192,
+      "failedChecks": 8,
+      "vulnerabilities": [
+        {
+          "cveId": null,
+          "severity": "Low",
+          "category": "Performance",
+          "description": "Inefficient loop iteration pattern",
+          "line": 89,
+          "file": "src/database/queryOptimizer.js",
+          "remediation": "Use forEach or map instead"
+        }
+      ]
+    },
+    {
+      "scanId": "SCAN-5008",
+      "engineerId": "eng-5",
+      "engineerName": "Elena Popov",
+      "workItemId": "wi-105",
+      "scanType": "Infrastructure Scan",
+      "scanDate": "2026-09-24T08:00:00Z",
+      "auditPassRate": 100.0,
+      "tool": "Trivy",
+      "totalChecks": 340,
+      "passedChecks": 340,
+      "failedChecks": 0,
+      "vulnerabilities": []
+    },
+    {
+      "scanId": "SCAN-5009",
+      "engineerId": "eng-5",
+      "engineerName": "Elena Popov",
+      "workItemId": "wi-105",
+      "scanType": "Dependency Audit",
+      "scanDate": "2026-09-24T08:05:00Z",
+      "auditPassRate": 98.0,
+      "tool": "Snyk",
+      "totalDependencies": 125,
+      "vulnerableDependencies": 1,
+      "vulnerabilities": [
+        {
+          "cveId": "CVE-2026-12345",
+          "severity": "Critical",
+          "category": "Dependency Vulnerability",
+          "description": "Remote code execution in kubernetes-client library v12.0.0",
+          "packageName": "kubernetes-client",
+          "installedVersion": "12.0.0",
+          "fixedVersion": "12.0.1",
+          "remediation": "Update kubernetes-client to version 12.0.1 or higher"
+        }
+      ]
+    }
+  ],
+  "scanTypes": ["SAST", "DAST", "Dependency Audit", "Infrastructure Scan", "Container Image Scan"],
+  "vulnerabilitySeverityLevels": [
+    {
+      "severity": "Critical",
+      "deduction": 15,
+      "description": "Exploitable security vulnerability that could lead to data breach, RCE, or privilege escalation"
+    },
+    {
+      "severity": "High",
+      "deduction": 15,
+      "description": "Serious security flaw requiring immediate attention"
+    },
+    {
+      "severity": "Medium",
+      "deduction": 0,
+      "description": "Security concern that should be addressed but not immediately critical"
+    },
+    {
+      "severity": "Low",
+      "deduction": 0,
+      "description": "Minor security or code quality issue"
+    }
+  ],
+  "calculationFormula": {
+    "baseline": "auditPassRate% (from automated SAST/DAST scans)",
+    "deductions": "Score = auditPassRate% - (criticalCVECount × 15) - (highCVECount × 15)",
+    "aggregation": "Average auditPassRate across all scans for engineer's work items, then apply CVE deductions",
+    "note": "Evaluation is based solely on auditPassRate. All other fields are informational."
+  },
+  "apiNotes": {
+    "authentication": "Requires Bearer token in Authorization header",
+    "rateLimit": "50 requests per minute per API key",
+    "filtering": "Supports ?scanType=SAST&severity=Critical,High&startDate=2026-09-01&endDate=2026-10-01",
+    "aggregation": "Results are aggregated per work item, then rolled up to engineer level"
+  }
+}

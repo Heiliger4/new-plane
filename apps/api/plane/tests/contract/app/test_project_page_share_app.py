@@ -1,0 +1,177 @@
+"""Contract tests for project page sharing: private, specific people, project and public link."""
+
+import uuid
+from unittest import mock
+
+import pytest
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from plane.db.models import Page, PageShareMember, Project, ProjectMember, ProjectPage, User, WorkspaceMember
+
+
+@pytest.fixture(autouse=True)
+def no_background_tasks():
+    with (
+        mock.patch("plane.app.views.page.base.page_transaction.delay"),
+        mock.patch("plane.app.views.page.base.recent_visited_task.delay"),
+    ):
+        yield
+
+
+def make_member(workspace, project, prefix, role=15):
+    user = User.objects.create(email=f"{prefix}-{uuid.uuid4().hex[:6]}@eaglelionsystems.com", username=uuid.uuid4().hex)
+    WorkspaceMember.objects.create(workspace=workspace, member=user, role=role)
+    ProjectMember.objects.create(workspace=workspace, project=project, member=user, role=role)
+    return user
+
+
+def client_for(user):
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+@pytest.fixture
+def setup(workspace, create_user):
+    project = Project.objects.create(name="Docs", identifier="DOCS", workspace=workspace)
+    ProjectMember.objects.create(workspace=workspace, project=project, member=create_user, role=15)
+    page = Page.objects.create(workspace=workspace, owned_by=create_user, access=Page.PRIVATE_ACCESS, name="Plan")
+    ProjectPage.objects.create(workspace=workspace, project=project, page=page)
+    return {
+        "owner": create_user,
+        "project": project,
+        "page": page,
+        "teammate": make_member(workspace, project, "teammate"),
+        "outsider": make_member(workspace, project, "outsider"),
+        "guest": make_member(workspace, project, "guest", role=5),
+    }
+
+
+def share_url(workspace, project, page):
+    return f"/api/workspaces/{workspace.slug}/projects/{project.id}/pages/{page.id}/share/"
+
+
+def page_url(workspace, project, page):
+    return f"/api/workspaces/{workspace.slug}/projects/{project.id}/pages/{page.id}/"
+
+
+@pytest.mark.contract
+class TestProjectPageSharing:
+    def test_private_page_is_owner_only(self, workspace, setup):
+        response = client_for(setup["teammate"]).get(page_url(workspace, setup["project"], setup["page"]))
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+        response = client_for(setup["owner"]).get(share_url(workspace, setup["project"], setup["page"]))
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["access_level"] == "private"
+
+    def test_specific_people_can_open_and_edit_but_others_cannot(self, workspace, setup):
+        url = share_url(workspace, setup["project"], setup["page"])
+        response = client_for(setup["owner"]).patch(
+            url, {"access_level": "specific_users", "shared_user_ids": [str(setup["teammate"].id)]}, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["access_level"] == "specific_users"
+        setup["page"].refresh_from_db()
+        assert setup["page"].access == Page.PRIVATE_ACCESS
+
+        detail = page_url(workspace, setup["project"], setup["page"])
+        teammate = client_for(setup["teammate"])
+        assert teammate.get(detail).status_code == status.HTTP_200_OK
+        assert teammate.patch(detail, {"name": "Plan v2"}, format="json").status_code == status.HTTP_200_OK
+        listed = teammate.get(f"/api/workspaces/{workspace.slug}/projects/{setup['project'].id}/pages/")
+        assert str(setup["page"].id) in {str(page["id"]) for page in listed.data}
+
+        assert client_for(setup["outsider"]).get(detail).status_code == status.HTTP_403_FORBIDDEN
+
+    def test_guests_cannot_be_invited(self, workspace, setup):
+        response = client_for(setup["owner"]).patch(
+            share_url(workspace, setup["project"], setup["page"]),
+            {"access_level": "specific_users", "shared_user_ids": [str(setup["guest"].id)]},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_only_owner_changes_sharing_of_a_private_page(self, workspace, setup):
+        response = client_for(setup["teammate"]).patch(
+            share_url(workspace, setup["project"], setup["page"]), {"access_level": "project"}, format="json"
+        )
+        # the page is invisible to the teammate, so it is reported as missing
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_public_link_is_stable_readable_and_revocable(self, workspace, setup, api_client):
+        url = share_url(workspace, setup["project"], setup["page"])
+        owner = client_for(setup["owner"])
+        token = owner.patch(url, {"access_level": "public"}, format="json").data["secret_token"]
+        assert token
+        assert owner.patch(url, {"access_level": "public"}, format="json").data["secret_token"] == token
+
+        public = api_client.get(f"/api/public/pages/{token}/")
+        assert public.status_code == status.HTTP_200_OK
+        assert public.data["name"] == "Plan"
+        assert public.data["project_name"] == "Docs"
+
+        # every project member sees a public-link page, like a project page
+        detail = page_url(workspace, setup["project"], setup["page"])
+        assert client_for(setup["outsider"]).get(detail).status_code == status.HTTP_200_OK
+
+        response = owner.patch(url, {"access_level": "project"}, format="json")
+        assert response.data["secret_token"] is None
+        assert api_client.get(f"/api/public/pages/{token}/").status_code == status.HTTP_404_NOT_FOUND
+
+    def test_legacy_access_toggle_clears_invitees_and_link(self, workspace, setup):
+        url = share_url(workspace, setup["project"], setup["page"])
+        owner = client_for(setup["owner"])
+        owner.patch(
+            url, {"access_level": "specific_users", "shared_user_ids": [str(setup["teammate"].id)]}, format="json"
+        )
+
+        access_url = f"/api/workspaces/{workspace.slug}/projects/{setup['project'].id}/pages/{setup['page'].id}/access/"
+        owner.post(access_url, {"access": Page.PUBLIC_ACCESS}, format="json")
+        owner.post(access_url, {"access": Page.PRIVATE_ACCESS}, format="json")
+
+        assert not PageShareMember.objects.filter(page=setup["page"]).exists()
+        detail = page_url(workspace, setup["project"], setup["page"])
+        assert client_for(setup["teammate"]).get(detail).status_code == status.HTTP_403_FORBIDDEN
+
+    def test_view_only_sharing_lets_people_read_but_not_edit(self, workspace, setup):
+        owner = client_for(setup["owner"])
+        response = owner.patch(
+            share_url(workspace, setup["project"], setup["page"]),
+            {"access_level": "specific_users", "shared_user_ids": [str(setup["teammate"].id)], "can_edit": False},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["can_edit"] is False
+
+        detail = page_url(workspace, setup["project"], setup["page"])
+        teammate = client_for(setup["teammate"])
+        opened = teammate.get(detail)
+        assert opened.status_code == status.HTTP_200_OK
+        assert opened.data["can_edit"] is False
+        # neither the page itself nor its content can be changed
+        assert teammate.patch(detail, {"name": "Changed"}, format="json").status_code == status.HTTP_403_FORBIDDEN
+        content = teammate.patch(f"{detail}description/", {"description_html": "<p>x</p>"}, format="json")
+        assert content.status_code == status.HTTP_403_FORBIDDEN
+        # the owner still can
+        assert owner.get(detail).data["can_edit"] is True
+        assert owner.patch(detail, {"name": "Plan v3"}, format="json").status_code == status.HTTP_200_OK
+
+    def test_project_wide_view_only(self, workspace, setup):
+        client_for(setup["owner"]).patch(
+            share_url(workspace, setup["project"], setup["page"]),
+            {"access_level": "project", "can_edit": False},
+            format="json",
+        )
+        detail = page_url(workspace, setup["project"], setup["page"])
+        outsider = client_for(setup["outsider"])
+        assert outsider.get(detail).status_code == status.HTTP_200_OK
+        assert outsider.patch(detail, {"name": "Changed"}, format="json").status_code == status.HTTP_403_FORBIDDEN
+        # switching back to edit restores it
+        client_for(setup["owner"]).patch(
+            share_url(workspace, setup["project"], setup["page"]),
+            {"access_level": "project", "can_edit": True},
+            format="json",
+        )
+        assert outsider.patch(detail, {"name": "Changed"}, format="json").status_code == status.HTTP_200_OK

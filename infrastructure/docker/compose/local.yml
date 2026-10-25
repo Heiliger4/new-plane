@@ -1,0 +1,218 @@
+# Local development services (database, cache, queue, storage, admin tools) for docs/scripts/run.sh.
+# Run from the repo root: docker compose -f infrastructure/docker/compose/local.yml up -d
+# The project name the stack has always had: keeps its containers and data volumes when run from here.
+name: plane-custom
+
+services:
+  plane-redis:
+    image: valkey/valkey:7.2.11-alpine
+    restart: unless-stopped
+    # requires a password; it is written to a private config file inside the container, so it never appears in the
+    # process list (then the image's entrypoint starts the server as its unprivileged user). The old file is removed
+    # first: after a restart it still exists, owned by the valkey user, and Linux refuses to overwrite it in /tmp
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in Vault (docker-stack)}
+    command:
+      - sh
+      - -c
+      - rm -f /tmp/valkey.conf && umask 077 && printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /tmp/valkey.conf && chown valkey /tmp/valkey.conf && exec docker-entrypoint.sh valkey-server /tmp/valkey.conf
+    networks:
+      - dev_env
+    volumes:
+      - redisdata:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  plane-mq:
+    image: rabbitmq:3.13.6-management-alpine
+    restart: unless-stopped
+    networks:
+      - dev_env
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    env_file:
+      - ${EAGLELION_DOCKER_STACK_ENV_FILE:-.env}
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+
+  plane-minio:
+    image: minio/minio
+    restart: unless-stopped
+    networks:
+      - dev_env
+    entrypoint: >
+      /bin/sh -c "
+      mkdir -p /export/$$AWS_S3_BUCKET_NAME &&
+      minio server /export --console-address ':9090' &
+      sleep 5 &&
+      MC_HOST_myminio=http://$$MINIO_ROOT_USER:$$MINIO_ROOT_PASSWORD@localhost:9000 mc mb myminio/$$AWS_S3_BUCKET_NAME -p || true
+      && tail -f /dev/null
+      "
+    volumes:
+      - uploads:/export
+    env_file:
+      - ${EAGLELION_DOCKER_STACK_ENV_FILE:-.env}
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:?set AWS_ACCESS_KEY_ID in Vault (docker-stack)}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:?set AWS_SECRET_ACCESS_KEY in Vault (docker-stack)}
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:3000,http://localhost:3001"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9090:9090"
+
+  plane-db:
+    image: postgres:15.7-alpine
+    restart: unless-stopped
+    networks:
+      - dev_env
+    command: postgres -c 'max_connections=1000'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    env_file:
+      - ${EAGLELION_DOCKER_STACK_ENV_FILE:-.env}
+    environment:
+      PGDATA: /var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  plane-pgadmin:
+    image: dpage/pgadmin4:latest
+    restart: unless-stopped
+    networks:
+      - dev_env
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
+      # the login lives in Vault (docker-stack) like the other stack settings; no default password
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?set PGADMIN_DEFAULT_PASSWORD in Vault (docker-stack) or infrastructure/docker/compose/.env}
+    ports:
+      - "127.0.0.1:5050:80"
+    depends_on:
+      - plane-db
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+
+  plane-redisinsight:
+    image: redis/redisinsight:latest
+    restart: unless-stopped
+    networks:
+      - dev_env
+    ports:
+      - "127.0.0.1:5540:5540"
+    depends_on:
+      - plane-redis
+    volumes:
+      - redisinsight_data:/data
+
+  api:
+    build:
+      context: ../../../apps/api
+      dockerfile: Dockerfile.dev
+      args:
+        DOCKER_BUILDKIT: 1
+    restart: unless-stopped
+    networks:
+      - dev_env
+    volumes:
+      - ../../../apps/api:/code
+    command: ./bin/docker-entrypoint-api-local.sh
+    env_file:
+      - ${EAGLELION_API_ENV_FILE:-../../../apps/api/.env}
+    depends_on:
+      - plane-db
+      - plane-redis
+      - plane-mq
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  worker:
+    build:
+      context: ../../../apps/api
+      dockerfile: Dockerfile.dev
+      args:
+        DOCKER_BUILDKIT: 1
+    restart: unless-stopped
+    networks:
+      - dev_env
+    volumes:
+      - ../../../apps/api:/code
+    command: ./bin/docker-entrypoint-worker.sh
+    env_file:
+      - ${EAGLELION_API_ENV_FILE:-../../../apps/api/.env}
+    # apps/api/.env points at localhost for the API running on the host; inside Docker the
+    # services are reached by name instead.
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in Vault (docker-stack)}@plane-db:5432/${POSTGRES_DB:?}
+      POSTGRES_HOST: plane-db
+      POSTGRES_PORT: "5432"
+      REDIS_HOST: plane-redis
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@plane-redis:6379/0
+      RABBITMQ_HOST: plane-mq
+      AWS_S3_ENDPOINT_URL: http://plane-minio:9000
+    depends_on:
+      - api
+      - plane-db
+      - plane-redis
+
+  beat-worker:
+    build:
+      context: ../../../apps/api
+      dockerfile: Dockerfile.dev
+      args:
+        DOCKER_BUILDKIT: 1
+    restart: unless-stopped
+    networks:
+      - dev_env
+    volumes:
+      - ../../../apps/api:/code
+    command: ./bin/docker-entrypoint-beat.sh
+    env_file:
+      - ${EAGLELION_API_ENV_FILE:-../../../apps/api/.env}
+    # apps/api/.env points at localhost for the API running on the host; inside Docker the
+    # services are reached by name instead.
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in Vault (docker-stack)}@plane-db:5432/${POSTGRES_DB:?}
+      POSTGRES_HOST: plane-db
+      POSTGRES_PORT: "5432"
+      REDIS_HOST: plane-redis
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@plane-redis:6379/0
+      RABBITMQ_HOST: plane-mq
+      AWS_S3_ENDPOINT_URL: http://plane-minio:9000
+    depends_on:
+      - api
+      - plane-db
+      - plane-redis
+
+  migrator:
+    build:
+      context: ../../../apps/api
+      dockerfile: Dockerfile.dev
+      args:
+        DOCKER_BUILDKIT: 1
+    restart: "no"
+    networks:
+      - dev_env
+    volumes:
+      - ../../../apps/api:/code
+    command: ./bin/docker-entrypoint-migrator.sh --settings=plane.settings.local
+    env_file:
+      - ${EAGLELION_API_ENV_FILE:-../../../apps/api/.env}
+    depends_on:
+      - plane-db
+      - plane-redis
+
+volumes:
+  redisdata:
+  uploads:
+  pgdata:
+  rabbitmq_data:
+  pgadmin_data:
+  redisinsight_data:
+
+networks:
+  dev_env:
+    driver: bridge

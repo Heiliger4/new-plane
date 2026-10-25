@@ -1,0 +1,10 @@
+{% extends "emails/_layout.html" %}
+{% block title %}Your Eaglelion account is active again{% endblock %}
+{% block preheader %}Your Eaglelion account has been reactivated.{% endblock %}
+{% block heading %}Welcome back to Eaglelion{% endblock %}
+{% block content %}
+<p style="margin: 0 0 12px;">Your account is active again. You can get back to your work items and other data in any project that is still active.</p>
+<p style="margin: 0;">You can also create a new workspace and start adding projects to it.</p>
+{% include "emails/_button.html" with url=profile_url label="Go to Eaglelion" %}
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} Please delete it if you aren't the intended recipient.{% endblock %}

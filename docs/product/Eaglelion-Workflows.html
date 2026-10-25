@@ -1,0 +1,1120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Eaglelion Workflows</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /* Layout: an operations manual. A role legend up top, a sticky workflow index on the left (chips on phones),
+   one card per workflow: who can act, the flow diagram, the steps, the rules. */
+      :root {
+        --bg: #fbf8f7;
+        --surface: #ffffff;
+        --ink: #221a1c;
+        --muted: #6d6164;
+        --line: #e8dfe0;
+        --maroon: #9a3540;
+        --gold: #9a6b12;
+        --tint: #f5ecec;
+        --ok: #1f7a4d;
+        --warn: #a35a0b;
+        --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+        --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+        --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #161011;
+          --surface: #1e1617;
+          --ink: #f1e9ea;
+          --muted: #a8999c;
+          --line: #34292b;
+          --maroon: #e2737d;
+          --gold: #d9a441;
+          --tint: #2a1d1f;
+          --ok: #5fc795;
+          --warn: #e3a35a;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme="dark"] {
+        --bg: #161011;
+        --surface: #1e1617;
+        --ink: #f1e9ea;
+        --muted: #a8999c;
+        --line: #34292b;
+        --maroon: #e2737d;
+        --gold: #d9a441;
+        --tint: #2a1d1f;
+        --ok: #5fc795;
+        --warn: #e3a35a;
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.6 var(--body);
+        padding: 0 16px;
+        margin: 0;
+      }
+      .shell {
+        max-width: 1200px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: 230px minmax(0, 1fr);
+        gap: 44px;
+        padding-block: 40px 80px;
+      }
+      header.masthead {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding-bottom: 26px;
+        border-bottom: 2px solid var(--maroon);
+      }
+      .eyebrow {
+        font: 600 11px/1 var(--body);
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+        color: var(--gold);
+      }
+      h1 {
+        font: 700 clamp(30px, 4.4vw, 46px)/1.05 var(--display);
+        margin: 0;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
+      }
+      .lede {
+        color: var(--muted);
+        margin: 0;
+        max-width: 66ch;
+      }
+      .roles {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .role {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        font-size: 12.5px;
+      }
+      .role b {
+        font-weight: 600;
+      }
+      .role i {
+        font-style: normal;
+        color: var(--muted);
+      }
+      nav.index {
+        position: sticky;
+        top: calc(env(safe-area-inset-top, 0px) + 24px);
+        align-self: start;
+        max-height: calc(100vh - 48px);
+        overflow: auto;
+      }
+      nav.index p {
+        font: 600 11px/1 var(--body);
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin: 0 0 12px;
+      }
+      nav.index ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        counter-reset: wf;
+      }
+      nav.index a {
+        display: block;
+        padding: 5px 10px;
+        border-left: 2px solid var(--line);
+        color: var(--ink);
+        text-decoration: none;
+        font-size: 13.5px;
+      }
+      nav.index a:hover,
+      nav.index a:focus-visible {
+        border-color: var(--maroon);
+        color: var(--maroon);
+        outline: none;
+      }
+      main {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+      }
+      section.flow {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 26px 28px;
+        scroll-margin-top: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-width: 0;
+      }
+      .flow-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      h2 {
+        font: 700 24px/1.2 var(--display);
+        margin: 0;
+        color: var(--maroon);
+        text-wrap: balance;
+      }
+      .who {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .who span {
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--tint);
+        color: var(--ink);
+      }
+      .summary {
+        margin: 0;
+        color: var(--muted);
+        max-width: 70ch;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+        gap: 22px;
+        align-items: start;
+      }
+      .diagram {
+        min-width: 0;
+        overflow-x: auto;
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+        padding: 14px;
+        background: var(--bg);
+      }
+      .diagram pre.mermaid {
+        margin: 0;
+        font: 12px var(--mono);
+      }
+      h3 {
+        font: 600 12px/1 var(--body);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--gold);
+        margin: 4px 0 8px;
+      }
+      ol.steps {
+        margin: 0;
+        padding-left: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      ol.steps li::marker {
+        color: var(--maroon);
+        font-weight: 600;
+      }
+      ul.rules {
+        margin: 0;
+        padding-left: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      ul.rules li::marker {
+        color: var(--gold);
+      }
+      code {
+        font: 500 0.86em var(--mono);
+        background: var(--tint);
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      .table {
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 8px 11px;
+        border-bottom: 1px solid var(--line);
+      }
+      tbody tr:last-child td,
+      tbody tr:last-child th {
+        border-bottom: 0;
+      }
+      thead th {
+        font: 600 11px/1.3 var(--body);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+        background: var(--tint);
+        white-space: nowrap;
+      }
+      td.y {
+        color: var(--ok);
+        font-weight: 600;
+      }
+      td.n {
+        color: var(--muted);
+      }
+      td.p {
+        color: var(--warn);
+        font-weight: 600;
+      }
+      .formula {
+        font: 500 13px/1.5 var(--mono);
+        background: var(--tint);
+        border-radius: 8px;
+        padding: 10px 12px;
+        overflow-x: auto;
+        white-space: pre;
+      }
+      footer {
+        grid-column: 1 / -1;
+        border-top: 1px solid var(--line);
+        padding-top: 18px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      @media (max-width: 900px) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 22px;
+          padding-block: 24px 56px;
+        }
+        nav.index {
+          position: static;
+          max-height: none;
+        }
+        nav.index ol {
+          flex-direction: row;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        nav.index a {
+          border: 1px solid var(--line);
+          border-radius: 999px;
+          padding: 4px 10px;
+          font-size: 12.5px;
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        section.flow {
+          padding: 20px 18px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="masthead">
+        <span class="eyebrow">Eaglelion System Group</span>
+        <h1>How Eaglelion works, workflow by workflow</h1>
+        <p class="lede">
+          Each workflow below shows who can take part, the flow from start to finish, the steps in order and the rules
+          the system enforces. Everything here is how the application behaves today; the server checks every rule on
+          every request, so hidden buttons are never the only protection.
+        </p>
+        <div class="roles" aria-label="Roles">
+          <span class="role"><b>Super Admin</b><i>runs the whole installation, all workspaces</i></span>
+          <span class="role"><b>C-Suite</b><i>an Admin, plus Griffin</i></span>
+          <span class="role"><b>Admin</b><i>runs a workspace</i></span>
+          <span class="role"><b>Director</b><i>rates teamspace leads</i></span>
+          <span class="role"><b>Teamspace lead</b><i>rates members</i></span>
+          <span class="role"><b>Project lead</b><i>timers, code reviews</i></span>
+          <span class="role"><b>Member</b><i>works in projects</i></span>
+          <span class="role"><b>Guest</b><i>invited, limited</i></span>
+        </div>
+      </header>
+
+      <nav class="index" aria-label="Workflows">
+        <p>Workflows</p>
+        <ol>
+          <li><a href="#signin">Sign-in &amp; two-factor</a></li>
+          <li><a href="#superadmin">Super Admin &amp; workspaces</a></li>
+          <li><a href="#access">How access is decided</a></li>
+          <li><a href="#projects">Projects &amp; membership</a></li>
+          <li><a href="#teamspaces">Teamspaces</a></li>
+          <li><a href="#workitems">Work items</a></li>
+          <li><a href="#time">Time tracking</a></li>
+          <li><a href="#kpi">KPI calculation</a></li>
+          <li><a href="#ratings">Ratings</a></li>
+          <li><a href="#leaderboard">Leaderboard &amp; awards</a></li>
+          <li><a href="#points">Points &amp; flags</a></li>
+          <li><a href="#reviews">Code reviews</a></li>
+          <li><a href="#notifications">Notifications</a></li>
+          <li><a href="#settings">Settings &amp; profile</a></li>
+          <li><a href="#records">Exports &amp; activity log</a></li>
+          <li><a href="#privacy">Who sees what</a></li>
+        </ol>
+      </nav>
+
+      <main>
+        <section class="flow" id="signin">
+          <div class="flow-head">
+            <h2>Sign-in &amp; two-factor</h2>
+            <div class="who"><span>Everyone</span></div>
+          </div>
+          <p class="summary">
+            Sign in with email and password, a magic code, or an enabled identity provider. Two-factor is per workspace:
+            a workspace that requires it stays locked until you enter your authenticator code; the others work straight
+            away.
+          </p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart TD
+  A[Enter email] --> B{Password or code}
+  B -->|wrong 10x in 15 min| L[Locked for a while]
+  B -->|ok| C{Forced password change?}
+  C -->|yes| P[Choose a new password] --> D
+  C -->|no| D{Going into a workspace that requires 2FA?}
+  D -->|no| W[Workspace opens]
+  D -->|yes| T[Two-factor page]
+  T -->|code or recovery code| U[Everything unlocked for this sign-in]
+  U --> W
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Steps</h3>
+              <ol class="steps">
+                <li>Enter your email, then your password (or ask for a code by email).</li>
+                <li>If an admin required a new password, you choose one first; nothing else works until then.</li>
+                <li>
+                  You land in your last workspace. If it requires two-factor for you, you see the code screen first.
+                </li>
+                <li>
+                  Enter the 6-digit code from your authenticator (or a single-use recovery code). One code unlocks every
+                  workspace for that sign-in.
+                </li>
+              </ol>
+              <h3>Rules</h3>
+              <ul class="rules">
+                <li>A sign-in lasts 8 hours, whatever you do; Super Admin sessions last 15 minutes.</li>
+                <li>Passwords need 8+ characters with upper and lower case, a number and a symbol.</li>
+                <li>
+                  Before the code: your profile and workspace list work; data from locked workspaces, activity across
+                  workspaces, API tokens and email changes wait for it.
+                </li>
+                <li>
+                  Admins require two-factor per member in Settings → Security; 8 recovery codes are issued at setup.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="superadmin">
+          <div class="flow-head">
+            <h2>Super Admin &amp; workspaces</h2>
+            <div class="who"><span>Super Admin</span></div>
+          </div>
+          <p class="summary">
+            The Super Admin runs the whole installation. They are the only one who creates workspaces, and
+            they can enter any workspace at any time with full Admin rights.
+          </p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart LR
+  G[Super Admin] --> C[Create workspace]
+  G --> E[Workspaces list]
+  E -->|click a workspace| J[Super Admin becomes an Admin there]
+  J --> R[Entry recorded in its activity log]
+  J --> O[Workspace opens in the app]
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Steps</h3>
+              <ol class="steps">
+                <li>Sign in to Super Admin (15-minute session).</li>
+                <li>Workspaces → create one, or click an existing workspace.</li>
+                <li>Clicking makes you an Admin of that workspace (or raises your role to Admin) and opens it.</li>
+              </ol>
+              <h3>Rules</h3>
+              <ul class="rules">
+                <li>
+                  Workspace admins cannot create workspaces; only the Super Admin can (a brand-new installation lets the
+                  first person create one).
+                </li>
+                <li>Every entry is written to that workspace's activity log, so its admins can see it.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="access">
+          <div class="flow-head">
+            <h2>How access is decided</h2>
+            <div class="who"><span>Everyone</span></div>
+          </div>
+          <p class="summary">Four layers, checked on every request. A request must pass every layer that applies.</p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart TD
+  R[Request] --> W{Workspace role: Admin, Member or Guest}
+  W --> N{Named role permissions: C-Suite, Director, custom roles}
+  N --> P{Project role: Admin, Member or Guest}
+  P --> X{Position: project lead, teamspace lead, director}
+  X --> OK[Allowed]
+        </pre
+              >
+            </div>
+            <div>
+              <h3>The layers</h3>
+              <ol class="steps">
+                <li><b>Workspace role</b> sets the basics. Workspace settings open for Admins only.</li>
+                <li>
+                  <b>Named role</b> adds feature permissions (Analytics, Executive Dashboard, KPI templates, roles,
+                  activity log, Griffin for the C-Suite only). It never goes beyond its base role.
+                </li>
+                <li>
+                  <b>Project role</b> decides what you can do inside a project; you only see projects you belong to.
+                </li>
+                <li>
+                  <b>Positions</b> add powers: project leads run timers and code reviews; teamspace leads rate members;
+                  directors rate leads.
+                </li>
+              </ol>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="projects">
+          <div class="flow-head">
+            <h2>Projects &amp; membership</h2>
+            <div class="who"><span>Admin</span><span>Project admin</span><span>Member</span></div>
+          </div>
+          <p class="summary">
+            Admins create projects. People join a project only when an admin adds them or they accept an invitation.
+          </p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart LR
+  A[Workspace admin creates project] --> I[Invite or add people]
+  I --> M[Member accepts the invitation]
+  M --> V[Project appears in their list]
+  X[Not added or invited] -.->|cannot see or join| V
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Rules</h3>
+              <ul class="rules">
+                <li>Only workspace admins create projects and see every project; they can join any.</li>
+                <li>Members and guests see only the projects they belong to, in lists, search and the API.</li>
+                <li>Guests see the work items they created, unless the project allows them more.</li>
+                <li>Project admins manage members, states, labels and teamspaces.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="teamspaces">
+          <div class="flow-head">
+            <h2>Teamspaces</h2>
+            <div class="who"><span>Admin</span><span>Project admin</span><span>Directors manager</span></div>
+          </div>
+          <p class="summary">
+            Two levels: workspace teamspaces (Frontend, Backend…) and project teamspaces, which are a workspace
+            teamspace enabled inside one project.
+          </p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart TD
+  G[Workspace teamspace, e.g. Backend] -->|sets| T[KPI template]
+  G -->|sets| C[Can create work items?]
+  G -->|enabled in a project| P[Project teamspace]
+  P --> L[Lead]
+  P --> D[Director]
+  P --> M[Members from the workspace teamspace]
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Steps</h3>
+              <ol class="steps">
+                <li>
+                  An admin creates workspace teamspaces in Settings → Teamspaces, picks each one's KPI template and
+                  whether its people can create work items. One is the default; new members join it.
+                </li>
+                <li>A project admin enables a teamspace in a project, adds its people and sets the lead.</li>
+                <li>Someone with "Assign directors" chooses the director, who rates the lead.</li>
+              </ol>
+              <h3>Rules</h3>
+              <ul class="rules">
+                <li>Only people in the workspace teamspace can be members or lead of its project teamspaces.</li>
+                <li>The lead can't be removed until another lead is chosen.</li>
+                <li>
+                  Everyone sees their own teams under Settings → Profile (Where you belong) and Settings → Teamspaces.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="workitems">
+          <div class="flow-head">
+            <h2>Work items</h2>
+            <div class="who"><span>Member</span><span>Admin</span></div>
+          </div>
+          <p class="summary">Create, move and complete work items. Completion feeds time tracking, points and KPIs.</p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart LR
+  C{Team can create?} -->|yes| N[Create work item]
+  C -->|no| H[Create buttons hidden]
+  N --> S[Set weight, dates, assignees]
+  S --> MV[Move through states]
+  MV --> CO[Completed]
+  CO --> PT[Points awarded]
+  CO --> EV[Classic KPIs re-evaluated]
+  CO --> K[Counted in next KPI run]
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Rules</h3>
+              <ul class="rules">
+                <li>
+                  Admins always can create. Others can if any of their workspace teamspaces allows it; otherwise they
+                  can only move items (state, order) and the create buttons are not shown.
+                </li>
+                <li>
+                  The task weight (Trivial to Epic) sets the item's base points for Delivery; unweighted items count as
+                  Medium.
+                </li>
+                <li>Due date and completion day give the schedule variance in working days (weekends never count).</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="time">
+          <div class="flow-head">
+            <h2>Time tracking</h2>
+            <div class="who"><span>Project lead</span><span>Admin</span></div>
+          </div>
+          <p class="summary">A timer runs between two states the project lead picks.</p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart LR
+  A[Item enters start state] --> B[Timer starts]
+  B --> C[Item enters stop state]
+  C --> D[Elapsed time added]
+  D --> E{Manual override?}
+  E -->|yes| F[Override is the effective time]
+  E -->|no| G[Tracked time is effective]
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Rules</h3>
+              <ul class="rules">
+                <li>
+                  Only project leads, teamspace leads and admins set the start and stop states or override time; every
+                  change is logged.
+                </li>
+                <li>Effective time drives Task Time Efficiency and the "completed early" points rule.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="kpi">
+          <div class="flow-head">
+            <h2>KPI calculation</h2>
+            <div class="who"><span>Automatic nightly</span><span>Leads, directors, admins can recalculate</span></div>
+          </div>
+          <p class="summary">
+            Every night at 00:00 UTC (or on demand) the month is scored for the members who belong to a teamspace.
+            Admins (the C-Suite too), guests and members in no teamspace are not scored.
+          </p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart TD
+  R[Run starts, one at a time per workspace] --> Q{In a project teamspace?}
+  Q -->|yes| T[Scored in each project teamspace]
+  Q -->|no, but in a workspace teamspace| W[Scored across all their work, with that teamspace's template]
+  T --> D[Dimension scores]
+  W --> D
+  D --> O[Overall = sum of score x weight]
+  O --> S[Snapshot grouped under a workspace teamspace]
+  S --> B[Best score ranks]
+  S --> AV[Teamspace score = sum of member scores / member count]
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Development Team KPI (default template)</h3>
+              <div class="table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Dimension</th>
+                      <th>Weight</th>
+                      <th>Source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Delivery &amp; Predictability</td>
+                      <td>20%</td>
+                      <td>Completed work items</td>
+                    </tr>
+                    <tr>
+                      <td>Engineering Quality</td>
+                      <td>20%</td>
+                      <td>Lead's rating (default 80)</td>
+                    </tr>
+                    <tr>
+                      <td>Testing &amp; QA</td>
+                      <td>15%</td>
+                      <td>Escaped bugs by severity</td>
+                    </tr>
+                    <tr>
+                      <td>Production Stability</td>
+                      <td>20%</td>
+                      <td>Incidents by severity</td>
+                    </tr>
+                    <tr>
+                      <td>Security &amp; Reliability</td>
+                      <td>10%</td>
+                      <td>Scan pass rate</td>
+                    </tr>
+                    <tr>
+                      <td>Collaboration</td>
+                      <td>15%</td>
+                      <td>Lead's rating (default 60)</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <h3>How Delivery is worked out</h3>
+          <div class="formula">
+            base points = task weight % / 10 (Trivial 1, Small 3, Medium 5, Large 8, Epic 10) net points = max(0, base +
+            early days x rate - late days x rate) (rate 2 by default) Delivery = sum of net points / sum of base points
+            x 100 Overall = sum over enabled dimensions of (score x weight / 100)
+          </div>
+          <ul class="rules">
+            <li>
+              Example: Medium done 2 days early (5 + 4 = 9), Large 3 days late (8 − 6 = 2), Medium with no due date (5):
+              Delivery = 16 / 18 × 100 = 88.89.
+            </li>
+            <li>
+              Template versions: editing an active version makes a draft; enforcing a version applies it to work that
+              starts on or after its date, so past work is never rescored with new rules.
+            </li>
+            <li>
+              Testing, Stability and Security read from external systems; without them the run uses sample data and
+              marks the source as mock.
+            </li>
+          </ul>
+        </section>
+
+        <section class="flow" id="ratings">
+          <div class="flow-head">
+            <h2>Ratings</h2>
+            <div class="who"><span>Teamspace lead</span><span>Director</span></div>
+          </div>
+          <p class="summary">
+            Every 15 days leads rate their members and directors rate the lead, in the teamspace's ratings panel.
+          </p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart LR
+  D[Director] -->|rates| L[Teamspace lead]
+  L -->|rates| M[Members]
+  M -.->|no rating yet| DF[Default used: Quality 80, Collaboration 60]
+        </pre
+              >
+            </div>
+            <div>
+              <h3>Scale</h3>
+              <div class="table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Rating</th>
+                      <th>Score</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Excellent</td>
+                      <td>100</td>
+                    </tr>
+                    <tr>
+                      <td>Strong</td>
+                      <td>80</td>
+                    </tr>
+                    <tr>
+                      <td>Satisfactory</td>
+                      <td>60</td>
+                    </tr>
+                    <tr>
+                      <td>Needs Improvement</td>
+                      <td>40</td>
+                    </tr>
+                    <tr>
+                      <td>Unsatisfactory</td>
+                      <td>20</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul class="rules">
+                <li>The latest rating on or before the month's end counts. Nobody rates themselves.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="leaderboard">
+          <div class="flow-head">
+            <h2>Leaderboard &amp; awards</h2>
+            <div class="who"><span>Everyone except guests</span></div>
+          </div>
+          <p class="summary">
+            Settings → Leaderboard shows the scored members grouped by workspace teamspace, with each person's rank and
+            each teamspace's score (the sum of its members' scores divided by how many there are). Everyone except
+            guests sees every score and scorecard.
+          </p>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart TD
+  S[Latest run for the month] --> G[Grouped by workspace teamspace]
+  G --> R[Ranked by best score]
+  R --> E[Employee of the Month per teamspace]
+  E --> P[Last month's winner, or this month's leader marked provisional]
+        </pre
+              >
+            </div>
+            <div>
+              <ul class="rules">
+                <li>
+                  Employee of the Month is chosen per workspace teamspace: Frontend against Frontend, Backend against
+                  Backend.
+                </li>
+                <li>A live top list (size set by admins, default 5) shows this month's standings.</li>
+                <li>
+                  Members of a workspace teamspace who aren't in one of its project teamspaces are scored across all
+                  their work and grouped under that teamspace.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="points">
+          <div class="flow-head">
+            <h2>Points &amp; underperformance flags</h2>
+            <div class="who"><span>Automatic</span><span>Admins set the rules</span></div>
+          </div>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart LR
+  EV[Event happens] --> RU{Active rule?}
+  RU -->|yes| LG[Points written once to the ledger]
+  CK[Classic KPI evaluated] --> LV{Level marked underperformance?}
+  LV -->|yes| FL[Flag sent to the teamspace lead]
+        </pre
+              >
+            </div>
+            <div>
+              <div class="table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Rule</th>
+                      <th>When</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>High priority closed</td>
+                      <td>Urgent/high item completed</td>
+                    </tr>
+                    <tr>
+                      <td>Completed early</td>
+                      <td>20%+ under target time</td>
+                    </tr>
+                    <tr>
+                      <td>On-time streak</td>
+                      <td>Every 5 on-time completions</td>
+                    </tr>
+                    <tr>
+                      <td>Code review approved</td>
+                      <td>A logged review approved</td>
+                    </tr>
+                    <tr>
+                      <td>Regression penalty</td>
+                      <td>Bug logged against completed work</td>
+                    </tr>
+                    <tr>
+                      <td>Zero-bug release</td>
+                      <td>Release ships with no bugs</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <h3>Classic KPIs</h3>
+          <div class="formula">
+            Task Count = completed / target x 100 Time Efficiency = average of (target time / effective time x 100) Low
+            Bug Count = min(150, (acceptable + 1) / (bugs + 1) x 100)
+          </div>
+        </section>
+
+        <section class="flow" id="reviews">
+          <div class="flow-head">
+            <h2>Code reviews</h2>
+            <div class="who"><span>Project lead</span><span>Teamspace lead</span><span>Admin</span></div>
+          </div>
+          <p class="summary">Leads log code reviews per project. Approved reviews earn the reviewer points.</p>
+          <ul class="rules">
+            <li>
+              Code reviews only appears for project leads, teamspace leads and admins; anyone else opening the link goes
+              to the project's work items.
+            </li>
+            <li>The log records reviewer, status, comments, duration and quality.</li>
+          </ul>
+        </section>
+
+        <section class="flow" id="notifications">
+          <div class="flow-head">
+            <h2>Notifications</h2>
+            <div class="who"><span>Everyone receives</span><span>Admins set policy</span></div>
+          </div>
+          <div class="grid">
+            <div class="diagram">
+              <pre class="mermaid">
+flowchart TD
+  CH[Someone changes a work item] --> F[People following it, except who made the change]
+  F --> P{Workspace policy allows this event on the channel?}
+  P -->|yes| U{Person's own settings allow it?}
+  U -->|yes| S[Sent: in-app, email, Telegram]
+        </pre
+              >
+            </div>
+            <div>
+              <ul class="rules">
+                <li>
+                  Followers: assignees, subscribers (anyone who changed or commented is subscribed) and people
+                  mentioned.
+                </li>
+                <li>Events: property changes, state changes, completed items, comments, mentions.</li>
+                <li>
+                  Members' own settings are managed by admins; admins and the C-Suite change their own in Settings →
+                  Notifications.
+                </li>
+                <li>Telegram reaches only people who connected it; disconnecting stops queued messages too.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="flow" id="settings">
+          <div class="flow-head">
+            <h2>Settings &amp; profile</h2>
+            <div class="who"><span>Everyone</span></div>
+          </div>
+          <ul class="rules">
+            <li>
+              <b>Workspace settings</b> open for admins only: general, members, security, notifications, announcements,
+              exports, teamspaces, performance, directors, roles, AI knowledge base, activity log, webhooks.
+            </li>
+            <li>
+              <b>Your settings</b> (avatar menu) for everyone: Profile (with <i>Where you belong</i>: your workspaces,
+              role, projects and teamspaces), Preferences, Notifications, Teamspaces, Leaderboard, Security and tokens.
+            </li>
+          </ul>
+        </section>
+
+        <section class="flow" id="records">
+          <div class="flow-head">
+            <h2>Exports &amp; activity log</h2>
+            <div class="who"><span>Admin</span></div>
+          </div>
+          <ul class="rules">
+            <li>
+              Exports are private to the person who made them and admins; downloads use links valid for 5 minutes.
+            </li>
+            <li>
+              The activity log keeps six months of changes: who did what, where and when. Export it as PDF, Excel or CSV
+              for today, 7 or 30 days, 3 or 6 months.
+            </li>
+          </ul>
+        </section>
+
+        <section class="flow" id="privacy">
+          <div class="flow-head"><h2>Who sees what</h2></div>
+          <div class="table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Information</th>
+                  <th>Super Admin</th>
+                  <th>Admin</th>
+                  <th>Member</th>
+                  <th>Guest</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Your drafts, stickies, inbox, 2FA setup</td>
+                  <td class="n">Own only</td>
+                  <td class="n">Own only</td>
+                  <td class="n">Own only</td>
+                  <td class="n">Own only</td>
+                </tr>
+                <tr>
+                  <td>Saved views</td>
+                  <td class="n">Own only</td>
+                  <td class="n">Own only</td>
+                  <td class="n">Own only</td>
+                  <td class="n">Own only</td>
+                </tr>
+                <tr>
+                  <td>Projects</td>
+                  <td class="y">All (after entering)</td>
+                  <td class="y">All</td>
+                  <td class="p">Their own</td>
+                  <td class="p">Invited only</td>
+                </tr>
+                <tr>
+                  <td>Leaderboard &amp; scorecards</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Everyone's</td>
+                  <td class="n">No</td>
+                </tr>
+                <tr>
+                  <td>Employee of the Month</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Yes</td>
+                  <td class="n">No</td>
+                </tr>
+                <tr>
+                  <td>Underperformance flags</td>
+                  <td class="y">Yes</td>
+                  <td class="y">All</td>
+                  <td class="p">Leads and directors: theirs</td>
+                  <td class="n">No</td>
+                </tr>
+                <tr>
+                  <td>Code review log</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Yes</td>
+                  <td class="p">Leads only</td>
+                  <td class="n">No</td>
+                </tr>
+                <tr>
+                  <td>Workspace settings, archives, activity log</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Yes</td>
+                  <td class="n">No</td>
+                  <td class="n">No</td>
+                </tr>
+                <tr>
+                  <td>Exports</td>
+                  <td class="y">Yes</td>
+                  <td class="y">All</td>
+                  <td class="n">No</td>
+                  <td class="n">No</td>
+                </tr>
+                <tr>
+                  <td>Analytics</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Yes</td>
+                  <td class="y">Yes</td>
+                  <td class="n">No</td>
+                </tr>
+                <tr>
+                  <td>Griffin, the AI assistant</td>
+                  <td class="n">No</td>
+                  <td class="n">C-Suite only</td>
+                  <td class="n">No</td>
+                  <td class="n">No</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <footer>Eaglelion System Group · workflows as of 17 October 2026 · maintained by workspace admins.</footer>
+    </div>
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"
+      integrity="sha384-WmdflGW9aGfoBdHc4rRyWzYuAjEmDwMdGdiPNacbwfGKxBW/SO6guzuQ76qjnSlr"
+      crossorigin="anonymous"
+    ></script>
+    <script>
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default",
+      });
+    </script>
+  </body>
+</html>

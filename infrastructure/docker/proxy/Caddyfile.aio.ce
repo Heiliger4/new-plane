@@ -1,0 +1,68 @@
+(plane_proxy) {
+	request_body {
+		max_size {$FILE_SIZE_LIMIT}
+	}
+
+	# Browser security policies for every response. The API, the web app and Super Admin send stricter CSPs of their
+	# own (web and Super Admin allow only the hashes of their inline scripts, the server-rendered public pages a
+	# per-request nonce), which win over the fallback here.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+		?Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+		?X-Frame-Options "DENY"
+		-Server
+		-X-Powered-By
+	}
+
+    handle /spaces/* {
+        reverse_proxy localhost:3002
+    }
+	
+    handle /live/* {
+        reverse_proxy localhost:3005
+    }
+	handle /api/* {
+        reverse_proxy localhost:3004
+    }
+
+	handle /auth/* {
+        reverse_proxy localhost:3004
+    }
+
+	# the admin app used to live at /god-mode: old links and bookmarks still arrive
+	@godmode path_regexp godmode ^/god-mode(.*)$
+	redir @godmode /super-admin{re.godmode.1} permanent
+
+	handle_path /super-admin* {
+        root * /app/admin
+        try_files {path} {path}/ /index.html
+        file_server
+    }
+    handle_path /* {
+        root * /app/web
+        try_files {path} {path}/ /index.html
+        file_server
+    }
+}
+
+{
+	{$CERT_EMAIL}
+	acme_ca {$CERT_ACME_CA:https://acme-v02.api.letsencrypt.org/directory} 
+	{$CERT_ACME_DNS}
+	# Caddy runs unprivileged and its local CA (for local HTTPS) only matters to browsers that trust it, not to
+	# this container's own trust store
+	skip_install_trust
+	servers {
+		max_header_size 25MB
+		client_ip_headers X-Forwarded-For X-Real-IP
+		# only proxies on private networks may set the client address (see Caddyfile.ce)
+		trusted_proxies static {$TRUSTED_PROXIES:private_ranges}
+	}
+}
+
+{$SITE_ADDRESS} {
+	import plane_proxy
+}

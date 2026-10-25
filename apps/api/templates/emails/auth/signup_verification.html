@@ -1,0 +1,9 @@
+{% extends "emails/_layout.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block preheader %}{{ preheader }}{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block content %}
+{% if code %}{% include "emails/_code.html" with code=code %}{% endif %}
+<p style="margin: 0;">{{ message }}</p>
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} If you didn't try to create an account, you can safely ignore this message.{% endblock %}

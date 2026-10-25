@@ -1,0 +1,10 @@
+{% extends "emails/_layout.html" %}
+{% block title %}You've been added to {{ project_name }} on Eaglelion{% endblock %}
+{% block preheader %}{{ inviter_first_name }} has invited you to the {{ project_name }} project in {{ workspace_name }} on Eaglelion.{% endblock %}
+{% block heading %}You've been invited to the {{ project_name }} project{% endblock %}
+{% block content %}
+<p style="margin: 0;">{{ inviter_first_name }} has invited you to work with them in <strong style="color: #560d21;">{{ project_name }}</strong>, in the <strong style="color: #560d21;">{{ workspace_name }}</strong> workspace on Eaglelion.</p>
+{% include "emails/_button.html" with url=project_url label="Go to project" %}
+{% include "emails/_link_fallback.html" with url=project_url %}
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} If you weren't expecting this invitation, you can safely ignore this email.{% endblock %}

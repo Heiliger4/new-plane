@@ -1,0 +1,18 @@
+[
+  {
+    "id": 1,
+    "name": "Sprint 1: Getting Started with Eaglelion",
+    "project_id": 1,
+    "sort_order": 1,
+    "timezone": "UTC",
+    "type": "CURRENT"
+  },
+  {
+    "id": 2,
+    "name": "Sprint 2: Collaboration & Customization",
+    "project_id": 1,
+    "sort_order": 2,
+    "timezone": "UTC",
+    "type": "UPCOMING"
+  }
+]

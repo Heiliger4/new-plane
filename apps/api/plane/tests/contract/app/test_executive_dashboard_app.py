@@ -1,0 +1,408 @@
+"""Contract tests for the Executive Dashboard and its "View Executive Dashboard" feature permission."""
+
+from datetime import timedelta
+from unittest import mock
+from uuid import uuid4
+
+import pytest
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from plane.db.models import (
+    Cycle,
+    CycleIssue,
+    Issue,
+    IssueAssignee,
+    IssueRelation,
+    Module,
+    ModuleIssue,
+    Project,
+    ProjectMember,
+    ProjectTeam,
+    ProjectTeamMember,
+    State,
+    User,
+    WorkspaceMember,
+    WorkspaceRole,
+)
+from plane.utils.permissions.access import ensure_roles, has_permission
+
+PERMISSION = "dashboard.view_executive"
+
+
+@pytest.fixture(autouse=True)
+def no_background_tasks():
+    with mock.patch("plane.db.mixins.soft_delete_related_objects.delay"):
+        yield
+
+
+def make_user(prefix):
+    uid = uuid4().hex[:8]
+    return User.objects.create(
+        email=f"{prefix}-{uid}@eaglelionsystems.com", username=f"{prefix}_{uid}", first_name=prefix
+    )
+
+
+def client_for(user):
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+def url(workspace, path):
+    return f"/api/workspaces/{workspace.slug}/{path}"
+
+
+def grant(workspace, role_key, permissions):
+    ensure_roles(workspace.id)
+    WorkspaceRole.objects.filter(workspace=workspace, key=role_key).update(permissions=permissions)
+
+
+@pytest.fixture
+def project(db, workspace, create_user):
+    project = Project.objects.create(
+        name="Wallet", identifier="WAL", workspace=workspace, created_by=create_user, teamspace_view=True
+    )
+    ProjectMember.objects.create(project=project, member=create_user, role=20, is_active=True)
+    return project
+
+
+@pytest.fixture
+def states(db, project):
+    return {
+        group: State.objects.create(name=group.title(), project=project, workspace=project.workspace, group=group)
+        for group in ["backlog", "unstarted", "started", "completed", "cancelled"]
+    }
+
+
+@pytest.fixture
+def people(db, workspace, project):
+    result = {}
+    for key in ("lead", "dev", "qa", "viewer"):
+        user = make_user(key)
+        WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
+        if key != "viewer":
+            ProjectMember.objects.create(project=project, member=user, role=15, is_active=True)
+        result[key] = user
+    return result
+
+
+def make_item(project, state, assignees=(), **kwargs):
+    item = Issue.objects.create(name=kwargs.pop("name", "Item"), project=project, state=state, **kwargs)
+    for user in assignees:
+        IssueAssignee.objects.create(issue=item, assignee=user, project=project)
+    return item
+
+
+def make_cycle(project, name, start_offset, end_offset):
+    now = timezone.now()
+    return Cycle.objects.create(
+        name=name,
+        project=project,
+        start_date=now + timedelta(days=start_offset),
+        end_date=now + timedelta(days=end_offset),
+        owned_by=project.workspace.owner,
+    )
+
+
+@pytest.mark.contract
+class TestDashboardPermission:
+    @pytest.mark.django_db
+    def test_permission_is_a_configurable_checkbox(self, session_client, workspace):
+        data = session_client.get(url(workspace, "roles/")).data
+        assert PERMISSION in [item["key"] for item in data["permissions"]]
+        roles = {role["key"]: role for role in data["roles"]}
+        # admins have every permission; nobody else has it until it is ticked
+        assert PERMISSION in roles["admin"]["permissions"]
+        assert PERMISSION not in roles["member"]["permissions"]
+        response = session_client.patch(
+            url(workspace, f"roles/{roles['member']['id']}/"), {"permissions": [PERMISSION]}, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert PERMISSION in response.data["permissions"]
+
+    @pytest.mark.django_db
+    def test_custom_roles_on_any_base_role_can_hold_it(self, session_client, workspace):
+        for base_role in (20, 15, 5):
+            response = session_client.post(
+                url(workspace, "roles/"),
+                {"name": f"Exec {base_role}", "base_role": base_role, "permissions": [PERMISSION]},
+                format="json",
+            )
+            assert response.status_code == status.HTTP_201_CREATED
+            assert PERMISSION in response.data["permissions"]
+
+    @pytest.mark.django_db
+    def test_my_permissions_follow_the_role(self, workspace, people):
+        client = client_for(people["dev"])
+        assert PERMISSION not in client.get(url(workspace, "permissions/me/")).data["permissions"]
+        grant(workspace, "member", [PERMISSION])
+        assert PERMISSION in client.get(url(workspace, "permissions/me/")).data["permissions"]
+
+    @pytest.mark.django_db
+    def test_guest_based_role_with_the_permission(self, workspace):
+        guest = make_user("guest")
+        role = WorkspaceRole.objects.create(
+            workspace=workspace, key="exec_guest", name="Exec guest", base_role=5, permissions=[PERMISSION]
+        )
+        WorkspaceMember.objects.create(workspace=workspace, member=guest, role=5, custom_role=role)
+        assert has_permission(guest, PERMISSION, workspace_id=workspace.id)
+        assert client_for(guest).get(url(workspace, "dashboard/projects/")).status_code == status.HTTP_200_OK
+
+
+@pytest.mark.contract
+class TestDashboardAccess:
+    @pytest.mark.django_db
+    def test_without_the_permission_every_endpoint_is_refused(self, workspace, project, people):
+        client = client_for(people["dev"])
+        team = ProjectTeam.objects.create(project=project, name="Core")
+        cycle = make_cycle(project, "S1", -1, 5)
+        for path in (
+            "dashboard/projects/",
+            f"dashboard/projects/{project.id}/",
+            f"dashboard/projects/{project.id}/sprints/{cycle.id}/",
+            "dashboard/teamspaces/",
+            f"dashboard/teamspaces/{team.id}/",
+            f"dashboard/teamspaces/{team.id}/sprints/{cycle.id}/workload/",
+            f"dashboard/teamspaces/{team.id}/sprints/{cycle.id}/workload/{people['dev'].id}/items/",
+        ):
+            assert client.get(url(workspace, path)).status_code == status.HTTP_403_FORBIDDEN, path
+
+    @pytest.mark.django_db
+    def test_permission_does_not_widen_data_access(self, workspace, project, people, create_user):
+        grant(workspace, "member", [PERMISSION])
+        other = Project.objects.create(name="Secret", identifier="SEC", workspace=workspace, created_by=create_user)
+        client = client_for(people["dev"])
+        ids = [item["id"] for item in client.get(url(workspace, "dashboard/projects/")).data["projects"]]
+        assert ids == [str(project.id)]
+        assert client.get(url(workspace, f"dashboard/projects/{other.id}/")).status_code == 404
+        # a workspace member outside the project sees nothing
+        assert client_for(people["viewer"]).get(url(workspace, "dashboard/projects/")).data["projects"] == []
+
+    @pytest.mark.django_db
+    def test_guests_only_see_projects_open_to_guests(self, workspace, project):
+        guest = make_user("guest")
+        role = WorkspaceRole.objects.create(
+            workspace=workspace, key="exec_guest", name="Exec guest", base_role=5, permissions=[PERMISSION]
+        )
+        WorkspaceMember.objects.create(workspace=workspace, member=guest, role=5, custom_role=role)
+        ProjectMember.objects.create(project=project, member=guest, role=5, is_active=True)
+        client = client_for(guest)
+        assert client.get(url(workspace, "dashboard/projects/")).data["projects"] == []
+        Project.objects.filter(pk=project.pk).update(guest_view_all_features=True)
+        assert len(client.get(url(workspace, "dashboard/projects/")).data["projects"]) == 1
+        # guests never see teamspaces
+        ProjectTeam.objects.create(project=project, name="Core")
+        assert client.get(url(workspace, "dashboard/teamspaces/")).data["teamspaces"] == []
+
+
+@pytest.mark.contract
+class TestDashboardFigures:
+    @pytest.mark.django_db
+    def test_project_card_stats_and_status(self, session_client, workspace, project, states, people):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        done = make_item(project, states["completed"], [people["dev"]])
+        late = make_item(project, states["started"], [people["dev"]], target_date=yesterday)
+        blocked = make_item(project, states["unstarted"], [people["qa"]])
+        IssueRelation.objects.create(issue=blocked, related_issue=late, relation_type="blocked_by", project=project)
+        make_item(project, states["cancelled"])
+        sprint = make_cycle(project, "Sprint 1", -2, 5)
+        for item in (done, late):
+            CycleIssue.objects.create(cycle=sprint, issue=item, project=project)
+        module = Module.objects.create(name="Payments", project=project, status="in-progress")
+        ModuleIssue.objects.create(module=module, issue=done, project=project)
+        ModuleIssue.objects.create(module=module, issue=blocked, project=project)
+
+        card = session_client.get(url(workspace, "dashboard/projects/")).data["projects"][0]
+        stats = card["stats"]
+        # cancelled work is reported apart and left out of the total
+        assert (stats["total"], stats["completed"], stats["cancelled"]) == (3, 1, 1)
+        assert stats["overdue"] == 1 and stats["blocked"] == 1
+        assert stats["completion"] == pytest.approx(33.3)
+        # risk is reported as overdue / blocked counts, not as the status
+        assert card["status"] == "in_progress"
+        assert card["sprints_delivered"] == {"completed": 0, "total": 1}
+        # nothing finished yet, so there is no velocity to compare
+        assert card["delivery"] == {"velocity": None, "average_sprint_completion": None, "finished_sprints": 0}
+        assert card["people_count"] == 4  # the admin plus lead, dev and qa
+        assert card["current_sprint"]["name"] == "Sprint 1"
+        assert card["current_sprint"]["stats"]["completion"] == 50.0
+        assert card["modules"][0]["stats"]["total"] == 2
+
+        detail = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data
+        assert detail["sprints"][0]["stats"]["in_progress"] == 1
+        sprint_detail = session_client.get(url(workspace, f"dashboard/projects/{project.id}/sprints/{sprint.id}/")).data
+        assert [item["id"] for item in sprint_detail["overdue_items"]] == [str(late.id)]
+
+    @pytest.mark.django_db
+    def test_empty_projects_report_no_data_not_zero(self, session_client, workspace, project):
+        card = session_client.get(url(workspace, "dashboard/projects/")).data["projects"][0]
+        assert card["stats"]["completion"] is None and card["status"] == "not_started"
+
+
+@pytest.mark.contract
+class TestSprintWorkload:
+    @pytest.mark.django_db
+    def test_each_person_in_the_selected_sprint(self, session_client, workspace, project, states, people):
+        team = ProjectTeam.objects.create(project=project, name="Core", lead=people["lead"])
+        for key in ("lead", "dev", "qa"):
+            ProjectTeamMember.objects.create(team=team, member=people[key], project=project)
+        sprint_1 = make_cycle(project, "Sprint 1", -10, -1)
+        sprint_2 = make_cycle(project, "Sprint 2", 0, 10)
+
+        # dev: 10 items in sprint 1, 8 completed
+        for index in range(10):
+            item = make_item(project, states["completed" if index < 8 else "started"], [people["dev"]])
+            CycleIssue.objects.create(cycle=sprint_1, issue=item, project=project)
+        # an item shared by dev and qa counts once for each person
+        shared = make_item(project, states["unstarted"], [people["dev"], people["qa"]])
+        CycleIssue.objects.create(cycle=sprint_2, issue=shared, project=project)
+        # cancelled work is not workload
+        cancelled = make_item(project, states["cancelled"], [people["qa"]])
+        CycleIssue.objects.create(cycle=sprint_1, issue=cancelled, project=project)
+
+        path = f"dashboard/teamspaces/{team.id}/sprints/{sprint_1.id}/workload/"
+        rows = {row["member_id"]: row for row in session_client.get(url(workspace, path)).data["members"]}
+        assert (rows[str(people["dev"].id)]["assigned"], rows[str(people["dev"].id)]["completed"]) == (10, 8)
+        assert rows[str(people["dev"].id)]["completion"] == 80.0
+        assert rows[str(people["qa"].id)]["assigned"] == 0
+        assert rows[str(people["qa"].id)]["completion"] is None
+        assert rows[str(people["lead"].id)]["is_lead"] is True
+        # the dev's whole load across projects is shown next to the sprint numbers
+        assert rows[str(people["dev"].id)]["all_projects"]["total"] == 11
+        assert rows[str(people["dev"].id)]["all_projects"]["open"] == 3
+
+        # switching sprints changes the numbers
+        path = f"dashboard/teamspaces/{team.id}/sprints/{sprint_2.id}/workload/"
+        data = session_client.get(url(workspace, path)).data
+        rows = {row["member_id"]: row for row in data["members"]}
+        assert rows[str(people["dev"].id)]["assigned"] == 1 and rows[str(people["qa"].id)]["assigned"] == 1
+        # but the shared item is counted once for the team
+        assert data["team_stats"]["total"] == 1
+
+        detail = session_client.get(url(workspace, f"dashboard/teamspaces/{team.id}/")).data
+        assert detail["default_sprint_id"] == str(sprint_2.id)
+        assert {item["id"] for item in detail["sprints"]} == {str(sprint_1.id), str(sprint_2.id)}
+
+    @pytest.mark.django_db
+    def test_a_members_items_match_their_workload_row(self, session_client, workspace, project, states, people):
+        team = ProjectTeam.objects.create(project=project, name="Core", lead=people["lead"])
+        for key in ("lead", "dev"):
+            ProjectTeamMember.objects.create(team=team, member=people[key], project=project)
+        sprint = make_cycle(project, "Sprint 1", -3, 7)
+        other_sprint = make_cycle(project, "Sprint 0", -20, -10)
+        yesterday = timezone.localdate() - timedelta(days=1)
+
+        done = make_item(project, states["completed"], [people["dev"]], name="Done")
+        late = make_item(project, states["started"], [people["dev"]], name="Late", target_date=yesterday)
+        cancelled = make_item(project, states["cancelled"], [people["dev"]], name="Cancelled")
+        someone_else = make_item(project, states["started"], [people["lead"]], name="Lead's")
+        for item in (done, late, cancelled, someone_else):
+            CycleIssue.objects.create(cycle=sprint, issue=item, project=project)
+        elsewhere = make_item(project, states["started"], [people["dev"]], name="Other sprint")
+        CycleIssue.objects.create(cycle=other_sprint, issue=elsewhere, project=project)
+
+        base = f"dashboard/teamspaces/{team.id}/sprints/{sprint.id}/workload/"
+        items = session_client.get(url(workspace, f"{base}{people['dev'].id}/items/")).data["items"]
+        # the same items the row counts: in this sprint, assigned to them, cancelled left out; open work first
+        assert [item["name"] for item in items] == ["Late", "Done"]
+        assert items[0]["is_overdue"] is True and items[1]["is_overdue"] is False
+        assert items[0]["identifier"] == f"WAL-{late.sequence_id}"
+        row = next(
+            r
+            for r in session_client.get(url(workspace, base)).data["members"]
+            if r["member_id"] == str(people["dev"].id)
+        )
+        assert row["assigned"] == len(items)
+
+        # someone outside the teamspace is not listed
+        response = session_client.get(url(workspace, f"{base}{people['qa'].id}/items/"))
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.django_db
+    def test_sprint_from_another_project_is_refused(self, session_client, workspace, project, create_user):
+        team = ProjectTeam.objects.create(project=project, name="Core")
+        other = Project.objects.create(name="Other", identifier="OTH", workspace=workspace, created_by=create_user)
+        foreign = make_cycle(other, "Elsewhere", 0, 3)
+        path = f"dashboard/teamspaces/{team.id}/sprints/{foreign.id}/workload/"
+        assert session_client.get(url(workspace, path)).status_code == status.HTTP_404_NOT_FOUND
+
+
+@pytest.mark.contract
+class TestPeopleAcrossProjects:
+    @pytest.mark.django_db
+    def test_a_person_on_two_projects_shows_both(self, session_client, workspace, project, states, people, create_user):
+        second = Project.objects.create(name="Payments", identifier="PAY", workspace=workspace, created_by=create_user)
+        ProjectMember.objects.create(project=second, member=create_user, role=20, is_active=True)
+        done = State.objects.create(name="Done", project=second, workspace=workspace, group="completed")
+        make_item(project, states["started"], [people["dev"]])
+        make_item(second, done, [people["dev"]])
+        make_item(second, done, [people["dev"]])
+        team = ProjectTeam.objects.create(project=project, name="Core", lead=people["dev"])
+        ProjectTeamMember.objects.create(team=team, member=people["dev"], project=project)
+
+        people_rows = session_client.get(url(workspace, "dashboard/people/")).data["people"]
+        dev = next(row for row in people_rows if row["member_id"] == str(people["dev"].id))
+        assert (dev["stats"]["total"], dev["stats"]["completed"]) == (3, 2)
+        assert {item["project_name"]: item["stats"]["total"] for item in dev["projects"]} == {
+            "Wallet": 1,
+            "Payments": 2,
+        }
+        assert dev["teamspaces"] == [
+            {"id": str(team.id), "name": "Core", "is_lead": True, "project_id": str(project.id)}
+        ]
+
+        teams = session_client.get(url(workspace, "dashboard/teamspaces/")).data["teamspaces"]
+        assert teams[0]["members"][0]["is_lead"] is True and teams[0]["members"][0]["stats"]["total"] == 1
+
+    @pytest.mark.django_db
+    def test_idle_people_and_people_outside_projects_are_listed(
+        self, session_client, workspace, project, states, people
+    ):
+        make_item(project, states["started"], [people["dev"]])
+        rows = {row["member_id"]: row for row in session_client.get(url(workspace, "dashboard/people/")).data["people"]}
+        # qa belongs to the project but has nothing assigned: idle, with the project listed empty
+        qa = rows[str(people["qa"].id)]
+        assert qa["stats"]["total"] == 0
+        assert [(item["project_name"], item["stats"]["total"]) for item in qa["projects"]] == [("Wallet", 0)]
+        # viewer is in the workspace but in no project
+        assert rows[str(people["viewer"].id)]["projects"] == []
+        # most open work still comes first
+        assert next(iter(rows)) == str(people["dev"].id)
+
+    @pytest.mark.django_db
+    def test_people_view_needs_the_permission_and_stays_in_scope(self, workspace, project, states, people, create_user):
+        hidden = Project.objects.create(name="Hidden", identifier="HID", workspace=workspace, created_by=create_user)
+        state = State.objects.create(name="Todo", project=hidden, workspace=workspace, group="unstarted")
+        make_item(hidden, state, [people["dev"]])
+        make_item(project, states["started"], [people["dev"]])
+        client = client_for(people["qa"])
+        assert client.get(url(workspace, "dashboard/people/")).status_code == status.HTTP_403_FORBIDDEN
+        grant(workspace, "member", [PERMISSION])
+        rows = client.get(url(workspace, "dashboard/people/")).data["people"]
+        dev = next(row for row in rows if row["member_id"] == str(people["dev"].id))
+        # qa isn't in the Hidden project, so its work is not counted for them
+        assert [item["project_name"] for item in dev["projects"]] == ["Wallet"]
+
+
+@pytest.mark.contract
+class TestCrossProjectFigures:
+    @pytest.mark.django_db
+    def test_velocity_and_average_sprint_completion(self, session_client, workspace, project, states, people):
+        done_sprint = make_cycle(project, "Done 1", -20, -10)
+        half_sprint = make_cycle(project, "Done 2", -9, -1)
+        for index in range(4):
+            item = make_item(project, states["completed"], [people["dev"]])
+            CycleIssue.objects.create(cycle=done_sprint, issue=item, project=project)
+        for index in range(4):
+            item = make_item(project, states["completed" if index < 2 else "started"], [people["dev"]])
+            CycleIssue.objects.create(cycle=half_sprint, issue=item, project=project)
+        ProjectTeam.objects.create(project=project, name="Core")
+
+        card = session_client.get(url(workspace, "dashboard/projects/")).data["projects"][0]
+        # (4 + 2) completed over 2 finished sprints; (100% + 50%) / 2
+        assert card["delivery"] == {"velocity": 3.0, "average_sprint_completion": 75.0, "finished_sprints": 2}
+        assert card["teamspace_count"] == 1
+        # finished sprints, oldest first, for the delivery trend
+        assert [sprint["name"] for sprint in card["recent_sprints"]] == ["Done 1", "Done 2"]

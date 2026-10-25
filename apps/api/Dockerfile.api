@@ -1,0 +1,66 @@
+FROM python:3.12.10-alpine
+
+# set environment variables
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 
+
+# Update system packages for security
+RUN apk update && apk upgrade
+
+WORKDIR /code
+
+RUN apk add --no-cache --upgrade \
+    "libpq" \
+    "libxslt" \
+    "xmlsec" \
+    "ca-certificates" \
+    "openssl"
+
+COPY requirements.txt ./
+COPY requirements ./requirements
+RUN apk add --no-cache libffi-dev
+RUN apk add --no-cache --virtual .build-deps \
+    "bash~=5.2" \
+    "g++" \
+    "gcc" \
+    "cargo" \
+    "git" \
+    "make" \
+    "postgresql-dev" \
+    "libc-dev" \
+    "linux-headers" \
+    && \
+    pip install -r requirements.txt --compile --no-cache-dir \
+    && \
+    # pip isn't used at runtime and carries its own bundled copies of urllib3, msgpack and setuptools
+    pip uninstall -y pip \
+    && \
+    apk del .build-deps \
+    && \
+    rm -rf /var/cache/apk/*
+
+
+# Add in Django deps and generate Django's static files
+COPY manage.py manage.py
+COPY plane plane/
+COPY templates templates/
+COPY package.json package.json
+
+RUN apk --no-cache add "bash~=5.2"
+COPY ./bin ./bin/
+
+RUN mkdir -p /code/plane/logs
+RUN chmod +x ./bin/*
+# run as an unprivileged user that owns only the app directory (no world-writable code)
+RUN addgroup -S plane && adduser -S -G plane -H -h /code plane && chown -R plane:plane /code
+USER plane
+
+# Expose container port and run entry point script
+EXPOSE 8000
+
+# healthy once the server accepts connections (an HTTP check would depend on ALLOWED_HOSTS)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD python -c "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=4).close()" || exit 1
+
+CMD ["./bin/docker-entrypoint-api.sh"]

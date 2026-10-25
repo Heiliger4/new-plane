@@ -1,0 +1,10 @@
+{% extends "emails/_layout.html" %}
+{% block title %}{{ first_name }} invited you to {{ workspace_name }} on Eaglelion{% endblock %}
+{% block preheader %}{{ first_name }} has invited you to join {{ workspace_name }} on Eaglelion.{% endblock %}
+{% block heading %}Join {{ workspace_name }} on Eaglelion{% endblock %}
+{% block content %}
+<p style="margin: 0;">{{ first_name }} has invited you to collaborate with them in the <strong style="color: #560d21;">{{ workspace_name }}</strong> workspace on Eaglelion.</p>
+{% include "emails/_button.html" with url=abs_url label="Accept invite" %}
+{% include "emails/_link_fallback.html" with url=abs_url %}
+{% endblock %}
+{% block note %}This invitation was intended for <span style="font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 12px; color: #560d21;">{{ email }}</span>. If you were not expecting it, you can ignore this email.{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "emails/_layout.html" %}
+{% block title %}Your Eaglelion account was deactivated{% endblock %}
+{% block preheader %}Your Eaglelion account has been deactivated.{% endblock %}
+{% block heading %}Your account was deactivated{% endblock %}
+{% block content %}
+<p style="margin: 0;">You've deactivated your Eaglelion account. Your work items, sprints and other project data stay available to the other members of projects that are still active.</p>
+{% include "emails/_button.html" with url=login_url label="Reactivate account" %}
+{% endblock %}
+{% block note %}{% include "emails/_sent_to.html" with email=email %} If you didn't make this change, contact your Eaglelion administrator right away.{% endblock %}

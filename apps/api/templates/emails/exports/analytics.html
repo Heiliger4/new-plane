@@ -1,0 +1,9 @@
+{% extends "emails/_layout.html" %}
+{% block title %}Your Eaglelion Analytics export is ready{% endblock %}
+{% block preheader %}Your requested Eaglelion Analytics data export is attached as a CSV file.{% endblock %}
+{% block heading %}Your Analytics export is ready{% endblock %}
+{% block content %}
+<p style="margin: 0 0 12px;">Your requested data export from Eaglelion Analytics is ready. We've attached it to this email as a CSV file.</p>
+<p style="margin: 0;">You can open the CSV in any spreadsheet or BI tool to analyze the data, build reports, or share insights with your team.</p>
+{% endblock %}
+{% block note %}You asked for this export in Eaglelion Analytics.{% endblock %}

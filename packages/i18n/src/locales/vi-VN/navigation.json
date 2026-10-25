@@ -1,0 +1,37 @@
+{
+  "command_k": {
+    "empty_state": {
+      "search": {
+        "title": "Không tìm thấy kết quả"
+      }
+    }
+  },
+  "sidebar": {
+    "stickies": "Ghi chú nhanh",
+    "your_work": "Công việc của tôi",
+    "projects": "Dự án",
+    "pages": "Trang",
+    "new_work_item": "Mục công việc mới",
+    "home": "Trang chủ",
+    "inbox": "Hộp thư đến",
+    "workspace": "Không gian làm việc",
+    "views": "Chế độ xem",
+    "analytics": "Phân tích",
+    "engineering_kpis": "Bảng xếp hạng",
+    "work_items": "Mục công việc",
+    "cycles": "Chu kỳ",
+    "modules": "Mô-đun",
+    "intake": "Thu thập",
+    "teamspaces": "Không gian nhóm",
+    "releases": "Bản phát hành",
+    "drafts": "Bản nháp",
+    "favorites": "Yêu thích",
+    "pro": "Phiên bản Pro",
+    "upgrade": "Nâng cấp",
+    "pi_chat": "Eaglelion AI",
+    "epics": "Epics",
+    "upgrade_plan": "Nâng cấp gói",
+    "plane_pro": "Eaglelion Pro",
+    "business": "Doanh nghiệp"
+  }
+}

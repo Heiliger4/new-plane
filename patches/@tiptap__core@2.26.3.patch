@@ -1,0 +1,45 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -316,6 +316,11 @@
+         .reduce((items, item) => {
+         const mergedAttributes = { ...items };
+         Object.entries(item).forEach(([key, value]) => {
++            // security (GHSA-cp6q-959q-f8rh backport): an attribute named __proto__/constructor/prototype must never
++            // change the object's prototype (that would turn attacker data into inherited DOM attributes)
++            if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
++                return;
++            }
+             const exists = mergedAttributes[key];
+             if (!exists) {
+                 mergedAttributes[key] = value;
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -314,6 +314,11 @@
+         .reduce((items, item) => {
+         const mergedAttributes = { ...items };
+         Object.entries(item).forEach(([key, value]) => {
++            // security (GHSA-cp6q-959q-f8rh backport): an attribute named __proto__/constructor/prototype must never
++            // change the object's prototype (that would turn attacker data into inherited DOM attributes)
++            if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
++                return;
++            }
+             const exists = mergedAttributes[key];
+             if (!exists) {
+                 mergedAttributes[key] = value;
+diff --git a/dist/index.umd.js b/dist/index.umd.js
+--- a/dist/index.umd.js
++++ b/dist/index.umd.js
+@@ -312,6 +312,11 @@
+           .reduce((items, item) => {
+           const mergedAttributes = { ...items };
+           Object.entries(item).forEach(([key, value]) => {
++              // security (GHSA-cp6q-959q-f8rh backport): an attribute named __proto__/constructor/prototype must never
++              // change the object's prototype (that would turn attacker data into inherited DOM attributes)
++              if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
++                  return;
++              }
+               const exists = mergedAttributes[key];
+               if (!exists) {
+                   mergedAttributes[key] = value;

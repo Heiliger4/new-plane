@@ -1,0 +1,184 @@
+{
+  "metadata": {
+    "source": "Issue Tracker API",
+    "endpoint": "/api/v1/issues/developer/{developerId}",
+    "description": "Returns all bugs associated with a developer for QA effectiveness calculation. Bugs are attached to developers, not specific work items.",
+    "lastUpdated": "2026-10-13T10:30:00Z"
+  },
+  "requiredFields": [
+    "issueId",
+    "developerId",
+    "developerName",
+    "severity"
+  ],
+  "evaluationMetric": "severity",
+  "note": "This data comes from external Issue Tracker platform. Only developerId, developerName, and severity are used for KPI calculation. All other fields are informational only.",
+  "issues": [
+    {
+      "issueId": "BUG-301",
+      "developerId": "eng-1",
+      "developerName": "Alice Chen",
+      "title": "Wallet API returns 500 on timeout",
+      "severity": "Major",
+      "status": "Closed",
+      "createdDate": "2026-09-09T14:22:00Z",
+      "reporter": "qa-user-5",
+      "assignee": "eng-1",
+      "description": "API endpoint /wallet/transfer throws unhandled exception when external payment gateway times out"
+    },
+    {
+      "issueId": "BUG-302",
+      "developerId": "eng-1",
+      "developerName": "Alice Chen",
+      "title": "Currency conversion edge case incorrect",
+      "severity": "Minor",
+      "status": "Closed",
+      "createdDate": "2026-09-11T11:45:00Z",
+      "reporter": "customer-support",
+      "assignee": "eng-1",
+      "description": "EUR to JPY conversion rounds incorrectly for amounts > 1 million"
+    },
+    {
+      "issueId": "BUG-303",
+      "developerId": "eng-1",
+      "developerName": "Alice Chen",
+      "title": "OAuth token refresh fails after 24h",
+      "severity": "Critical",
+      "status": "Closed",
+      "createdDate": "2026-09-26T08:12:00Z",
+      "reporter": "qa-user-2",
+      "assignee": "eng-1",
+      "description": "Refresh token rotation logic breaks after 24 hours causing widespread authentication failures"
+    },
+    {
+      "issueId": "BUG-304",
+      "developerId": "eng-1",
+      "developerName": "Alice Chen",
+      "title": "Refresh token rotation missing audit log",
+      "severity": "Minor",
+      "status": "Closed",
+      "createdDate": "2026-09-29T15:20:00Z",
+      "reporter": "security-audit",
+      "assignee": "eng-1",
+      "description": "Token refresh events not logged to audit trail for compliance tracking"
+    },
+    {
+      "issueId": "BUG-305",
+      "developerId": "eng-1",
+      "developerName": "Alice Chen",
+      "title": "Multi-currency settlement rounding precision",
+      "severity": "Minor",
+      "status": "Open",
+      "createdDate": "2026-10-08T09:45:00Z",
+      "reporter": "qa-user-3",
+      "assignee": "eng-1",
+      "description": "Settlement amounts lose precision after 8 decimal places in crypto conversions"
+    },
+    {
+      "issueId": "BUG-306",
+      "developerId": "eng-2",
+      "developerName": "Bob Martinez",
+      "title": "Audit trail missing timestamp precision",
+      "severity": "Minor",
+      "status": "Closed",
+      "createdDate": "2026-09-10T14:30:00Z",
+      "reporter": "qa-user-1",
+      "assignee": "eng-2",
+      "description": "Audit logs store timestamps with second precision instead of millisecond"
+    },
+    {
+      "issueId": "BUG-307",
+      "developerId": "eng-2",
+      "developerName": "Bob Martinez",
+      "title": "Settlement log format inconsistent",
+      "severity": "Feature",
+      "status": "Closed",
+      "createdDate": "2026-09-11T10:15:00Z",
+      "reporter": "qa-user-1",
+      "assignee": "eng-2",
+      "description": "Settlement logs use different JSON schema for batch vs individual transactions"
+    },
+    {
+      "issueId": "BUG-308",
+      "developerId": "eng-2",
+      "developerName": "Bob Martinez",
+      "title": "Query timeout on large dataset",
+      "severity": "Minor",
+      "status": "Closed",
+      "createdDate": "2026-09-24T11:20:00Z",
+      "reporter": "qa-user-4",
+      "assignee": "eng-2",
+      "description": "Database query for historical settlements times out when date range > 1 year"
+    },
+    {
+      "issueId": "BUG-309",
+      "developerId": "eng-3",
+      "developerName": "Carlos Rodriguez",
+      "title": "Test suite flaky on CI pipeline",
+      "severity": "Minor",
+      "status": "Closed",
+      "createdDate": "2026-09-14T13:40:00Z",
+      "reporter": "qa-user-2",
+      "assignee": "eng-3",
+      "description": "Automated test suite fails intermittently due to timing issues in async test assertions"
+    },
+    {
+      "issueId": "BUG-310",
+      "developerId": "eng-1",
+      "developerName": "Alice Chen",
+      "title": "Memory leak in connection pool",
+      "severity": "Major",
+      "status": "Closed",
+      "createdDate": "2026-10-01T16:30:00Z",
+      "reporter": "monitoring-system",
+      "assignee": "eng-1",
+      "description": "Database connection pool grows unbounded under sustained load causing OOM errors"
+    },
+    {
+      "issueId": "BUG-311",
+      "developerId": "eng-2",
+      "developerName": "Bob Martinez",
+      "title": "SQL injection vulnerability in search",
+      "severity": "Critical",
+      "status": "Closed",
+      "createdDate": "2026-10-05T09:15:00Z",
+      "reporter": "security-scan",
+      "assignee": "eng-2",
+      "description": "User search endpoint allows SQL injection via unescaped input parameters"
+    }
+  ],
+  "severityLevels": [
+    {
+      "severity": "Critical",
+      "deduction": 50,
+      "description": "System crash, data loss, security breach, or complete feature unavailability"
+    },
+    {
+      "severity": "Major",
+      "deduction": 35,
+      "description": "Significant feature defect or regression affecting multiple users"
+    },
+    {
+      "severity": "Minor",
+      "deduction": 20,
+      "description": "Non-blocking UI issue, edge case, or minor functional inconsistency"
+    },
+    {
+      "severity": "Feature",
+      "deduction": 5,
+      "description": "Valid scope addition, cosmetic refinement, or documentation clarification"
+    },
+    {
+      "severity": "Info",
+      "deduction": 0,
+      "description": "Informational log, clarification request, or non-actionable observation"
+    }
+  ],
+  "calculationNote": "Bugs are attributed to the developer regardless of which work item or project they were working on. Only the severity field is used for Testing & QA Effectiveness calculation. Total bug count and severity breakdown determine the score deduction.",
+  "apiNotes": {
+    "authentication": "Requires Bearer token in Authorization header",
+    "rateLimit": "100 requests per minute per API key",
+    "pagination": "Use ?page=1&limit=50 for large result sets",
+    "filtering": "Supports ?severity=Major&status=Open&startDate=2026-09-01&endDate=2026-10-01"
+  }
+}

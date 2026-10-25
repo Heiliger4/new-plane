@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light only" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>{% block title %}Eaglelion{% endblock %}</title>
+    <style>
+      body, table, td, p, h1 { margin: 0; padding: 0; }
+      img { border: 0; line-height: 100%; text-decoration: none; -ms-interpolation-mode: bicubic; }
+      table { border-collapse: collapse; }
+      a { color: #7d1530; }
+      @media only screen and (max-width: 640px) {
+        .el-container { width: 100% !important; }
+        .el-pad { padding-left: 24px !important; padding-right: 24px !important; }
+      }
+    </style>
+  </head>
+  {% comment %}
+    Eaglelion's email layout: burgundy header with the mark and a gold wordmark, an ivory card, the sign-in page's
+    tagline in the footer. Everything is inline and the logo is attached to the message (cid:, see
+    plane/utils/email_backend.py), so nothing is loaded from another server.
+    Blocks: title, preheader, heading, content, note (small print under the content).
+    Snippets: emails/_button.html (url, label), emails/_code.html (code), emails/_link_fallback.html (url).
+  {% endcomment %}
+  <body bgcolor="#f4ece1" style="margin: 0; padding: 0; background-color: #f4ece1; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #3d2a2f; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none;">
+    <span style="display: none; font-size: 1px; color: transparent; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; mso-hide: all; visibility: hidden;">{% block preheader %}{% endblock %}</span>
+    <table role="presentation" width="100%" bgcolor="#f4ece1" style="background-color: #f4ece1;">
+      <tr>
+        <td align="center" style="padding: 32px 12px;">
+          <table role="presentation" class="el-container" width="600" style="width: 600px; max-width: 600px;">
+            <!-- header -->
+            <tr>
+              <td bgcolor="#5a1024" style="background-color: #5a1024; border-top: 4px solid #c9a227; border-radius: 12px 12px 0 0; padding: 28px 40px 24px; text-align: center;" class="el-pad">
+                <!-- the mark on an ivory badge with a gold ring, as on the sign-in page -->
+                <table role="presentation" align="center" style="margin: 0 auto 12px; border-collapse: separate;">
+                  <tr>
+                    <td bgcolor="#fffaf3" style="background-color: #fffaf3; border: 2px solid #c9a227; border-radius: 50%; padding: 6px;">
+                      <img src="cid:eaglelion-logo" width="56" height="56" alt="Eaglelion" style="display: block; width: 56px; height: 56px; border-radius: 50%;" />
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.32em; color: #e3c46a;">EAGLELION</p>
+              </td>
+            </tr>
+            <!-- card -->
+            <tr>
+              <td bgcolor="#fffaf3" style="background-color: #fffaf3; border-left: 1px solid #e8d9b5; border-right: 1px solid #e8d9b5; padding: 36px 40px 8px;" class="el-pad">
+                <h1 style="margin: 0 0 16px; font-size: 22px; line-height: 1.35; font-weight: 700; color: #560d21;">{% block heading %}{% endblock %}</h1>
+                <div style="font-size: 15px; line-height: 1.65; color: #3d2a2f;">{% block content %}{% endblock %}</div>
+              </td>
+            </tr>
+            <tr>
+              <td bgcolor="#fffaf3" style="background-color: #fffaf3; border-left: 1px solid #e8d9b5; border-right: 1px solid #e8d9b5; border-bottom: 1px solid #e8d9b5; border-radius: 0 0 12px 12px; padding: 8px 40px 32px;" class="el-pad">
+                <div style="border-top: 1px solid #eadcc0; padding-top: 18px; font-size: 12.5px; line-height: 1.6; color: #7a6468;">{% block note %}{% endblock %}</div>
+              </td>
+            </tr>
+            <!-- footer -->
+            <tr>
+              <td style="padding: 22px 40px 0; text-align: center; font-size: 12px; line-height: 1.6; color: #8a7266;" class="el-pad">
+                <p style="margin: 0; font-weight: 600; color: #7d1530;">Eaglelion System Group</p>
+                <p style="margin: 2px 0 0;">The eagle's sight, the lion's strength</p>
+                <p style="margin: 10px 0 0; color: #a8958b;">&copy; {% now "Y" %} Eaglelion System Group</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

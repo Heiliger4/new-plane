@@ -1,0 +1,61 @@
+(plane_proxy) {
+	request_body {
+		max_size {$FILE_SIZE_LIMIT}
+	}
+
+	# Browser security policies for every response. The API, the web app and Super Admin send stricter CSPs of their
+	# own (web and Super Admin allow only the hashes of their inline scripts, the server-rendered public pages a
+	# per-request nonce), which win over the fallback here.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+		?Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+		?X-Frame-Options "DENY"
+		-Server
+		-X-Powered-By
+	}
+
+  redir /spaces /spaces/ permanent
+	reverse_proxy /spaces/* space:3000
+
+  redir /super-admin /super-admin/ permanent
+	# the admin app used to live at /god-mode: old links and bookmarks still arrive
+	@godmode path_regexp godmode ^/god-mode(.*)$
+	redir @godmode /super-admin{re.godmode.1} permanent
+	reverse_proxy /super-admin/* admin:3000
+	
+	reverse_proxy /live/* live:3000
+
+	reverse_proxy /api/* api:8000
+
+	reverse_proxy /auth/* api:8000
+
+	reverse_proxy /static/* api:8000
+
+	reverse_proxy /{$BUCKET_NAME}/* plane-minio:9000
+	reverse_proxy /{$BUCKET_NAME} plane-minio:9000
+
+	reverse_proxy /* web:3000
+}
+
+{
+	{$CERT_EMAIL}
+	acme_ca {$CERT_ACME_CA:https://acme-v02.api.letsencrypt.org/directory} 
+	{$CERT_ACME_DNS}
+	# Caddy runs unprivileged and its local CA (for local HTTPS) only matters to browsers that trust it, not to
+	# this container's own trust store
+	skip_install_trust
+	servers {
+		max_header_size 25MB
+		client_ip_headers X-Forwarded-For X-Real-IP
+		# only proxies on private networks (a load balancer in front) may set the client address;
+		# from anyone else X-Forwarded-For is replaced, so clients can't pick their own IP for rate limits
+		trusted_proxies static {$TRUSTED_PROXIES:private_ranges}
+	}
+}
+
+{$SITE_ADDRESS} {
+	import plane_proxy
+}

@@ -1,0 +1,10 @@
+{% extends "emails/_layout.html" %}
+{% block title %}Your Eaglelion account is ready{% endblock %}
+{% block preheader %}{{ invitor_name }} created an Eaglelion account for you in {{ workspace_name }}.{% endblock %}
+{% block heading %}Welcome to Eaglelion, {{ first_name }}{% endblock %}
+{% block content %}
+<p style="margin: 0 0 12px;">{{ invitor_name }} created an Eaglelion account for you in the <strong style="color: #560d21;">{{ workspace_name }}</strong> workspace.</p>
+<p style="margin: 0;">Sign in with <strong style="color: #560d21;">{{ email }}</strong> and the temporary password your administrator shared with you. You'll be asked to choose a new password the first time you sign in.</p>
+{% include "emails/_button.html" with url=login_url label="Sign in to Eaglelion" %}
+{% endblock %}
+{% block note %}If you weren't expecting this email, you can ignore it.{% endblock %}

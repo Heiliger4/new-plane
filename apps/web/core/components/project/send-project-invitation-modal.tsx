@@ -1,0 +1,262 @@
+import React from "react";
+import { observer } from "mobx-react";
+import { useForm, Controller, useFieldArray } from "react-hook-form";
+// plane imports
+import { EUserPermissions } from "@plane/constants";
+import { useTranslation } from "@plane/i18n";
+import { Button } from "@plane/propel/button";
+import { PlusIcon, CloseIcon, ChevronDownIcon } from "@plane/propel/icons";
+import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { Avatar, CustomSearchSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+// helpers
+import { getFileURL } from "@plane/utils";
+// hooks
+import { useMember } from "@/hooks/store/use-member";
+import { useUserPermissions } from "@/hooks/store/user";
+// components
+import { useGlobalTeams } from "@/components/project-teamspaces/global/use-global-teams";
+
+type Props = {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess?: () => void;
+  projectId: string;
+  workspaceSlug: string;
+};
+
+type member = {
+  role: EUserPermissions;
+  member_id: string;
+};
+
+type FormValues = {
+  members: member[];
+};
+
+const defaultValues: FormValues = {
+  members: [
+    {
+      role: 5,
+      member_id: "",
+    },
+  ],
+};
+
+export const SendProjectInvitationModal = observer(function SendProjectInvitationModal(props: Props) {
+  const { isOpen, onClose, onSuccess, projectId, workspaceSlug } = props;
+  // plane hooks
+  const { t } = useTranslation();
+  // store hooks
+  const { getProjectRoleByWorkspaceSlugAndProjectId } = useUserPermissions();
+  const {
+    project: { getProjectMemberDetails, bulkAddMembersToProject },
+    workspace: { workspaceMemberIds, getWorkspaceMemberDetails, isDirector },
+  } = useMember();
+  // each person's department, shown beside their name
+  const { getMemberTeam } = useGlobalTeams(isOpen ? workspaceSlug : undefined);
+  // form info
+  const {
+    formState: { errors, isSubmitting },
+    setValue,
+    reset,
+    handleSubmit,
+    control,
+  } = useForm<FormValues>();
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: "members",
+  });
+  // derived values
+  const currentProjectRole = getProjectRoleByWorkspaceSlugAndProjectId(workspaceSlug, projectId);
+  const uninvitedPeople = workspaceMemberIds?.filter((userId) => {
+    // directors already see every project and aren't added as members
+    if (isDirector(userId)) return false;
+    const projectMemberDetails = getProjectMemberDetails(userId, projectId);
+    const isInvited = projectMemberDetails?.member.id && projectMemberDetails?.original_role;
+    return !isInvited;
+  });
+
+  const onSubmit = async (formData: FormValues) => {
+    if (!workspaceSlug || !projectId || isSubmitting) return;
+
+    const payload = { ...formData };
+
+    await bulkAddMembersToProject(workspaceSlug.toString(), projectId.toString(), payload)
+      .then(() => {
+        if (onSuccess) onSuccess();
+        onClose();
+        setToast({
+          title: "Success!",
+          type: TOAST_TYPE.SUCCESS,
+          message: "Members added successfully.",
+        });
+      })
+      .catch((error) => {
+        console.error(error);
+      })
+      .finally(() => {
+        reset(defaultValues);
+      });
+  };
+
+  const handleClose = () => {
+    onClose();
+
+    const timeout = setTimeout(() => {
+      reset(defaultValues);
+      clearTimeout(timeout);
+    }, 500);
+  };
+
+  const appendField = () => {
+    append({
+      role: 5,
+      member_id: "",
+    });
+  };
+
+  const options = uninvitedPeople
+    ?.map((userId) => {
+      const memberDetails = getWorkspaceMemberDetails(userId);
+
+      if (!memberDetails?.member) return;
+      const department = getMemberTeam(userId)?.name;
+      return {
+        value: `${memberDetails?.member.id}`,
+        query: `${memberDetails?.member.first_name} ${
+          memberDetails?.member.last_name
+        } ${memberDetails?.member.display_name.toLowerCase()} ${department?.toLowerCase() ?? ""}`,
+        content: (
+          <div className="flex w-full items-center gap-2">
+            <div className="shrink-0 pt-0.5">
+              <Avatar name={memberDetails?.member.display_name} src={getFileURL(memberDetails?.member.avatar_url)} />
+            </div>
+            <div className="min-w-0 flex-1 truncate">
+              {memberDetails?.member.display_name} (
+              {memberDetails?.member.first_name + " " + memberDetails?.member.last_name})
+            </div>
+            <span
+              className="shrink-0 rounded-sm bg-layer-1 px-1.5 py-0.5 text-11 text-secondary"
+              title="Department (global teamspace)"
+            >
+              {department ?? "No department"}
+            </span>
+          </div>
+        ),
+      };
+    })
+    .filter((option) => !!option) as
+    | {
+        value: string;
+        query: string;
+        content: React.ReactNode;
+      }[]
+    | undefined;
+
+  return (
+    <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.CENTER} width={EModalWidth.XXL}>
+      <form onSubmit={handleSubmit(onSubmit)} className="p-5">
+        <div className="space-y-5">
+          <h3 className="text-16 leading-6 font-medium text-primary">
+            {t("project_settings.members.invite_members.title")}
+          </h3>
+          <div className="mt-2">
+            <p className="text-13 text-secondary">{t("project_settings.members.invite_members.sub_heading")}</p>
+          </div>
+
+          <div className="mb-3 space-y-4">
+            {fields.map((field, index) => (
+              <div key={field.id} className="group mb-1 flex w-full items-start justify-between gap-x-4 text-13">
+                <div className="flex w-full grow flex-col gap-1">
+                  <Controller
+                    control={control}
+                    name={`members.${index}.member_id`}
+                    rules={{ required: "Please select a member" }}
+                    render={({ field: { value, onChange } }) => {
+                      const selectedMember = getWorkspaceMemberDetails(value);
+                      return (
+                        <CustomSearchSelect
+                          value={value}
+                          customButton={
+                            <button className="shadow-sm flex w-full items-center justify-between gap-1 rounded-md border border-subtle px-3 py-2 text-left text-13 text-secondary duration-300 hover:bg-layer-1 hover:text-primary focus:outline-none">
+                              {value && value !== "" ? (
+                                <div className="flex items-center gap-2">
+                                  <Avatar
+                                    name={selectedMember?.member.display_name}
+                                    src={getFileURL(selectedMember?.member.avatar_url ?? "")}
+                                  />
+                                  {selectedMember?.member.display_name}
+                                  <span className="text-11 text-tertiary">
+                                    {getMemberTeam(value)?.name ?? "No department"}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-2 py-0.5">Select co-worker</div>
+                              )}
+                              <ChevronDownIcon className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          }
+                          onChange={(val: string) => {
+                            onChange(val);
+                            // no role to pick: they join with their workspace role, never above the inviter's own
+                            const workspaceRole = (getWorkspaceMemberDetails(val)?.role ??
+                              EUserPermissions.GUEST) as EUserPermissions;
+                            setValue(
+                              `members.${index}.role`,
+                              Math.min(workspaceRole, currentProjectRole ?? EUserPermissions.GUEST) as EUserPermissions
+                            );
+                          }}
+                          options={options}
+                          optionsClassName="w-[min(28rem,calc(100vw-2rem))]"
+                        />
+                      );
+                    }}
+                  />
+                  {errors.members && errors.members[index]?.member_id && (
+                    <span className="px-1 text-13 text-danger-primary">
+                      {errors.members[index]?.member_id?.message}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center justify-between gap-2">
+                  {fields.length > 1 && (
+                    <div className="flex-item flex w-6">
+                      <button
+                        type="button"
+                        className="place-items-center self-center rounded-sm"
+                        onClick={() => remove(index)}
+                      >
+                        <CloseIcon className="h-4 w-4 text-secondary" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mt-5 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            className="flex items-center gap-2 bg-transparent py-2 pr-3 text-13 font-medium text-accent-primary outline-accent-strong"
+            onClick={appendField}
+          >
+            <PlusIcon className="h-4 w-4" />
+            {t("common.add_more")}
+          </button>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="lg" onClick={handleClose}>
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" size="lg" type="submit" loading={isSubmitting}>
+              {isSubmitting
+                ? `${fields && fields.length > 1 ? `${t("add_members")}...` : `${t("add_member")}...`}`
+                : `${fields && fields.length > 1 ? t("add_members") : t("add_member")}`}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </ModalCore>
+  );
+});

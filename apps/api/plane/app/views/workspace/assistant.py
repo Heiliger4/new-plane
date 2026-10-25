@@ -1,0 +1,207 @@
+# Django imports
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+
+# Third party imports
+from rest_framework import status
+from rest_framework.response import Response
+
+# Module imports
+from plane.app.permissions import ROLE, allow_permission
+from plane.db.models import AssistantConversation, AssistantMessage, AssistantRule, Workspace
+from plane.utils.ceo_assistant.assistant import AssistantUnavailable, ask
+from plane.utils.permissions.decorators import require_feature_permission
+from plane.utils.permissions.registry import ASSISTANT_USE
+
+from .. import BaseAPIView
+
+MAX_TURNS = 40
+MAX_TEXT = 4000
+MAX_RULE_TEXT = 4000
+MAX_CONVERSATIONS = 100
+
+
+def serialize_conversation(conversation):
+    return {
+        "id": str(conversation.id),
+        "title": conversation.title,
+        "last_message_at": conversation.last_message_at,
+    }
+
+
+def serialize_rule(rule):
+    return {
+        "id": str(rule.id),
+        "title": rule.title,
+        "content": rule.content,
+        "is_active": rule.is_active,
+        "updated_at": rule.updated_at,
+    }
+
+
+class CEOAssistantEndpoint(BaseAPIView):
+    """
+    The C-Suite's AI assistant (Griffin): ask a question about the company's data. Read-only; C-Suite role only.
+    Send `question` and, to continue a saved conversation, its `conversation_id`; every answered question is saved.
+    """
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def post(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        question = request.data.get("question")
+        if not isinstance(question, str) or not question.strip():
+            return Response({"error": "Ask a question."}, status=status.HTTP_400_BAD_REQUEST)
+        question = question.strip()[:MAX_TEXT]
+
+        conversation = None
+        conversation_id = request.data.get("conversation_id")
+        if conversation_id:
+            conversation = get_object_or_404(
+                AssistantConversation, pk=conversation_id, workspace=workspace, user=request.user
+            )
+        earlier = (
+            list(conversation.messages.order_by("-created_at").values("role", "text")[: MAX_TURNS - 1])[::-1]
+            if conversation
+            else []
+        )
+        turns = [{"role": item["role"], "text": item["text"][:MAX_TEXT]} for item in earlier]
+        turns.append({"role": "user", "text": question})
+
+        try:
+            answer = ask(request.user, workspace, turns)
+        except AssistantUnavailable as error:
+            return Response({"error": str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        now = timezone.now()
+        if conversation is None:
+            conversation = AssistantConversation.objects.create(
+                workspace=workspace, user=request.user, title=question.splitlines()[0][:120], last_message_at=now
+            )
+        else:
+            conversation.last_message_at = now
+            conversation.save(update_fields=["last_message_at", "updated_at"])
+        AssistantMessage.objects.bulk_create(
+            [
+                AssistantMessage(conversation=conversation, role="user", text=question),
+                AssistantMessage(
+                    conversation=conversation, role="assistant", text=answer["reply"], model=answer.get("model", "")
+                ),
+            ]
+        )
+        return Response(
+            {
+                "reply": answer["reply"],
+                "model": answer.get("model"),
+                "queries": answer.get("queries", []),
+                "conversation": serialize_conversation(conversation),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class CEOAssistantConversationsEndpoint(BaseAPIView):
+    """The C-Suite's saved conversations with the assistant, newest first. Each person sees only their own."""
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def get(self, request, slug):
+        conversations = AssistantConversation.objects.filter(workspace__slug=slug, user=request.user)[
+            :MAX_CONVERSATIONS
+        ]
+        return Response([serialize_conversation(item) for item in conversations], status=status.HTTP_200_OK)
+
+
+class CEOAssistantConversationDetailEndpoint(BaseAPIView):
+    """Open, rename or delete one saved conversation."""
+
+    def get_conversation(self, request, slug, conversation_id):
+        return get_object_or_404(AssistantConversation, pk=conversation_id, workspace__slug=slug, user=request.user)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def get(self, request, slug, conversation_id):
+        conversation = self.get_conversation(request, slug, conversation_id)
+        messages = [
+            {"id": str(item.id), "role": item.role, "text": item.text, "created_at": item.created_at}
+            for item in conversation.messages.all()
+        ]
+        return Response({**serialize_conversation(conversation), "messages": messages}, status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def patch(self, request, slug, conversation_id):
+        conversation = self.get_conversation(request, slug, conversation_id)
+        title = request.data.get("title")
+        if not isinstance(title, str) or not title.strip():
+            return Response({"error": "Give the conversation a name."}, status=status.HTTP_400_BAD_REQUEST)
+        conversation.title = title.strip()[:120]
+        conversation.save(update_fields=["title", "updated_at"])
+        return Response(serialize_conversation(conversation), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def delete(self, request, slug, conversation_id):
+        conversation = self.get_conversation(request, slug, conversation_id)
+        conversation.messages.all().delete()
+        conversation.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def clean_rule(data, partial=False):
+    """Returns (fields, error) for a knowledge-base rule from request data."""
+    fields = {}
+    if "title" in data or not partial:
+        title = data.get("title")
+        if not isinstance(title, str) or not title.strip():
+            return None, "Give the rule a title."
+        fields["title"] = title.strip()[:255]
+    if "content" in data or not partial:
+        content = data.get("content")
+        if not isinstance(content, str) or not content.strip():
+            return None, "Write what the assistant should know or do."
+        if len(content) > MAX_RULE_TEXT:
+            return None, f"Keep a rule under {MAX_RULE_TEXT} characters."
+        fields["content"] = content.strip()
+    if "is_active" in data:
+        if not isinstance(data["is_active"], bool):
+            return None, "is_active must be true or false."
+        fields["is_active"] = data["is_active"]
+    return fields, None
+
+
+class AssistantRulesEndpoint(BaseAPIView):
+    """The assistant's knowledge base: rules and facts workspace admins give it. Active rules shape every answer."""
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def get(self, request, slug):
+        rules = AssistantRule.objects.filter(workspace__slug=slug)
+        return Response([serialize_rule(rule) for rule in rules], status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def post(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        fields, error = clean_rule(request.data)
+        if error:
+            return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+        rule = AssistantRule.objects.create(workspace=workspace, **fields)
+        return Response(serialize_rule(rule), status=status.HTTP_201_CREATED)
+
+
+class AssistantRuleDetailEndpoint(BaseAPIView):
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def patch(self, request, slug, rule_id):
+        rule = get_object_or_404(AssistantRule, pk=rule_id, workspace__slug=slug)
+        fields, error = clean_rule(request.data, partial=True)
+        if error:
+            return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+        for key, value in fields.items():
+            setattr(rule, key, value)
+        rule.save()
+        return Response(serialize_rule(rule), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def delete(self, request, slug, rule_id):
+        rule = get_object_or_404(AssistantRule, pk=rule_id, workspace__slug=slug)
+        rule.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

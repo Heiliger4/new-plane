@@ -1,0 +1,21 @@
+# Trivy exceptions. Each one says why it is accepted and, where it is temporary, when it must be revisited
+# (Trivy reports the finding again after expired_at). See security/audits/SECURITY-AUDIT.md.
+vulnerabilities:
+  - id: CVE-2026-30242
+    statement: >-
+      False positive: Trivy matches this distribution's name "Plane" and its pyproject version against the upstream
+      makeplane/plane webhook SSRF advisory. The webhook URL validation (resolve-and-pin, private ranges blocked) is
+      in place in this codebase.
+  - id: GHSA-cp6q-959q-f8rh
+    paths: ["pnpm-lock.yaml"]
+    statement: >-
+      Fixed by a backport, not by version: @tiptap/core 2.26.3 is patched (patches/@tiptap__core@2.26.3.patch,
+      registered in pnpm-workspace.yaml patchedDependencies) to refuse __proto__/constructor/prototype keys in
+      mergeAttributes, which is the upstream fix. Trivy only sees the version number. Drop this when the editor moves to
+      Tiptap 3.30.4+.
+misconfigurations:
+  - id: DS-0002
+    paths: ["infrastructure/docker/proxy/Dockerfile.ce"]
+    statement: >-
+      Caddy binds ports 80/443 and manages ACME certificates in /data; it runs as root in the official image. The
+      app containers behind it run unprivileged.

@@ -1,0 +1,20 @@
+# Gitleaks configuration: the default rules plus the few known non-secrets in this repository's history.
+# Every allowlisted item is a placeholder or upstream sample, never a real credential.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known placeholders and generated local files"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)(build|dist|\.turbo|\.react-router)/''',
+  '''apps/api/logs/''',
+  '''plane-backup/''',
+  # upstream all-in-one README with sample MinIO credentials (deleted; only in the first commit's history)
+  '''^deployments/aio/community/README\.md$''',
+]
+# placeholder shown in the GitLab OAuth form
+regexes = [
+  '''gloas-f79cfa9a03c97f6ffab303177a5a6778a53c61e3914ba093412f68a9298a1b28''',
+]
