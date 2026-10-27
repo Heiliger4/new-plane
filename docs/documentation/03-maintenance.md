@@ -19,15 +19,15 @@ Setup, settings, day-to-day operations, deployment and rollback, and known issue
 **Moving to another computer:** `./docs/scripts/setup.sh --export` on the old one packs the database, uploads and
 settings (from Vault) into `plane-backup/`; copy it into the project on the new one and run `./docs/scripts/setup.sh`.
 
-| Service                   | Address                                                   |
-| ------------------------- | --------------------------------------------------------- |
-| Web app                   | http://localhost:3000                                     |
-| Super Admin               | http://localhost:3001/super-admin                         |
-| API                       | http://localhost:8000/api/                                |
-| Live (pages editor)       | http://localhost:3100/live (health: `/live/health`)       |
-| Vault UI                  | http://127.0.0.1:8200/ui (Method: Username, user `admin`) |
-| Jenkins                   | http://127.0.0.1:8080 (started separately)                |
-| RabbitMQ / MinIO consoles | http://localhost:15672, http://localhost:9090             |
+| Service                   | Address                                                    |
+| ------------------------- | ---------------------------------------------------------- |
+| Web app                   | http://localhost:13000                                     |
+| Super Admin               | http://localhost:13001/super-admin                         |
+| API                       | http://localhost:18000/api/                                |
+| Live (pages editor)       | http://localhost:13100/live (health: `/live/health`)       |
+| Vault UI                  | http://127.0.0.1:18200/ui (Method: Username, user `admin`) |
+| Jenkins                   | http://127.0.0.1:18080 (started separately)                |
+| RabbitMQ / MinIO consoles | http://localhost:25673, http://localhost:19090             |
 
 Every service listens on `127.0.0.1` only. Logins for the data stores and Jenkins are in Vault.
 
@@ -85,7 +85,7 @@ The admin password, created on Jenkins' first start.
 | A shared package changed (`packages/*`)                 | `pnpm turbo run build --filter="./packages/*"`, then restart run.sh: Vite serves the packages' built files                                                                                       |
 | Blank page in the web app                               | Stale Vite cache after a branch switch or a second stack: stop, delete `apps/web/node_modules/.vite`, start, hard-refresh                                                                        |
 | Backend code changed but the worker behaves the old way | Restart run.sh: `runserver` reloads itself, the Celery worker doesn't                                                                                                                            |
-| Pages show "Connection lost"                            | The live server is down: check `apps/api/logs/live.log`, `curl http://localhost:3100/live/health`                                                                                                |
+| Pages show "Connection lost"                            | The live server is down: check `apps/api/logs/live.log`, `curl http://localhost:13100/live/health`                                                                                               |
 | Emails not arriving                                     | Super Admin → Email (check and send a test); worker log `apps/api/logs/celery-worker.log`                                                                                                        |
 | Recalculate KPI scores now                              | Settings → Performance → Leaderboard → Recalculate (or wait for the nightly run)                                                                                                                 |
 | Rotate the data-encryption key                          | Put a new key **first** in `DATA_ENCRYPTION_KEYS` in Vault (`k2:<key>,k1:<key>`: the first encrypts, all decrypt), restart, run `manage.py rotate_data_encryption`, then remove the old key      |

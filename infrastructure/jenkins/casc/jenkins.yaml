@@ -8,9 +8,9 @@ jenkins:
     local:
       allowsSignup: false
       users:
-        # the password comes from Vault (secret/eaglelion/<environment>/jenkins), via scripts/start.py
-        - id: "admin"
-          name: "admin"
+        # the username and password come from Vault (secret/eaglelion/<environment>/jenkins), via scripts/start.py
+        - id: "${JENKINS_ADMIN_USER:-admin}"
+          name: "${JENKINS_ADMIN_USER:-admin}"
           password: "${JENKINS_ADMIN_PASSWORD}"
   authorizationStrategy:
     loggedInUsersCanDoAnything:
@@ -24,7 +24,13 @@ jenkins:
 
 unclassified:
   location:
-    url: "http://127.0.0.1:8080/"
+    url: "http://127.0.0.1:18080/"
+
+# the look: dark when the system is dark (theme-manager, dark-theme); each user can pick another under their Appearance
+appearance:
+  themeManager:
+    disableUserThemes: false
+    theme: "darkSystem"
 
 jobs:
   - script: >
@@ -42,7 +48,7 @@ jobs:
           cpsScm {
             scm {
               git {
-                remote { url('file:///repos/plane-custom.git') }
+                remote { url('file:///repos/eagleup.git') }
                 branch('*/main')
               }
             }

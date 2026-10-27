@@ -8,12 +8,12 @@ earlier one failed, so one build shows every problem.
 
 ```
 infrastructure/jenkins/
-├── compose.yml      Jenkins and its private Docker daemon (Docker-in-Docker), UI on 127.0.0.1:8080 only
+├── compose.yml      Jenkins and its private Docker daemon (Docker-in-Docker), UI on 127.0.0.1:18080 only
 ├── Dockerfile       the Jenkins LTS image plus the Docker command line (pinned)
 ├── plugins.txt      the plugins, pinned
 ├── casc/            the whole configuration as code: admin login, security, the "eaglelion" pipeline job
 ├── Jenkinsfile      the pipeline
-└── scripts/start.py start it (fetches the admin password from Vault)
+└── scripts/start.py start it (fetches the admin login from Vault)
 ```
 
 ## Use it
@@ -23,11 +23,21 @@ python3 infrastructure/jenkins/scripts/start.py   # start (and wait until it's u
 ./docs/scripts/stop.sh                        # stops it along with everything else
 ```
 
-Open http://127.0.0.1:8080, user `admin`. The password is in Vault: in the Vault UI, `secret/` →
-`eaglelion/local/jenkins`. The first start creates it there; it is never written to a file.
+Open http://127.0.0.1:18080. The login is in Vault: in the Vault UI, `secret/` → `eaglelion/local/jenkins`, keys
+`JENKINS_ADMIN_USER` (`admin`) and `JENKINS_ADMIN_PASSWORD`. The first start creates both there (`scripts/start.py`
+adds the username to an older secret that has only the password); `casc/` reads them at every start.
+`./docs/scripts/run.sh logins` shows them too.
 
-Jenkins isn't started by `run.sh`: the builds need most of this machine's memory, so start it when you want CI to
-run. It checks for new commits every 2 minutes, and **Build Now** on the `eaglelion` job runs it at once.
+`./docs/scripts/run.sh` starts it in the background with everything else; the builds need most of this machine's
+memory, so `run.sh --no-jenkins` leaves it off. It checks for new commits every 2 minutes, and **Build Now** on the
+`eaglelion` job runs it at once.
+
+**Look**: dark when your system is dark (`theme-manager`, `dark-theme`); pick another theme under your name (top right)
+→ **Appearance**. The build page has both the stage view and the newer graph view (`pipeline-graph-view`).
+
+**A slow connection**: every stage has its own time limit (a stalled download fails that stage, the build goes on); the
+images are built from a closer Alpine mirror (`APK_MIRROR` in the `Jenkinsfile`; empty: the default one), and pip waits
+longer and retries. None of this skips or weakens a check.
 
 ## How it works
 

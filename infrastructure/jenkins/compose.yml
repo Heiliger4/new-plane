@@ -1,10 +1,11 @@
 # Eaglelion's Jenkins. Start it with: python3 infrastructure/jenkins/scripts/start.py (it fetches the admin password
-# from Vault). UI on http://127.0.0.1:8080 only.
+# from Vault). UI on http://127.0.0.1:18080 only. Its own project (eagleup-jenkins): containers and volumes
+# eagleup-jenkins_*, apart from any other copy's Jenkins.
 #
 # The pipeline's checks run as containers on "docker", a private Docker daemon (Docker-in-Docker), not on this
 # machine's Docker: a build can't reach the dev stack, Vault or their volumes. The two share the Jenkins home volume
 # at the same path, so the workspace can be mounted into the check containers.
-name: eaglelion-jenkins
+name: eagleup-jenkins
 
 services:
   docker:
@@ -22,26 +23,27 @@ services:
 
   jenkins:
     build: .
-    image: eaglelion-jenkins:local
+    image: eagleup-jenkins:local
     depends_on: [docker]
     environment:
       DOCKER_HOST: tcp://docker:2376
       DOCKER_CERT_PATH: /certs/client
       DOCKER_TLS_VERIFY: "1"
       CASC_JENKINS_CONFIG: /usr/share/jenkins/casc
+      JENKINS_ADMIN_USER: ${JENKINS_ADMIN_USER:-admin}
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?start Jenkins with infrastructure/jenkins/scripts/start.py}
       # small heap (the checks run in their own containers); no setup wizard (casc/ sets everything up); the job
       # clones this project's repository from the read-only mount below
       JAVA_OPTS: >-
         -Xmx768m -Djenkins.install.runSetupWizard=false -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:18080:8080"
     volumes:
       - home:/var/jenkins_home
       - certs:/certs/client:ro
       - ./casc:/usr/share/jenkins/casc:ro
       # only the git data (commits), read-only: never the working folder, which holds Vault's keys and local files
-      - ../../.git:/repos/plane-custom.git:ro
+      - ../../.git:/repos/eagleup.git:ro
     networks: [ci]
     restart: unless-stopped
 

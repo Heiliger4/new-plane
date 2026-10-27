@@ -123,6 +123,12 @@ plane-backup/
 # local backups (may contain data or credentials)
 plane-backup*.zip
 
+# the seed accounts' sign-in details, made by seed/run.sh on this machine (seed/lib/credentials.py)
+/seed/credentials.md
+
+# every local service's address and password, written from Vault by docs/scripts/run.sh logins
+/docs/scripts/LOCAL-ACCESS.md
+
 # Vault: unseal keys and the admin login (infrastructure/vault/scripts/setup.py), and .env copies kept by env-from-vault.py
 infrastructure/vault/.secrets/
 *.before-vault

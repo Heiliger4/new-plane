@@ -3,7 +3,8 @@
 #
 #   ./docs/scripts/setup.sh              install what's missing, put the settings in Vault, install the dependencies,
 #                                        prepare the database; then start everything with ./docs/scripts/run.sh
-#   ./docs/scripts/setup.sh --seed-demo  seed the EagleLion and Star Pay demo workspaces (run.sh must be running)
+#   ./docs/scripts/setup.sh --seed-demo  seed the EagleLion and Star Pay demo workspaces (run.sh must be running);
+#                                        the same as seed/run.sh demo, which has the other seeds too
 #   ./docs/scripts/setup.sh --export     pack this PC's database, uploads and settings into plane-backup/ to move them
 #                                        to another PC (copy that folder into the project there, then run setup.sh)
 #
@@ -31,7 +32,7 @@ if [ "${1:-}" = "--export" ]; then
   $VAULT_RUN --files docker-stack,api -- $COMPOSE up -d plane-db plane-minio >/dev/null
   sleep 3
   $VAULT_RUN --files docker-stack,api -- $COMPOSE exec -T plane-db pg_dump -U plane -d plane -Fc >"$BACKUP/db.dump"
-  docker run --rm -v plane-custom_uploads:/data -v "$BACKUP":/backup alpine \
+  docker run --rm -v eagleup_uploads:/data -v "$BACKUP":/backup alpine \
     sh -c "tar czf /backup/uploads.tgz -C /data . && chown $(id -u):$(id -g) /backup/uploads.tgz"
   step "Settings (written out from Vault)"
   python3 infrastructure/vault/scripts/env-from-vault.py --write --out "$BACKUP/env" >/dev/null
@@ -43,13 +44,8 @@ fi
 
 # ── --seed-demo: the demo workspaces, through the app's own API ──────────────────────────────────────────────────────
 if [ "${1:-}" = "--seed-demo" ]; then
-  # each new demo account gets a temporary password generated into Vault (secret/eaglelion/local/seed-accounts),
-  # never written to disk; nothing is duplicated on a second run
-  cd apps/api
-  mapfile -t SETTINGS < <($VAULT_RUN api -- .venv/bin/python manage.py seed_demo_workspaces --list-accounts 2>/dev/null)
-  python3 "$ROOT/infrastructure/vault/scripts/seed-accounts.py" "${SETTINGS[@]}"
-  $VAULT_RUN api,seed-accounts -- .venv/bin/python manage.py seed_demo_workspaces
-  exit 0
+  # the seed commands live in seed/ (seed/README.md); this is `seed/run.sh demo`
+  exec "$ROOT/seed/run.sh" demo
 fi
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -121,7 +117,7 @@ else
   chmod -R go-rwx "$BACKUP"
   echo "✓ Settings are in Vault; the .env files were moved to plane-backup/env/ (keep it private)"
 fi
-echo "  Vault UI: http://127.0.0.1:8200/ui (Method: Username, user admin; password in infrastructure/vault/.secrets/admin.json)"
+echo "  Vault UI: http://127.0.0.1:18200/ui (Method: Username, user admin; password in infrastructure/vault/.secrets/admin.json)"
 
 # ── 3. Dependencies ──────────────────────────────────────────────────────────────────────────────────────────────────
 step "JavaScript packages"
@@ -151,7 +147,7 @@ if [ "${tables//[^0-9]/}" = "0" ] && [ -f "$BACKUP/db.dump" ]; then
   echo "Restoring the database from plane-backup..."
   $VAULT_RUN --files docker-stack,api -- $COMPOSE exec -T plane-db pg_restore -U plane -d plane --no-owner <"$BACKUP/db.dump" || true
   if [ -f "$BACKUP/uploads.tgz" ]; then
-    docker run --rm -v plane-custom_uploads:/data -v "$BACKUP":/backup alpine sh -c "tar xzf /backup/uploads.tgz -C /data"
+    docker run --rm -v eagleup_uploads:/data -v "$BACKUP":/backup alpine sh -c "tar xzf /backup/uploads.tgz -C /data"
   fi
 fi
 
@@ -164,4 +160,4 @@ cd "$ROOT"
 
 echo ""
 echo "✅ All set. Start everything with:  ./docs/scripts/run.sh"
-echo "   A new database needs its instance admin: open http://localhost:3001/super-admin/ once it runs."
+echo "   A new database needs its instance admin: open http://localhost:13001/super-admin/ once it runs."

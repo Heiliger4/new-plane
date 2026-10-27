@@ -5,11 +5,13 @@ with their settings straight from Vault, so no `.env` file with secrets has to b
 
 ```
 infrastructure/vault/
-├── compose.yml        the Vault server (hashicorp/vault, pinned), on 127.0.0.1:8200 only
+├── compose.yml        this copy's own Vault server (eagleup-vault; hashicorp/vault, pinned), on 127.0.0.1:18200 only
 ├── config/vault.hcl   server settings: integrated Raft storage on a Docker volume, web UI on
 ├── policies/          admin.hcl (the admin login), eaglelion-read.hcl (apps and CI: read Eaglelion's settings only)
-├── scripts/           setup.py, start.py, vault-run.py, env-to-vault.py, env-from-vault.py (Python 3, standard library)
+├── scripts/           setup.py, start.py, vault-run.py, env-to-vault.py, env-from-vault.py, copy-env.py (fill this Vault
+│                      from another one, read-only there, ports moved) (Python 3, standard library)
 └── .secrets/          unseal keys, admin login, read-only app login: git-ignored, readable by you only. Never share it.
+                       shared-vault-8200/: the login of the older copy's Vault (port 8200), used by copy-env.py only
 ```
 
 ## Use it
@@ -19,7 +21,6 @@ python3 infrastructure/vault/scripts/start.py          # start and unseal (docs/
 python3 infrastructure/vault/scripts/setup.py          # first time only: initialise, unseal, configure, admin login
 python3 infrastructure/vault/scripts/env-to-vault.py   # store the .env files in Vault (and verify them)
 python3 infrastructure/vault/scripts/env-from-vault.py # compare .env files with Vault; --write [--out DIR] to write them
-python3 infrastructure/vault/scripts/seed-accounts.py SEED_PASSWORD_...  # demo account passwords (docs/scripts/setup.sh --seed-demo)
 ```
 
 ## How the apps get their settings
@@ -41,22 +42,25 @@ python3 infrastructure/vault/scripts/vault-run.py --files docker-stack,api -- do
   Vault and then moves them out of the project.
 - Backend tests use the example settings, not Vault: `EAGLELION_API_ENV_FILE=$PWD/apps/api/.env.example docker compose -f infrastructure/docker/compose/test.yml ...`
 
-Web UI: http://127.0.0.1:8200/ui. Choose **Method: Username**, user `admin`; the password is in
+Web UI: http://127.0.0.1:18200/ui. Choose **Method: Username**, user `admin`; the password is in
 `infrastructure/vault/.secrets/admin.json`.
 
 ## Where the settings are
 
 One secret per `.env` file, under `secret/eaglelion/<environment>/` (environment `local` here):
 
-| Secret                                 | File                                                                    |
-| -------------------------------------- | ----------------------------------------------------------------------- |
-| `secret/eaglelion/local/docker-stack`  | `infrastructure/docker/compose/.env`                                    |
-| `secret/eaglelion/local/api`           | `apps/api/.env`                                                         |
-| `secret/eaglelion/local/web`           | `apps/web/.env`                                                         |
-| `secret/eaglelion/local/admin`         | `apps/admin/.env`                                                       |
-| `secret/eaglelion/local/space`         | `apps/space/.env`                                                       |
-| `secret/eaglelion/local/live`          | `apps/live/.env`                                                        |
-| `secret/eaglelion/local/seed-accounts` | none: Vault only (demo account passwords, `vault-run.py seed-accounts`) |
+| Secret                                | File                                 |
+| ------------------------------------- | ------------------------------------ |
+| `secret/eaglelion/local/docker-stack` | `infrastructure/docker/compose/.env` |
+| `secret/eaglelion/local/api`          | `apps/api/.env`                      |
+| `secret/eaglelion/local/web`          | `apps/web/.env`                      |
+| `secret/eaglelion/local/admin`        | `apps/admin/.env`                    |
+| `secret/eaglelion/local/space`        | `apps/space/.env`                    |
+| `secret/eaglelion/local/live`         | `apps/live/.env`                     |
+
+Vault holds the app's settings only. The seed accounts' passwords are not in Vault: they're in `seed/credentials.md`
+on the machine that ran the seeds (see `seed/README.md`). An older `secret/eaglelion/local/seed-accounts` secret from
+before that is no longer read by anything; delete it in the UI whenever you like.
 
 Vault keeps every version of each secret: an edit can be compared and rolled back in the UI. Change a setting in
 Vault, then restart the app (or `run.sh`) to pick it up.

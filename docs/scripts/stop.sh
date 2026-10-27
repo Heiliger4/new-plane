@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Stop everything ./docs/scripts/run.sh started: the app processes, the Docker containers, Jenkins (if it runs) and
-# Vault (sealed again; run.sh unseals it next time).
-#   ./docs/scripts/stop.sh         everything
+# Stop everything ./docs/scripts/run.sh started: the app processes, the Docker containers and Jenkins (if it runs);
+# Vault only with --with-vault, as it is shared.
+#   ./docs/scripts/stop.sh              everything of this project
+#   ./docs/scripts/stop.sh --with-vault the same, and Vault too
 #   ./docs/scripts/stop.sh --app   only the app processes; the containers and Vault keep running (run.sh's Ctrl+C)
 # Only processes running from this project folder are stopped, so other projects' servers are left alone. Needs no
 # settings, so it works even when Vault is sealed or already stopped.
@@ -37,28 +38,33 @@ stop_processes() {
 
 echo "🛑 Stopping the app processes..."
 [ "${1:-}" = "--app" ] || stop_processes "run.sh" "docs/scripts/run\.sh$"
-stop_processes "web & admin dev servers" "pnpm .*dev|turbo run dev|react-router.* dev --port|(^|/)vite( |$)"
+stop_processes "web, admin & space dev servers" "pnpm .*dev|turbo run dev|react-router.* dev --port|(^|/)vite( |$)"
 stop_processes "API" "manage\.py runserver"
 stop_processes "Telegram bot" "manage\.py telegram_bot"
 stop_processes "background jobs (Celery)" "celery -A plane"
 stop_processes "live server" "^node (--env-file(-if-exists)?=\.env )?\.$|tsdown --watch"
+stop_processes "Jenkins starter" "infrastructure/jenkins/scripts/start\.py"
 stop_processes "Vault setting loaders" "infrastructure/vault/scripts/vault-run\.py"
 [ "${1:-}" = "--app" ] && exit 0
 
 echo "🐳 Stopping the Docker containers..."
-containers="$(docker ps -q --filter label=com.docker.compose.project=plane-custom 2>/dev/null)"
+containers="$(docker ps -q --filter label=com.docker.compose.project=eagleup 2>/dev/null)"
 [ -n "$containers" ] && docker stop $containers >/dev/null && echo "   Postgres, Redis, RabbitMQ, MinIO, pgAdmin, RedisInsight"
-if [ -n "$(docker ps -q --filter name=^eaglelion-telegram-bot-api$ 2>/dev/null)" ]; then
-  docker stop eaglelion-telegram-bot-api >/dev/null && echo "   Telegram Bot API server"
+if [ -n "$(docker ps -q --filter name=^eagleup-telegram-bot-api$ 2>/dev/null)" ]; then
+  docker stop eagleup-telegram-bot-api >/dev/null && echo "   Telegram Bot API server"
 fi
-jenkins="$(docker ps -q --filter label=com.docker.compose.project=eaglelion-jenkins 2>/dev/null)"
+jenkins="$(docker ps -q --filter label=com.docker.compose.project=eagleup-jenkins 2>/dev/null)"
 [ -n "$jenkins" ] && docker stop $jenkins >/dev/null && echo "   Jenkins and its Docker daemon"
 
-echo "🔐 Stopping Vault (sealed again; run.sh unseals it next time)..."
-docker compose -f infrastructure/vault/compose.yml stop >/dev/null 2>&1 || true
+# Vault is shared with the older copy of the project (/home/zero/Videos/plane-custom reads its settings there too), so
+# it keeps running unless asked: --with-vault stops it (sealed again; run.sh unseals it next time)
+if [ "${1:-}" = "--with-vault" ]; then
+  echo "🔐 Stopping Vault..."
+  docker compose -f infrastructure/vault/compose.yml stop >/dev/null 2>&1 || true
+fi
 
 busy=""
-for port in 3000 3001 3100 5050 5540 8000 8080 8200; do
+for port in 13000 13001 13002 13100 18000 15050 15540 18080 18081; do
   ss -ltn "sport = :$port" 2>/dev/null | grep -q LISTEN && busy="$busy $port"
 done
 echo ""

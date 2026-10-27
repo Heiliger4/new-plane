@@ -1,7 +1,7 @@
 # Production / staging stack. Run from the repo root:
 #   docker compose -f infrastructure/docker/compose/production.yml up -d
-# The project name the stack has always had: keeps its containers and data volumes when run from here.
-name: plane-custom
+# The project name: its containers, network and data volumes are eagleup_* wherever the files live.
+name: eagleup
 
 services:
   web:
