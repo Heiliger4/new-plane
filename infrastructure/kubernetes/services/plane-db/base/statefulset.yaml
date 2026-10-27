@@ -1,0 +1,84 @@
+# EagleUp plane-db: PostgreSQL, this environment's own database
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: plane-db
+  labels:
+    app.kubernetes.io/name: plane-db
+    app.kubernetes.io/part-of: eagleup
+    app.kubernetes.io/component: data
+spec:
+  replicas: 1
+  serviceName: plane-db
+  # the data volume outlives the pod, and is kept (Retain) even if this StatefulSet is deleted
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: plane-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: plane-db
+        app.kubernetes.io/part-of: eagleup
+        app.kubernetes.io/component: data
+    spec:
+      nodeSelector:
+        eagleup.io/node-role: worker
+      enableServiceLinks: false
+      containers:
+        - name: plane-db
+          image: postgres:15.7-alpine
+          ports:
+            - name: main
+              containerPort: 5432
+          args: ["-c", "max_connections=200"]
+          env:
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: POSTGRES_DB } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-retain
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plane-db
+  labels:
+    app.kubernetes.io/name: plane-db
+    app.kubernetes.io/part-of: eagleup
+spec:
+  selector:
+    app.kubernetes.io/name: plane-db
+  ports:
+    - name: main
+      port: 5432
+      targetPort: main

@@ -1,0 +1,62 @@
+# EagleUp beat-worker: Celery beat (the scheduler); exactly one copy, never two
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beat-worker
+  labels:
+    app.kubernetes.io/name: beat-worker
+    app.kubernetes.io/part-of: eagleup
+    app.kubernetes.io/component: scheduler
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: beat-worker
+  strategy:
+    # stop the old scheduler before the new one starts, or scheduled jobs would run twice
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: beat-worker
+        app.kubernetes.io/part-of: eagleup
+        app.kubernetes.io/component: scheduler
+    spec:
+      nodeSelector:
+        eagleup.io/node-role: worker
+      imagePullSecrets:
+        - name: dockerhub-pull
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: beat-worker
+          image: eagleup-api
+          command: ["./bin/docker-entrypoint-beat.sh"]
+          envFrom:
+            - configMapRef:
+                name: eagleup-config
+            - secretRef:
+                name: eagleup-secrets
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              cpu: "500m"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

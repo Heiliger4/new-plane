@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Bring EagleUp's platform up on a cluster, from nothing to "Argo CD deploys everything from Git". Safe to re-run.
+#
+#   infrastructure/kubernetes/cluster/bootstrap.sh local   # the laptop: kind cluster + local Git server
+#   infrastructure/kubernetes/cluster/bootstrap.sh vps     # the VPS cluster made with cluster/kubeadm/ (kubectl
+#                                                           # pointed at it); Git is GitLab
+#
+# Steps:
+#   1. (local) create the kind cluster, start the local Git server, publish the qa and main branches to it, and load
+#      images this laptop already has into the nodes (saves downloads on a slow connection)
+#   2. let the control plane ("master") run the platform tools, as on the 2-VPS cluster
+#   3. (vps) install local-path-provisioner, the storage behind the "local-retain" volumes
+#   4. install Argo CD with Helm, then hand it the root Application: from then on Argo CD installs and manages
+#      everything else (Traefik, Vault, Jenkins, Grafana, Prometheus, QA, prod) from Git
+#   5. initialise, unseal and configure Vault (cluster/vault-bootstrap.py)
+#   6. give Jenkins its read-only Argo CD token and the MinIO backup users their access
+set -euo pipefail
+MODE=${1:-local}
+cd "$(dirname "$0")/../../.."
+REPO_ROOT=$PWD
+K=infrastructure/kubernetes
+ARGOCD_CHART_VERSION=$(sed -n '/chart: argo-cd/,/targetRevision/s/.*targetRevision: //p' $K/argocd/apps/platform.yaml)
+REPO_URL=$(sed -n 's/^  repoURL: //p' $K/argocd/apps/settings.yaml)
+
+say() { printf '\n==> %s\n' "$*"; }
+
+if [ "$MODE" = local ]; then
+  say "kind cluster"
+  kind get clusters | grep -qx eagleup || kind create cluster --config $K/cluster/kind-config.yaml
+  kubectl config use-context kind-eagleup >/dev/null
+
+  say "local Git server (stands in for GitLab)"
+  if ! curl -fsS -m 3 "${REPO_URL}/info/refs?service=git-upload-pack" >/dev/null 2>&1; then
+    nohup python3 $K/cluster/local-git-server.py > "${XDG_STATE_HOME:-$HOME/.local/state}/eagleup-git-server.log" 2>&1 &
+    sleep 2
+  fi
+  # publish the branches the environments deploy from (the first time; later Jenkins and you push to them)
+  for branch in qa main; do
+    git ls-remote --exit-code "$REPO_URL" "refs/heads/$branch" >/dev/null 2>&1 \
+      || git push "$REPO_URL" "HEAD:refs/heads/$branch"
+  done
+
+  say "load images this laptop already has into the nodes"
+  for image in \
+      hashicorp/vault:2.1.1 postgres:15.7-alpine valkey/valkey:7.2.11-alpine rabbitmq:3.13.6-management-alpine \
+      minio/minio:RELEASE.2026-08-04T00-00-00Z docker:29.9.1-dind \
+      docker.io/santos44/eagleup:jenkins-controller-2.580.1-1 docker.io/santos44/eagleup:jenkins-agent-2.580.1-1; do
+    if docker image inspect "$image" >/dev/null 2>&1; then
+      kind load docker-image --name eagleup "$image" >/dev/null && echo "  loaded $image"
+    fi
+  done
+  # app images built on this laptop (tags <service>-qa-<sha>), if any
+  for image in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^santos44/eagleup:\(api\|web\|admin\|space\|live\)-'); do
+    kind load docker-image --name eagleup "docker.io/$image" >/dev/null && echo "  loaded $image"
+  done
+fi
+
+say "the master also runs the platform tools"
+for node in $(kubectl get nodes -l node-role.kubernetes.io/control-plane -o name); do
+  kubectl taint "$node" node-role.kubernetes.io/control-plane:NoSchedule- 2>/dev/null || true
+done
+kubectl get nodes -L eagleup.io/node-role
+
+if [ "$MODE" = vps ]; then
+  say "storage: local-path-provisioner"
+  kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.32/deploy/local-path-storage.yaml
+fi
+
+say "Argo CD ${ARGOCD_CHART_VERSION}"
+helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
+helm upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" --namespace argocd --create-namespace \
+  -f $K/platform/values/argocd.yaml --wait --timeout 30m
+
+say "root Application (Argo CD takes over from here)"
+sed "s#repoURL: .*#repoURL: ${REPO_URL}#" $K/argocd/root.yaml | kubectl apply -f -
+# GitLab is private: Argo CD needs a read token for it (vps-migration.md, "Argo CD and GitLab")
+
+say "waiting for Vault (Argo CD installs it)"
+until kubectl -n platform get pod vault-0 >/dev/null 2>&1; do sleep 10; done
+kubectl -n platform wait --for=jsonpath='{.status.phase}'=Running pod/vault-0 --timeout=60m
+python3 $K/cluster/vault-bootstrap.py
+
+say "Jenkins' read-only Argo CD token"
+python3 $K/cluster/platform-access.py
+
+say "done"
+kubectl -n argocd get applications
+echo
+echo "Argo CD:  http://argocd.eagleup.localhost  (admin; password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)"
+echo "Jenkins:  http://jenkins.eagleup.localhost  (Vault secret/eagleup/ci/jenkins-admin)"
+echo "Grafana:  http://grafana.eagleup.localhost  (Vault secret/eagleup/platform/grafana)"
+echo "QA:       http://qa.eagleup.localhost       prod: http://eagleup.localhost"

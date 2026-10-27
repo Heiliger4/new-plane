@@ -1,0 +1,37 @@
+# The settings that are not secret, shared by the api, worker, beat-worker, migrator and live. The environment
+# overlays set the URLs. Everything secret (passwords, keys, the database URL) is in eagleup-secrets, from Vault.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eagleup-config
+data:
+  DEBUG: "0"
+  DOCKERIZED: "1"
+  GUNICORN_WORKERS: "2"
+  # the api is reached through the Ingress controller (one proxy in front)
+  TRUSTED_PROXY_COUNT: "1"
+  POSTGRES_HOST: plane-db
+  POSTGRES_PORT: "5432"
+  REDIS_HOST: plane-redis
+  REDIS_PORT: "6379"
+  RABBITMQ_HOST: plane-mq
+  RABBITMQ_PORT: "5672"
+  USE_MINIO: "1"
+  AWS_REGION: ""
+  AWS_S3_ENDPOINT_URL: http://plane-minio:9000
+  AWS_S3_BUCKET_NAME: uploads
+  MINIO_ENDPOINT_SSL: "0"
+  FILE_SIZE_LIMIT: "5242880"
+  SIGNED_URL_EXPIRATION: "3600"
+  HARD_DELETE_AFTER_DAYS: "60"
+  API_KEY_RATE_LIMIT: 60/minute
+  AUTHENTICATION_RATE_LIMIT: 10/minute
+  ADMIN_BASE_PATH: /super-admin
+  SPACE_BASE_PATH: /spaces
+  APP_BASE_PATH: ""
+  LIVE_BASE_PATH: /live
+  # live talks to the api inside the namespace
+  API_BASE_URL: http://api:8000
+  # where backups go (the platform MinIO); its login is in eagleup-secrets
+  BACKUP_ENDPOINT: http://minio.platform:9000
+  BACKUP_BUCKET: backups

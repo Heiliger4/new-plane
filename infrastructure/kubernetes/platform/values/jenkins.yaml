@@ -1,0 +1,105 @@
+# Jenkins (chart jenkins/jenkins), in the jenkins namespace. The controller only schedules: every build runs in its
+# own short-lived pod (infrastructure/jenkins/agent-pod.yaml) that builds with the Docker builder
+# (platform/base/jenkins-builder.yaml). Jenkins can create pods in its own namespace only; it has no rights in qa or
+# prod: deployments happen through Git and Argo CD.
+controller:
+  image:
+    # our image: the Jenkins LTS the chart expects, with the plugins baked in (infrastructure/jenkins/controller/)
+    registry: docker.io
+    repository: santos44/eagleup
+    tag: jenkins-controller-2.580.1-1
+    pullPolicy: IfNotPresent
+  imagePullSecretName: dockerhub-pull
+  # plugins come with the image, pinned; nothing is downloaded when Jenkins starts
+  installPlugins: false
+  installLatestPlugins: false
+  numExecutors: 0
+  nodeSelector:
+    eagleup.io/node-role: master
+  resources:
+    requests: { cpu: 200m, memory: 768Mi }
+    limits: { memory: 2Gi }
+  javaOpts: "-Xmx1g -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=false"
+  admin:
+    # the admin login comes from Vault (secret/eagleup/ci/jenkins-admin, synced by platform/base/jenkins-credentials.yaml)
+    createSecret: false
+    existingSecret: jenkins-admin
+    userKey: username
+    passwordKey: password
+  disableRememberMe: true
+  containerEnv:
+    # where the code is: the local Git server on the laptop, GitLab on the VPS (same value as argocd/apps/settings.yaml)
+    - name: GITOPS_REPO
+      value: http://172.24.0.1:9418/eagleup.git
+  sidecars:
+    # configuration changes arrive with a restart of the pod (Argo CD rolls it), so no reload sidecar to download
+    configAutoReload:
+      enabled: false
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hostName: jenkins.eagleup.localhost   # VPS: jenkins.<domain> or jenkins.<worker-ip>.sslip.io
+  JCasC:
+    defaultConfig: true
+    configScripts:
+      welcome: |
+        jenkins:
+          systemMessage: "EagleUp CI: one multistage pipeline (infrastructure/jenkins/Jenkinsfile). qa deploys to QA, main to prod."
+          markupFormatter: plainText
+          crumbIssuer: standard
+      appearance: |
+        appearance:
+          themeManager:
+            disableUserThemes: false
+            theme: "darkSystem"
+      jobs: |
+        jobs:
+          - script: >
+              multibranchPipelineJob('eagleup') {
+                displayName('EagleUp')
+                description('Branch qa: light checks, build, deploy to QA. Branch main: full checks, approval, deploy to prod. Other branches: checks only.')
+                branchSources {
+                  branchSource {
+                    source {
+                      git {
+                        id('eagleup')
+                        remote(System.getenv('GITOPS_REPO'))
+                        credentialsId('gitops-credentials')
+                        traits {
+                          gitBranchDiscovery()
+                          headWildcardFilter {
+                            includes('qa main feature/* hotfix/*')
+                            excludes('')
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                factory {
+                  workflowBranchProjectFactory {
+                    scriptPath('infrastructure/jenkins/Jenkinsfile')
+                  }
+                }
+                // looks for new commits every 2 minutes (on the VPS a GitLab webhook triggers it at once)
+                triggers {
+                  periodicFolderTrigger { interval('2m') }
+                }
+                orphanedItemStrategy {
+                  discardOldItems { numToKeep(10) }
+                }
+              }
+persistence:
+  enabled: true
+  storageClass: local-retain
+  size: 10Gi
+agent:
+  enabled: true
+  # agents connect back over the controller's HTTP port; no extra agent port to open
+  websocket: true
+  # the pod spec is in the repository (infrastructure/jenkins/agent-pod.yaml), chosen by the Jenkinsfile
+  containerCap: 4
+rbac:
+  create: true
+  # the kubernetes-credentials-provider plugin reads the credential Secrets in this namespace
+  readSecrets: true

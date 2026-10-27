@@ -1,0 +1,94 @@
+# Nightly backups of this environment's database and uploaded files to the platform MinIO (bucket "backups",
+# folder <namespace>/). The migrator app runs the same script before every release (pre-release backup).
+# Restore: infrastructure/docs/guide.md, "Restore a backup".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-script
+data:
+  backup.sh: |
+    #!/bin/sh
+    # backup.sh dump    (postgres image)  : pg_dump into /backup
+    # backup.sh upload  (minio image)     : copy /backup and the uploads bucket to the platform MinIO
+    set -eu
+    stamp=$(date -u +%Y%m%d-%H%M%S)
+    ns=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace 2>/dev/null || echo "${NAMESPACE:-unknown}")
+    case "$1" in
+      dump)
+        PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h plane-db -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f "/backup/db.dump"
+        echo "$stamp" > /backup/stamp
+        ls -l /backup
+        ;;
+      upload)
+        stamp=$(cat /backup/stamp)
+        dest="$ns/${BACKUP_KIND:-nightly}/$stamp"
+        export MC_CONFIG_DIR=/tmp/mc
+        mc alias set backup "$BACKUP_ENDPOINT" "$BACKUP_ACCESS_KEY" "$BACKUP_SECRET_KEY" >/dev/null
+        mc alias set app "$AWS_S3_ENDPOINT_URL" "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" >/dev/null
+        mc cp /backup/db.dump "backup/$BACKUP_BUCKET/$dest/db.dump"
+        if mc ls "app/$AWS_S3_BUCKET_NAME" >/dev/null 2>&1; then
+          mc mirror --overwrite "app/$AWS_S3_BUCKET_NAME" "backup/$BACKUP_BUCKET/$dest/uploads"
+        fi
+        echo "backup written to $BACKUP_BUCKET/$dest"
+        ;;
+    esac
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-backup
+  labels:
+    app.kubernetes.io/name: backup
+    app.kubernetes.io/part-of: eagleup
+spec:
+  schedule: "30 1 * * *"
+  timeZone: Africa/Addis_Ababa
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup
+            app.kubernetes.io/part-of: eagleup
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            eagleup.io/node-role: worker
+          enableServiceLinks: false
+          volumes:
+            - name: dump
+              emptyDir: {}
+            - name: script
+              configMap:
+                name: backup-script
+                defaultMode: 0555
+          initContainers:
+            - name: dump
+              image: postgres:15.7-alpine
+              command: ["/scripts/backup.sh", "dump"]
+              envFrom:
+                - secretRef:
+                    name: eagleup-secrets
+              volumeMounts:
+                - { name: dump, mountPath: /backup }
+                - { name: script, mountPath: /scripts }
+          containers:
+            - name: upload
+              image: minio/minio:RELEASE.2026-08-04T00-00-00Z
+              command: ["/scripts/backup.sh", "upload"]
+              envFrom:
+                - secretRef:
+                    name: eagleup-secrets
+                - configMapRef:
+                    name: eagleup-config
+              env:
+                - name: BACKUP_KIND
+                  value: nightly
+              volumeMounts:
+                - { name: dump, mountPath: /backup }
+                - { name: script, mountPath: /scripts }

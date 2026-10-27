@@ -1,0 +1,113 @@
+# Jenkins' image builder: one Docker daemon (Docker-in-Docker) in the jenkins namespace, used by the build pods to
+# build images, run the check containers and the backend test stack, exactly as the checks ran before. Its images,
+# layers and download caches live on a volume, so only the first build downloads everything.
+#
+# It runs privileged (Docker needs it). That is why it lives in the jenkins namespace only, on the worker, reachable
+# only from Jenkins' build pods (NetworkPolicy below), and why nothing secret is stored in this namespace except the
+# credentials the pipeline needs. Rootless BuildKit is the stricter alternative once the checks no longer need
+# "docker run" (see the guide).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: builder
+  namespace: jenkins
+  labels:
+    app.kubernetes.io/name: builder
+    app.kubernetes.io/part-of: eagleup-platform
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: builder
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: builder
+        app.kubernetes.io/part-of: eagleup-platform
+    spec:
+      nodeSelector:
+        eagleup.io/node-role: worker
+      enableServiceLinks: false
+      containers:
+        - name: docker
+          image: docker:29.9.1-dind
+          args: ["--host=tcp://0.0.0.0:2375", "--host=unix:///var/run/docker.sock"]
+          env:
+            # plain TCP inside the cluster, guarded by the NetworkPolicy below (no TLS certificates to hand around)
+            - { name: DOCKER_TLS_CERTDIR, value: "" }
+          ports:
+            - { name: docker, containerPort: 2375 }
+          securityContext:
+            privileged: true
+          readinessProbe:
+            exec: { command: ["docker", "info"] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { cpu: "6", memory: 12Gi }
+          volumeMounts:
+            - { name: docker, mountPath: /var/lib/docker }
+            # the build pods' workspaces, at the same path, so "docker run -v $WORKSPACE:..." finds the files
+            - { name: workspace, mountPath: /home/jenkins/agent }
+      volumes:
+        - name: docker
+          persistentVolumeClaim: { claimName: builder-docker }
+        - name: workspace
+          persistentVolumeClaim: { claimName: jenkins-workspace }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: builder
+  namespace: jenkins
+spec:
+  selector:
+    app.kubernetes.io/name: builder
+  ports:
+    - { name: docker, port: 2375, targetPort: docker }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: builder-docker
+  namespace: jenkins
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-retain
+  resources:
+    requests:
+      storage: 80Gi
+---
+# Shared by the build pods and the builder (both on the worker). Each job gets its own folder in it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jenkins-workspace
+  namespace: jenkins
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-retain
+  resources:
+    requests:
+      storage: 40Gi
+---
+# The Docker daemon answers only Jenkins' build pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: builder
+  namespace: jenkins
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: builder
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              jenkins/eagleup-agent: "true"
+      ports:
+        - { port: 2375 }

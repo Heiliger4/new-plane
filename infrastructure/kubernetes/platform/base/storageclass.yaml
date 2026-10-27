@@ -1,0 +1,10 @@
+# Persistent volumes on the node's own disk (local-path-provisioner: built into kind, installed on the VPS by the
+# kubeadm scripts). "Retain": deleting a claim, an app or a StatefulSet never deletes the data; the volume stays on
+# disk until someone removes it on purpose. Volumes are tied to their node, so backups protect against losing it.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-retain
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer

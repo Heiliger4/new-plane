@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: prod
+resources:
+  - ../../base
+labels:
+  - pairs:
+      app.kubernetes.io/instance: prod
+    includeSelectors: false
+
+images:
+  # Jenkins updates newTag after a successful build (stage "Update ArgoCD Manifests")
+  - name: eagleup-api
+    newName: docker.io/santos44/eagleup
+    newTag: api-prod-b27612d3
+
+patches:
+  # prod runs more than one copy, so a rolling update or a pod restart never takes it offline
+  - target:
+      kind: Deployment
+      name: api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2

@@ -1,0 +1,74 @@
+# Service accounts the Vault Secrets Operator signs in to Vault with, for the platform and jenkins namespaces.
+# Each maps to a Vault role that can read only its own paths (secret/eagleup/platform/*, secret/eagleup/ci/*).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eagleup-vault
+  namespace: platform
+automountServiceAccountToken: false
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: platform
+  namespace: platform
+spec:
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: platform
+    serviceAccount: eagleup-vault
+    audiences: ["vault"]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eagleup-vault
+  namespace: jenkins
+automountServiceAccountToken: false
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: ci
+  namespace: jenkins
+spec:
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: ci
+    serviceAccount: eagleup-vault
+    audiences: ["vault"]
+---
+# Grafana's admin login and the platform MinIO's root login, from Vault
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: grafana-admin
+  namespace: platform
+spec:
+  vaultAuthRef: platform
+  mount: secret
+  type: kv-v2
+  path: eagleup/platform/grafana
+  refreshAfter: 300s
+  destination:
+    name: grafana-admin
+    create: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: minio-root
+  namespace: platform
+spec:
+  vaultAuthRef: platform
+  mount: secret
+  type: kv-v2
+  path: eagleup/platform/minio
+  refreshAfter: 300s
+  destination:
+    name: minio-root
+    create: true
+  rolloutRestartTargets:
+    - { kind: StatefulSet, name: minio }

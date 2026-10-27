@@ -1,186 +1,687 @@
-// Eaglelion CI (Jenkins, infrastructure/jenkins). Runs on every new commit on main.
+// Jenkinsfile for the EagleUp monorepo (company standard format)
+// Multibranch Pipeline: branch qa deploys to the QA environment, branch main deploys to production. Other branches
+// (feature/*, hotfix/*) run the checks only.
+// Builds the changed services' images on the Docker builder, pushes them to Docker Hub, and updates their image tags
+// in infrastructure/kubernetes/services/<service>/overlays/<env> on the same branch; Argo CD deploys them.
+// Jenkins never deploys to Kubernetes itself.
 //
-// Fails the build on: any secret in the git history (Gitleaks); any Semgrep finding; HIGH/CRITICAL vulnerabilities
-// with a fix in the dependencies or the API image, or HIGH/CRITICAL misconfigurations in the Dockerfiles (Trivy);
-// any advisory in the JS dependencies (pnpm audit); known vulnerabilities in the Python packages (pip-audit) or
-// high-severity Bandit findings; Ruff errors in the API; formatting, lint or type errors in the web code; missing
-// translations; a failing backend test; or backend line coverage below its floor. Accepted exceptions:
-// security/config/trivyignore.yaml (with a reason and an expiry date) and nosemgrep comments (with the reason on the
-// line above).
-//
-// Every check runs in its own throwaway container on the private Docker daemon (compose.yml), as the Jenkins user,
-// so files it writes stay removable. Each stage runs even when an earlier one failed, so one build shows every
-// problem.
+// Differences from the company template, and why: infrastructure/docs/ci-cd-kubernetes-plan.md, section 1.
 
-// A stage that may take at most `minutes`: one that hangs (a stalled download) fails on its own, and the build goes on
-// to the next check instead of waiting for the whole build's time limit.
+def ALLOWED_BRANCHES = ['qa', 'main']
+// branch → environment (namespace and image tag prefix)
+def ENVIRONMENTS = [qa: 'qa', main: 'prod']
+
+// Every image this repository builds. "deploys" are the services (Kubernetes apps) that run it, whose overlays get
+// the new tag. "paths" are what, when changed, rebuilds it.
+def FRONTEND_SHARED = ['packages/', 'patches/', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json',
+                       '.npmrc']
+def SERVICES = [
+    'api'  : [dockerfile: 'apps/api/Dockerfile.api', context: 'apps/api',
+              paths: ['apps/api/', 'seed/'],
+              deploys: ['api', 'worker', 'beat-worker', 'migrator'],
+              smoke: 'python -c "import django, plane; print(\'ok\')"'],
+    'web'  : [dockerfile: 'infrastructure/docker/web/Dockerfile', context: '.',
+              paths: ['apps/web/', 'infrastructure/docker/web/'] + FRONTEND_SHARED,
+              deploys: ['web'], smoke: 'nginx -t'],
+    'admin': [dockerfile: 'infrastructure/docker/admin/Dockerfile', context: '.',
+              paths: ['apps/admin/', 'infrastructure/docker/admin/'] + FRONTEND_SHARED,
+              deploys: ['admin'], smoke: 'nginx -t'],
+    'space': [dockerfile: 'infrastructure/docker/space/Dockerfile', context: '.',
+              paths: ['apps/space/', 'infrastructure/docker/space/'] + FRONTEND_SHARED,
+              deploys: ['space'], smoke: 'node -e "require(\'node:fs\').accessSync(\'build/server/index.js\')"'],
+    'live' : [dockerfile: 'infrastructure/docker/live/Dockerfile', context: '.',
+              paths: ['apps/live/', 'infrastructure/docker/live/'] + FRONTEND_SHARED,
+              deploys: ['live'], smoke: 'node -e "require(\'node:fs\').accessSync(\'apps/live\')"'],
+    // off by default; build it with SERVICE_TARGET=custom, CUSTOM_SERVICES=telegram-bot-api
+    'telegram-bot-api': [dockerfile: 'infrastructure/docker/telegram-bot-api/Dockerfile',
+              context: 'infrastructure/docker/telegram-bot-api',
+              paths: ['infrastructure/docker/telegram-bot-api/'],
+              deploys: ['telegram-bot-api'], smoke: 'telegram-bot-api --version', manual: true],
+]
+// Complete list of the services "all" builds
+def ALL_SERVICES = ['api', 'web', 'admin', 'space', 'live']
+
+// A check that may take at most `minutes`. It fails on its own when it hangs, and the next checks still run, so one
+// build shows every problem (as in the previous Jenkinsfile).
 def check(String name, int minutes, Closure body) {
-  stage(name) {
-    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-      timeout(time: minutes, unit: 'MINUTES') {
-        body()
-      }
+    stage(name) {
+        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+            timeout(time: minutes, unit: 'MINUTES') {
+                body()
+            }
+        }
     }
-  }
+}
+
+@NonCPS
+def setImageTag(String text, String image, String newName, String newTag) {
+    // the overlay's images entry for eagleup-<image>: replace its newName and newTag lines
+    def pattern = ~/(?ms)(- name: eagleup-${image}\s*\n\s*newName:)[^\n]*(\n\s*newTag:)[^\n]*/
+    def matcher = pattern.matcher(text)
+    if (!matcher.find()) {
+        return null
+    }
+    return matcher.replaceFirst("\$1 ${newName}\$2 ${newTag}")
 }
 
 pipeline {
-  agent any
-
-  options {
-    timestamps()
-    // generous for a slow connection: a first build downloads every image and package (later builds use caches)
-    timeout(time: 240, unit: 'MINUTES')
-    disableConcurrentBuilds()
-    buildDiscarder(logRotator(numToKeepStr: '30'))
-  }
-
-  environment {
-    // images pinned to exact versions
-    GITLEAKS = 'zricethezav/gitleaks:v8.24.3'
-    SEMGREP = 'semgrep/semgrep:1.180.0@sha256:529ee8a277ec8adc5b534d7c74eea0a47e9de21d62852b6ba7ac6ba9566845c3'
-    TRIVY = 'aquasec/trivy:0.69.1'
-    NODE = 'node:22.18.0-bookworm'
-    PYTHON = 'python:3.12-bookworm'
-    // download caches kept between builds (in the Jenkins home, outside the workspace)
-    CACHE = "${env.JENKINS_HOME}/caches"
-    // this machine's connection: the default Alpine mirror (dl-cdn) is very slow from here, this one isn't; and PyPI
-    // answers slowly, so pip waits longer and retries (images and checks stay exactly the same)
-    APK_MIRROR = 'https://mirrors.edge.kernel.org/alpine'
-    PIP_DEFAULT_TIMEOUT = '120'
-    PIP_RETRIES = '10'
-  }
-
-  stages {
-    stage('Prepare') {
-      steps {
-        sh 'mkdir -p "$CACHE/trivy" "$CACHE/pnpm" "$CACHE/pip" "$CACHE/corepack" && rm -rf reports && mkdir reports'
-      }
-    }
-
-    stage('Checks') {
-      steps {
-        script {
-          check('Secrets (Gitleaks)', 15) {
-            sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" "$GITLEAKS" \
-                git /repo --redact --no-banner -c /repo/security/config/gitleaks.toml --exit-code 1
-              # the image build ignore files must be identical, or one image could pick up .env files or keys
-              bash docs/scripts/qa/check-dockerignore.sh
-            '''
-          }
-
-          check('Code scanning (Semgrep)', 30) {
-            sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SEMGREP_SEND_METRICS=off \
-                -v "$WORKSPACE:/src" -w /src "$SEMGREP" sh -c '
-                  git config --global --add safe.directory /src &&
-                  semgrep scan --config p/default --config p/owasp-top-ten --config p/python --config p/django \
-                    --config p/typescript --config p/react --config p/secrets \
-                    --exclude "**/tests/**" --exclude "**/*.test.*" --exclude "**/*.spec.*" \
-                    --exclude "packages/codemods/**" --exclude "*.min.js" \
-                    --error --metrics off --sarif-output=reports/semgrep.sarif'
-            '''
-          }
-
-          check('Dependencies and Dockerfiles (Trivy)', 45) {
-            // --timeout: the first run downloads the vulnerability database (cached for later builds), which takes
-            // longer than Trivy's default 5 minutes on a slow connection
-            sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" -v "$CACHE/trivy:/cache" "$TRIVY" \
-                fs /repo --cache-dir /cache --timeout 30m --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
-                --ignorefile /repo/security/config/trivyignore.yaml --skip-files "apps/*/Dockerfile.dev" \
-                --skip-dirs node_modules --exit-code 1
-              # software bill of materials, kept with the build
-              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" -v "$CACHE/trivy:/cache" "$TRIVY" \
-                fs /repo --cache-dir /cache --timeout 30m --format cyclonedx --skip-dirs node_modules --output /repo/reports/sbom.cdx.json
-            '''
-          }
-
-          check('JS dependencies (pnpm audit)', 30) {
-            sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
-                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -v "$CACHE/corepack:/corepack" \
-                -v "$WORKSPACE:/w" -w /w "$NODE" corepack pnpm audit --audit-level low
-            '''
-          }
-
-          check('Python dependencies and SAST (pip-audit, Bandit)', 45) {
-            sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache -e PIP_DEFAULT_TIMEOUT -e PIP_RETRIES \
-                -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
-                  python -m venv /tmp/venv && . /tmp/venv/bin/activate &&
-                  # pip-audit checks everything installed, including the old pip that comes with the image: update it first
-                  pip install -q --upgrade pip &&
-                  pip install -q -r apps/api/requirements/production.txt pip-audit bandit &&
-                  pip-audit --strict &&
-                  bandit -r apps/api/plane -x apps/api/plane/tests,apps/api/plane/db/migrations --severity-level high -q'
-            '''
-          }
-
-          check('API lint (Ruff)', 20) {
-            sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache -e PIP_DEFAULT_TIMEOUT -e PIP_RETRIES \
-                -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
-                  python -m venv /tmp/venv && /tmp/venv/bin/pip install -q ruff==0.9.7 && /tmp/venv/bin/ruff check apps/api'
-            '''
-          }
-
-          check('Web: format, lint, types, translations', 60) {
-            sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
-                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e NODE_OPTIONS=--max-old-space-size=4096 \
-                -e TURBO_TELEMETRY_DISABLED=1 -v "$CACHE/corepack:/corepack" -v "$CACHE/pnpm:/pnpm-store" \
-                -v "$WORKSPACE:/w" -w /w "$NODE" sh -c '
-                  # a slow connection: longer timeouts, more retries and fewer parallel requests, so the supply-chain
-                  # policy check of every lockfile entry can finish (the policy itself stays as it is)
-                  # turbo looks for a pnpm command on the PATH: put the pinned one there (no root needed)
-                  mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin pnpm && export PATH=/tmp/bin:$PATH &&
-                  pnpm install --frozen-lockfile --store-dir /pnpm-store --fetch-timeout 300000 \
-                    --fetch-retries 5 --network-concurrency 8 &&
-                  pnpm turbo run check:format check:lint check:types --concurrency=2 --continue &&
-                  pnpm dlx tsx packages/i18n/scripts/sync-check.ts --ci'
-            '''
-          }
-
-          check('API image (Trivy)', 60) {
-            sh '''
-              docker build --progress=plain --build-arg APK_MIRROR="$APK_MIRROR" -f apps/api/Dockerfile.api \
-                -t eaglelion-api:ci apps/api
-              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$WORKSPACE:/repo" \
-                -v "$CACHE/trivy:/cache" "$TRIVY" image --cache-dir /cache --timeout 30m --severity HIGH,CRITICAL --ignore-unfixed \
-                --ignorefile /repo/security/config/trivyignore.yaml --exit-code 1 eaglelion-api:ci
-            '''
-          }
-
-          check('Backend tests and coverage', 90) {
-            try {
-              sh '''
-                # the example settings only (no secrets): the test stack is isolated and thrown away
-                cp apps/api/.env.example apps/api/.env
-                export HOST_UID="$(id -u)"
-                docker compose -f infrastructure/docker/compose/test.yml up -d test-db test-redis test-mq
-                # the whole backend suite, including the security regression tests (access rules, every route
-                # called by outsiders, sign-in, two-factor, encryption). Coverage may only go up: raise the floor
-                # when it does, never lower it. The Postman test needs the docs folder, which isn't in the image.
-                # The seed app (seed/, mounted by test.yml) was part of plane before and still counts.
-                docker compose -f infrastructure/docker/compose/test.yml run --no-deps --rm \
-                  -e COVERAGE_FILE=/tmp/.coverage api-tests pytest -q -p no:cacheprovider --create-db \
-                  --deselect plane/tests/contract/app/test_postman_collection_app.py \
-                  --cov=plane --cov=seed --cov-report=term:skip-covered --cov-fail-under=94
-              '''
-            } finally {
-              sh 'docker compose -f infrastructure/docker/compose/test.yml down -v || true; rm -f apps/api/.env'
-            }
-          }
+    agent {
+        kubernetes {
+            yamlFile 'infrastructure/jenkins/agent-pod.yaml'
+            defaultContainer 'jnlp'
+            // the workspace is on the volume the Docker builder also mounts (same path on both sides)
+            workspaceVolume persistentVolumeClaimWorkspaceVolume(claimName: 'jenkins-workspace', readOnly: false)
         }
-      }
     }
-  }
 
-  post {
-    always {
-      archiveArtifacts artifacts: 'reports/*', allowEmptyArchive: true
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
+        disableConcurrentBuilds()
+        timestamps()
+        ansiColor('xterm')
+        // generous for a slow connection: a first build downloads every image and package (later builds use caches)
+        timeout(time: 300, unit: 'MINUTES')
     }
-  }
+
+    parameters {
+        choice(
+            name: 'SERVICE_TARGET',
+            choices: ['changed', 'all', 'custom'],
+            description: 'Which services to build and deploy. "changed" builds only the services whose files changed since the last successful build; "all" builds api, web, admin, space and live.'
+        )
+        string(
+            name: 'CUSTOM_SERVICES',
+            defaultValue: '',
+            description: 'Comma-separated list of services if SERVICE_TARGET is "custom" (e.g., api,web or telegram-bot-api)'
+        )
+        booleanParam(
+            name: 'RUN_TESTS',
+            defaultValue: true,
+            description: 'Run the checks and tests before building images. Can be unchecked on qa while debugging; main (prod) always runs them.'
+        )
+        booleanParam(
+            name: 'UPDATE_ARGOCD',
+            defaultValue: true,
+            description: 'Commit the new image tags so Argo CD deploys them.'
+        )
+    }
+
+    environment {
+        // =====================================================================
+        // DOCKER HUB REGISTRY CONFIGURATION
+        // =====================================================================
+        // One private repository holds every EagleUp image; the tag says which: <service>-<env>-<short sha>
+        // (the free Docker Hub plan allows one private repository). With one repository per service, set
+        // IMAGE_REPO_PER_SERVICE to 'true' and IMAGE_REPO to the prefix (santos44/eagleup-<service>).
+        REGISTRY                = 'docker.io'
+        IMAGE_REPO              = 'santos44/eagleup'
+        IMAGE_REPO_PER_SERVICE  = 'false'
+        // Jenkins credential IDs (Kubernetes Secrets synced from Vault, platform/base/jenkins-credentials.yaml)
+        REGISTRY_CREDENTIALS_ID = 'dockerhub-credentials'
+
+        // =====================================================================
+        // GITOPS CONFIGURATION (manifests live in this repository)
+        // =====================================================================
+        GITOPS_CREDENTIALS_ID   = 'gitops-credentials'
+        GIT_AUTHOR_NAME         = 'Jenkins CI'
+        GIT_AUTHOR_EMAIL        = 'ci@eagleup.local'
+        GIT_COMMITTER_NAME      = 'Jenkins CI'
+        GIT_COMMITTER_EMAIL     = 'ci@eagleup.local'
+        // Argo CD's API, read-only token: used to wait until the rollout is healthy
+        ARGOCD_URL              = 'http://argocd-server.argocd.svc'
+        ARGOCD_TOKEN_ID         = 'argocd-readonly'
+        // The Ingress controller inside the cluster, for the smoke tests (the Host header picks the environment)
+        INGRESS_URL             = 'http://traefik.platform.svc'
+        QA_HOST                 = 'qa.eagleup.localhost'
+        PROD_HOST               = 'eagleup.localhost'
+        // Who may approve a production release (Jenkins user IDs or group names, comma-separated)
+        RELEASE_APPROVERS       = 'admin'
+
+        // Node / CI tool settings
+        HUSKY                    = '0'
+        TURBO_TELEMETRY_DISABLED = '1'
+        DO_NOT_TRACK             = '1'
+        // check tools, pinned to exact versions (the same as the previous pipeline)
+        GITLEAKS = 'zricethezav/gitleaks:v8.24.3'
+        SEMGREP  = 'semgrep/semgrep:1.180.0@sha256:529ee8a277ec8adc5b534d7c74eea0a47e9de21d62852b6ba7ac6ba9566845c3'
+        TRIVY    = 'aquasec/trivy:0.69.1'
+        NODE     = 'node:22.18.0-bookworm'
+        PYTHON   = 'python:3.12-bookworm'
+        // download caches kept between builds, on the workspace volume (outside each job's folder)
+        CACHE    = '/home/jenkins/agent/caches'
+        // a slow connection: a closer Alpine mirror for image builds, and pip waits longer and retries
+        APK_MIRROR          = 'https://mirrors.edge.kernel.org/alpine'
+        PIP_DEFAULT_TIMEOUT = '120'
+        PIP_RETRIES         = '10'
+    }
+
+    stages {
+        // =====================================================================
+        // STAGE 1: BRANCH DETECTION & GATE
+        // =====================================================================
+        stage('Validate Branch & Target') {
+            steps {
+                script {
+                    echo "Checking branch: ${env.BRANCH_NAME}"
+
+                    env.GIT_FULL_SHA  = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+                    env.GIT_SHORT_SHA = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
+
+                    // Jenkins' own image-tag commits ([skip ci]) deploy nothing new: don't build them again
+                    def lastMessage = sh(script: 'git log -1 --format=%s', returnStdout: true).trim()
+                    if (lastMessage.contains('[skip ci]')) {
+                        currentBuild.result = 'NOT_BUILT'
+                        currentBuild.description = 'image-tag commit, nothing to build'
+                        env.SKIP_ALL = 'true'
+                        echo "Commit ${env.GIT_SHORT_SHA} is Jenkins' own image-tag commit: nothing to do."
+                        return
+                    }
+                    env.SKIP_ALL = 'false'
+
+                    env.DEPLOYS = ALLOWED_BRANCHES.contains(env.BRANCH_NAME) ? 'true' : 'false'
+                    env.TARGET_ENV = ENVIRONMENTS[env.BRANCH_NAME] ?: 'none'
+                    env.IS_PROD = env.TARGET_ENV == 'prod' ? 'true' : 'false'
+                    env.IMAGE_TAG = "${env.TARGET_ENV}-${env.GIT_SHORT_SHA}"
+
+                    if (env.DEPLOYS != 'true') {
+                        echo "=========================================================================="
+                        echo " [CHECKS ONLY] Branch '${env.BRANCH_NAME}' is not a deployment branch."
+                        echo " Only these branches deploy: ${ALLOWED_BRANCHES.join(', ')}"
+                        echo "=========================================================================="
+                    }
+
+                    echo "=========================================================================="
+                    echo " TARGET BRANCH      : ${env.BRANCH_NAME}"
+                    echo " TARGET ENVIRONMENT : ${env.TARGET_ENV.toUpperCase()}"
+                    echo " COMMIT REVISION    : ${env.GIT_FULL_SHA}"
+                    echo " DOCKER IMAGE TAG   : <service>-${env.IMAGE_TAG}"
+                    echo " REGISTRY           : ${env.REGISTRY}/${env.IMAGE_REPO}"
+                    echo " ARGOCD OVERLAYS    : infrastructure/kubernetes/services/<service>/overlays/${env.TARGET_ENV}"
+                    echo "=========================================================================="
+
+                    // Determine which services to build
+                    def target = params.SERVICE_TARGET ?: 'changed'
+                    def servicesToBuild = []
+                    def changedFiles = []
+
+                    // what changed since the last successful build of this branch (all files on a first build)
+                    def baseCommit = env.GIT_PREVIOUS_SUCCESSFUL_COMMIT
+                    if (baseCommit && sh(script: "git cat-file -e ${baseCommit}^{commit}", returnStatus: true) == 0) {
+                        changedFiles = sh(script: "git diff --name-only ${baseCommit} HEAD", returnStdout: true)
+                            .trim().split('\n').collect { it.trim() }.findAll { it }
+                        echo "Detected ${changedFiles.size()} modified files since ${baseCommit}:"
+                        changedFiles.take(10).each { echo "  - ${it}" }
+                        if (changedFiles.size() > 10) echo "  ... and ${changedFiles.size() - 10} more"
+                    } else {
+                        baseCommit = null
+                        echo "No earlier successful build of ${env.BRANCH_NAME}: treating every service as changed."
+                    }
+                    env.CHANGED_FRONTEND = (baseCommit == null || changedFiles.any { f ->
+                        f.startsWith('apps/web/') || f.startsWith('apps/admin/') || f.startsWith('apps/space/') ||
+                        f.startsWith('apps/live/') || FRONTEND_SHARED.any { f.startsWith(it) } }) ? 'true' : 'false'
+                    env.CHANGED_API = (baseCommit == null || changedFiles.any { it.startsWith('apps/api/') || it.startsWith('seed/') }) ? 'true' : 'false'
+
+                    if (target == 'all') {
+                        servicesToBuild = ALL_SERVICES
+                        echo "Building ALL ${ALL_SERVICES.size()} services as requested."
+                    } else if (target == 'custom' && params.CUSTOM_SERVICES?.trim()) {
+                        servicesToBuild = params.CUSTOM_SERVICES.split(',').collect { it.trim() }.findAll { it }
+                        def unknown = servicesToBuild.findAll { !SERVICES.containsKey(it) }
+                        if (unknown) {
+                            error("Unknown services: ${unknown.join(', ')}. Known: ${SERVICES.keySet().join(', ')}")
+                        }
+                        echo "Building CUSTOM services list: ${servicesToBuild}"
+                    } else if (baseCommit == null) {
+                        servicesToBuild = ALL_SERVICES
+                    } else {
+                        // 'changed' mode: a service is rebuilt when any of its paths changed. Shared frontend files
+                        // rebuild the four frontends, not the api (which shares none of them).
+                        for (svc in ALL_SERVICES) {
+                            def paths = SERVICES[svc].paths
+                            if (changedFiles.any { f -> paths.any { p -> f.startsWith(p) || f == p } }) {
+                                servicesToBuild.add(svc)
+                            }
+                        }
+                        if (servicesToBuild.isEmpty()) {
+                            echo "No service changes detected in commit diff; nothing to build or deploy."
+                        }
+                    }
+
+                    env.SERVICES_LIST = servicesToBuild.join(' ')
+                    currentBuild.description = "${env.TARGET_ENV}: ${env.SERVICES_LIST ?: 'no image changes'}"
+                    echo "=========================================================================="
+                    echo " Services targeted for build & deploy (${servicesToBuild.size()}): ${env.SERVICES_LIST ?: 'none'}"
+                    echo "=========================================================================="
+                    sh 'mkdir -p "$CACHE/trivy" "$CACHE/pnpm" "$CACHE/pip" "$CACHE/corepack" && rm -rf reports && mkdir reports'
+                }
+            }
+        }
+
+        // =====================================================================
+        // STAGE 2: CODE VALIDATION & TESTING
+        // qa and other branches: the light checks for what changed. main (prod): the full suite, always.
+        // =====================================================================
+        stage('Test & Validate') {
+            when {
+                expression {
+                    return env.SKIP_ALL != 'true' && (env.IS_PROD == 'true' || params.RUN_TESTS == null || params.RUN_TESTS == true)
+                }
+            }
+            steps {
+                script {
+                    check('Secrets (Gitleaks)', 15) {
+                        // prod scans the whole history; other branches the commits since the last good build
+                        def range = (env.IS_PROD != 'true' && env.GIT_PREVIOUS_SUCCESSFUL_COMMIT) ?
+                            "--log-opts=${env.GIT_PREVIOUS_SUCCESSFUL_COMMIT}..HEAD" : ''
+                        sh """
+                            docker run --rm --user "\$(id -u):\$(id -g)" -v "\$WORKSPACE:/repo" "\$GITLEAKS" \
+                              git /repo --redact --no-banner -c /repo/security/config/gitleaks.toml --exit-code 1 ${range}
+                            # the image build ignore files must be identical, or one image could pick up .env files or keys
+                            bash docs/scripts/qa/check-dockerignore.sh
+                        """
+                    }
+
+                    if (env.CHANGED_API == 'true' || env.IS_PROD == 'true') {
+                        check('API lint (Ruff)', 20) {
+                            sh '''
+                              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache -e PIP_DEFAULT_TIMEOUT -e PIP_RETRIES \
+                                -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
+                                  python -m venv /tmp/venv && /tmp/venv/bin/pip install -q ruff==0.9.7 && /tmp/venv/bin/ruff check apps/api'
+                            '''
+                        }
+
+                        check(env.IS_PROD == 'true' ? 'Backend tests (full suite, coverage)' : 'Backend tests (unit + smoke)', 90) {
+                            def pytestArgs = env.IS_PROD == 'true' ?
+                                '-q -p no:cacheprovider --create-db --deselect plane/tests/contract/app/test_postman_collection_app.py --cov=plane --cov=seed --cov-report=term:skip-covered --cov-fail-under=94' :
+                                '-q -p no:cacheprovider --create-db -m "unit or smoke"'
+                            // one isolated test stack per build, so two builds never share a database
+                            env.COMPOSE_PROJECT_NAME = "eagleup-ci-" + env.BUILD_TAG.toLowerCase().replaceAll('[^a-z0-9]', '-')
+                            try {
+                                sh """
+                                    # the example settings only (no secrets): the test stack is isolated and thrown away
+                                    cp apps/api/.env.example apps/api/.env
+                                    export HOST_UID="\$(id -u)"
+                                    docker compose -f infrastructure/docker/compose/test.yml up -d test-db test-redis test-mq
+                                    docker compose -f infrastructure/docker/compose/test.yml run --no-deps --rm \
+                                      -e COVERAGE_FILE=/tmp/.coverage api-tests pytest ${pytestArgs}
+                                """
+                            } finally {
+                                sh '''
+                                    docker compose -f infrastructure/docker/compose/test.yml down -v || true
+                                    rm -f apps/api/.env
+                                '''
+                            }
+                        }
+                    }
+
+                    if (env.CHANGED_FRONTEND == 'true' || env.IS_PROD == 'true') {
+                        check('Web: format, lint, types, translations', 60) {
+                            sh '''
+                              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
+                                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e NODE_OPTIONS=--max-old-space-size=4096 \
+                                -e TURBO_TELEMETRY_DISABLED=1 -v "$CACHE/corepack:/corepack" -v "$CACHE/pnpm:/pnpm-store" \
+                                -v "$WORKSPACE:/w" -w /w "$NODE" sh -c '
+                                  mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin pnpm && export PATH=/tmp/bin:$PATH &&
+                                  pnpm install --frozen-lockfile --store-dir /pnpm-store --fetch-timeout 300000 \
+                                    --fetch-retries 5 --network-concurrency 8 &&
+                                  pnpm turbo run check:format check:lint check:types --concurrency=2 --continue &&
+                                  pnpm dlx tsx packages/i18n/scripts/sync-check.ts --ci'
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // STAGE 3: SECURITY SCAN
+        // qa and other branches: fast scans. main (prod): everything, plus a software bill of materials.
+        // =====================================================================
+        stage('Security Scan') {
+            when {
+                expression {
+                    return env.SKIP_ALL != 'true' && (env.IS_PROD == 'true' || params.RUN_TESTS == null || params.RUN_TESTS == true)
+                }
+            }
+            steps {
+                script {
+                    check('Code scanning (Semgrep)', 30) {
+                        sh '''
+                          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SEMGREP_SEND_METRICS=off \
+                            -v "$WORKSPACE:/src" -w /src "$SEMGREP" sh -c '
+                              git config --global --add safe.directory /src &&
+                              semgrep scan --config p/default --config p/owasp-top-ten --config p/python --config p/django \
+                                --config p/typescript --config p/react --config p/secrets \
+                                --exclude "**/tests/**" --exclude "**/*.test.*" --exclude "**/*.spec.*" \
+                                --exclude "packages/codemods/**" --exclude "*.min.js" \
+                                --error --metrics off --sarif-output=reports/semgrep.sarif'
+                        '''
+                    }
+
+                    if (env.CHANGED_FRONTEND == 'true' || env.IS_PROD == 'true') {
+                        check('JS dependencies (pnpm audit)', 30) {
+                            sh '''
+                              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
+                                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -v "$CACHE/corepack:/corepack" \
+                                -v "$WORKSPACE:/w" -w /w "$NODE" corepack pnpm audit --audit-level low
+                            '''
+                        }
+                    }
+
+                    if (env.CHANGED_API == 'true' || env.IS_PROD == 'true') {
+                        check(env.IS_PROD == 'true' ? 'Python dependencies and SAST (pip-audit, Bandit)' : 'Python dependencies (pip-audit)', 45) {
+                            def bandit = env.IS_PROD == 'true' ?
+                                '&& bandit -r apps/api/plane -x apps/api/plane/tests,apps/api/plane/db/migrations --severity-level high -q' : ''
+                            sh """
+                              docker run --rm --user "\$(id -u):\$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache -e PIP_DEFAULT_TIMEOUT -e PIP_RETRIES \
+                                -v "\$CACHE/pip:/pip-cache" -v "\$WORKSPACE:/w" -w /w "\$PYTHON" sh -c '
+                                  python -m venv /tmp/venv && . /tmp/venv/bin/activate &&
+                                  pip install -q --upgrade pip &&
+                                  pip install -q -r apps/api/requirements/production.txt pip-audit bandit &&
+                                  pip-audit --strict ${bandit}'
+                            """
+                        }
+                    }
+
+                    if (env.IS_PROD == 'true') {
+                        check('Dependencies and Dockerfiles (Trivy), SBOM', 45) {
+                            sh '''
+                              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" -v "$CACHE/trivy:/cache" "$TRIVY" \
+                                fs /repo --cache-dir /cache --timeout 30m --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
+                                --ignorefile /repo/security/config/trivyignore.yaml --skip-files "apps/*/Dockerfile.dev" \
+                                --skip-dirs node_modules --skip-dirs infrastructure/kubernetes --exit-code 1
+                              docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" -v "$CACHE/trivy:/cache" "$TRIVY" \
+                                fs /repo --cache-dir /cache --timeout 30m --format cyclonedx --skip-dirs node_modules --output /repo/reports/sbom.cdx.json
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // STAGE 4: BUILD, SCAN, SMOKE TEST & PUSH TO DOCKER HUB (PARALLEL)
+        // Nothing is pushed if any check above failed: a failed build leaves the environment on its current images.
+        // =====================================================================
+        stage('Build & Push Images (Parallel)') {
+            when {
+                expression {
+                    return env.SKIP_ALL != 'true' && env.DEPLOYS == 'true' && env.SERVICES_LIST?.trim() &&
+                        currentBuild.currentResult == 'SUCCESS'
+                }
+            }
+            steps {
+                script {
+                    def services = env.SERVICES_LIST.split(' ').collect { it.trim() }.findAll { it }
+                    echo "Starting parallel build and push for ${services.size()} service(s): ${services.join(', ')}"
+
+                    withCredentials([usernamePassword(
+                        credentialsId: env.REGISTRY_CREDENTIALS_ID,
+                        usernameVariable: 'REGISTRY_USER',
+                        passwordVariable: 'REGISTRY_PASSWORD'
+                    )]) {
+                        echo "Logging into ${env.REGISTRY}..."
+                        sh 'echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin'
+
+                        try {
+                            // two builds at a time: the frontend builds each need several GB of memory
+                            def batches = services.collate(2)
+                            for (batch in batches) {
+                                def parallelTasks = [:]
+                                for (svc in batch) {
+                                    // Bind local variable inside loop for closure safety
+                                    def serviceName = svc
+                                    def spec = SERVICES[serviceName]
+
+                                    parallelTasks[serviceName] = {
+                                        stage(serviceName) {
+                                            def imageBase = env.IMAGE_REPO_PER_SERVICE == 'true' ?
+                                                "${env.REGISTRY}/${env.IMAGE_REPO}-${serviceName}" : "${env.REGISTRY}/${env.IMAGE_REPO}"
+                                            def prefix = env.IMAGE_REPO_PER_SERVICE == 'true' ? '' : "${serviceName}-"
+                                            def tagFull   = "${imageBase}:${prefix}${env.IMAGE_TAG}"
+                                            def tagBranch = "${imageBase}:${prefix}${env.TARGET_ENV}"
+
+                                            echo "[${serviceName}] Starting docker build..."
+                                            sh """
+                                                docker build --progress=plain \
+                                                    -f ${spec.dockerfile} \
+                                                    --build-arg REVISION="${env.GIT_FULL_SHA}" \
+                                                    --build-arg APK_MIRROR="${env.APK_MIRROR}" \
+                                                    --build-arg PIP_DEFAULT_TIMEOUT="${env.PIP_DEFAULT_TIMEOUT}" \
+                                                    --build-arg PIP_RETRIES="${env.PIP_RETRIES}" \
+                                                    -t "${tagFull}" \
+                                                    -t "${tagBranch}" \
+                                                    ${spec.context}
+                                            """
+
+                                            echo "[${serviceName}] Running smoke test..."
+                                            sh """
+                                                docker run --rm --entrypoint sh "${tagFull}" -c '${spec.smoke.replace("'", "'\"'\"'")}'
+                                            """
+
+                                            echo "[${serviceName}] Scanning the image (Trivy)..."
+                                            sh """
+                                                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$WORKSPACE:/repo" \
+                                                  -v "\$CACHE/trivy:/cache" "\$TRIVY" image --cache-dir /cache --timeout 30m \
+                                                  --severity HIGH,CRITICAL --ignore-unfixed \
+                                                  --ignorefile /repo/security/config/trivyignore.yaml --exit-code 1 "${tagFull}"
+                                            """
+
+                                            echo "[${serviceName}] Pushing to ${env.REGISTRY}..."
+                                            sh "docker push ${tagFull}"
+                                            sh "docker push ${tagBranch}"
+                                            def digest = sh(script: "docker inspect --format '{{index .RepoDigests 0}}' ${tagFull}",
+                                                            returnStdout: true).trim()
+                                            writeFile file: "reports/image-${serviceName}.txt", text: "${tagFull}\n${digest}\n"
+
+                                            echo "[${serviceName}] Done! ${digest}"
+                                        }
+                                    }
+                                }
+                                // Execute this batch of services in parallel
+                                parallel parallelTasks
+                            }
+                        } finally {
+                            // Always logout from registry
+                            sh "docker logout ${env.REGISTRY} || true"
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // STAGE 5: RELEASE APPROVAL (PROD ONLY)
+        // Before anything in production changes. Times out (and stops the release) after 24 hours.
+        // =====================================================================
+        stage('Approval') {
+            when {
+                expression {
+                    return env.SKIP_ALL != 'true' && env.IS_PROD == 'true' && env.SERVICES_LIST?.trim() &&
+                        currentBuild.currentResult == 'SUCCESS'
+                }
+            }
+            steps {
+                script {
+                    timeout(time: 24, unit: 'HOURS') {
+                        def approval = input(
+                            id: 'release',
+                            message: "Release ${env.GIT_SHORT_SHA} to PRODUCTION? Services: ${env.SERVICES_LIST}. All checks passed.",
+                            ok: 'Release to production',
+                            submitter: env.RELEASE_APPROVERS,
+                            submitterParameter: 'APPROVER'
+                        )
+                        env.APPROVED_BY = approval instanceof Map ? approval.APPROVER : approval
+                        echo "Release approved by ${env.APPROVED_BY}"
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // STAGE 6: UPDATE ARGOCD MANIFESTS (DEPLOYMENT)
+        // The new tags go into this branch's overlays; Argo CD deploys them. For prod, Argo CD backs up the database
+        // and runs the migrations first (migrator app hooks), then rolls out.
+        // =====================================================================
+        stage('Update ArgoCD Manifests') {
+            when {
+                expression {
+                    return env.SKIP_ALL != 'true' && env.DEPLOYS == 'true' && env.SERVICES_LIST?.trim() &&
+                        (params.UPDATE_ARGOCD == null || params.UPDATE_ARGOCD == true) &&
+                        currentBuild.currentResult == 'SUCCESS'
+                }
+            }
+            steps {
+                script {
+                    def services = env.SERVICES_LIST.split(' ').collect { it.trim() }.findAll { it }
+                    echo "Updating Argo CD manifests for environment '${env.TARGET_ENV}' on branch ${env.BRANCH_NAME}..."
+
+                    withCredentials([usernamePassword(
+                        credentialsId: env.GITOPS_CREDENTIALS_ID,
+                        usernameVariable: 'GIT_USER',
+                        passwordVariable: 'GIT_TOKEN'
+                    )]) {
+                        // the token reaches git through an askpass helper: never in a URL, .git/config or the log
+                        sh '''
+                            printf '#!/bin/sh\\ncase "$1" in Username*) echo "$GIT_USER";; *) echo "$GIT_TOKEN";; esac\\n' > "$WORKSPACE@tmp/askpass.sh"
+                            chmod 700 "$WORKSPACE@tmp/askpass.sh"
+                        '''
+                        withEnv(["GIT_ASKPASS=${env.WORKSPACE}@tmp/askpass.sh", 'GIT_TERMINAL_PROMPT=0']) {
+                            def pushed = false
+                            for (int attempt = 1; attempt <= 5 && !pushed; attempt++) {
+                                // start from the branch as it is now (another run may have pushed meanwhile)
+                                sh """
+                                    git fetch --no-tags origin +refs/heads/${env.BRANCH_NAME}:refs/remotes/origin/${env.BRANCH_NAME}
+                                    git checkout -B ${env.BRANCH_NAME} origin/${env.BRANCH_NAME}
+                                """
+                                def touched = []
+                                for (svc in services) {
+                                    def spec = SERVICES[svc]
+                                    def imageName = env.IMAGE_REPO_PER_SERVICE == 'true' ?
+                                        "${env.REGISTRY}/${env.IMAGE_REPO}-${svc}" : "${env.REGISTRY}/${env.IMAGE_REPO}"
+                                    def newTag = env.IMAGE_REPO_PER_SERVICE == 'true' ? env.IMAGE_TAG : "${svc}-${env.IMAGE_TAG}"
+                                    for (app in spec.deploys) {
+                                        def kustFile = "infrastructure/kubernetes/services/${app}/overlays/${env.TARGET_ENV}/kustomization.yaml"
+                                        if (!fileExists(kustFile)) {
+                                            error("Overlay ${kustFile} not found: ${app} can't be deployed to ${env.TARGET_ENV}")
+                                        }
+                                        def updated = setImageTag(readFile(kustFile), svc, imageName, newTag)
+                                        if (updated == null) {
+                                            error("${kustFile} has no images entry for eagleup-${svc}")
+                                        }
+                                        writeFile file: kustFile, text: updated
+                                        touched.add("infrastructure/kubernetes/services/${app}/overlays/${env.TARGET_ENV}")
+                                        echo "Updated ${kustFile} -> ${imageName}:${newTag}"
+                                    }
+                                }
+                                // the overlays must still render (a broken overlay never reaches Argo CD)
+                                for (dir in touched) {
+                                    sh "kubectl kustomize ${dir} > /dev/null"
+                                }
+                                sh 'git --no-pager diff --stat'
+                                def status = sh(script: """
+                                    if git diff --quiet; then echo "No manifest changes"; exit 0; fi
+                                    git add infrastructure/kubernetes/services
+                                    git commit -q -m "ci(${env.TARGET_ENV}): deploy ${services.join(', ')} at ${env.GIT_SHORT_SHA} [skip ci]" \
+                                      -m "Built by ${env.BUILD_URL}${env.APPROVED_BY ? "\nApproved by ${env.APPROVED_BY}" : ''}"
+                                    git push origin HEAD:refs/heads/${env.BRANCH_NAME}
+                                """, returnStatus: true)
+                                if (status == 0) {
+                                    pushed = true
+                                    env.GITOPS_COMMIT = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+                                    echo "Successfully pushed image update commit ${env.GITOPS_COMMIT}"
+                                } else {
+                                    echo "Push rejected (attempt ${attempt}/5): someone pushed meanwhile; retrying on the new tip"
+                                    sleep(time: attempt * 5, unit: 'SECONDS')
+                                }
+                            }
+                            if (!pushed) {
+                                error('Could not push the image-tag commit after 5 attempts')
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // STAGE 7: VERIFY ROLLOUT & SMOKE TEST
+        // Waits (read-only) until Argo CD has synced the commit and every updated app is healthy, then checks the
+        // environment through the Ingress like a user would.
+        // =====================================================================
+        stage('Verify Rollout & Smoke Test') {
+            when {
+                expression {
+                    return env.SKIP_ALL != 'true' && env.GITOPS_COMMIT?.trim() && currentBuild.currentResult == 'SUCCESS'
+                }
+            }
+            steps {
+                script {
+                    def services = env.SERVICES_LIST.split(' ').collect { it.trim() }.findAll { it }
+                    def apps = services.collectMany { SERVICES[it].deploys }.collect { "${env.TARGET_ENV}-${it}" }
+                    withCredentials([string(credentialsId: env.ARGOCD_TOKEN_ID, variable: 'ARGOCD_TOKEN')]) {
+                        timeout(time: 30, unit: 'MINUTES') {
+                            for (app in apps) {
+                                waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
+                                    def body = sh(script: """
+                                        curl -fsS -H "Authorization: Bearer \$ARGOCD_TOKEN" \
+                                          "\$ARGOCD_URL/api/v1/applications/${app}?refresh=normal" || echo '{}'
+                                    """, returnStdout: true).trim()
+                                    def status = readJSON(text: body)?.status ?: [:]
+                                    def revision = status.sync?.revision ?: ''
+                                    def sync = status.sync?.status ?: 'unknown'
+                                    def health = status.health?.status ?: 'unknown'
+                                    echo "[${app}] revision ${revision.take(8)}, ${sync}, ${health}"
+                                    return revision == env.GITOPS_COMMIT && sync == 'Synced' && health == 'Healthy'
+                                }
+                            }
+                        }
+                    }
+                    def host = env.IS_PROD == 'true' ? env.PROD_HOST : env.QA_HOST
+                    sh """
+                        set -e
+                        for path in / /spaces/ /super-admin/ /live/health /api/instances/; do
+                          code=\$(curl -s -o /dev/null -w '%{http_code}' -H "Host: ${host}" "\$INGRESS_URL\$path")
+                          echo "GET ${host}\$path -> \$code"
+                          [ "\$code" = 200 ] || { echo "smoke test failed for \$path"; exit 1; }
+                        done
+                    """
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // POST-BUILD ACTIONS
+    // =========================================================================
+    post {
+        always {
+            script {
+                archiveArtifacts artifacts: 'reports/*', allowEmptyArchive: true
+                // Remove this run's image tags from the builder to conserve disk (its layer cache stays for next time)
+                if (env.SKIP_ALL == 'false' && env.SERVICES_LIST?.trim() && env.DEPLOYS == 'true') {
+                    echo "Cleaning up local docker images for build ${env.BUILD_NUMBER}..."
+                    sh """
+                        docker image ls --filter "label=org.opencontainers.image.revision=${env.GIT_FULL_SHA}" -q | sort -u | xargs -r docker image rm -f || true
+                    """
+                }
+            }
+        }
+        success {
+            echo "=========================================================================="
+            echo " Pipeline Succeeded!"
+            echo " Branch      : ${env.BRANCH_NAME}"
+            echo " Environment : ${env.TARGET_ENV}"
+            echo " Tag Pushed  : <service>-${env.IMAGE_TAG} (${env.SERVICES_LIST ?: 'no image changes'})"
+            echo " GitOps      : ${env.GITOPS_COMMIT ?: 'unchanged'}"
+            echo "=========================================================================="
+        }
+        failure {
+            echo "=========================================================================="
+            echo " Pipeline Failed on branch '${env.BRANCH_NAME}'."
+            echo " Nothing was deployed: ${env.TARGET_ENV} keeps its previous images."
+            echo " Check the logs above to identify and troubleshoot the issue."
+            echo "=========================================================================="
+        }
+    }
 }

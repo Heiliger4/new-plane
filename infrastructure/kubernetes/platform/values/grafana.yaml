@@ -1,0 +1,192 @@
+# Grafana (chart grafana/grafana): the one place to look at the cluster. Prometheus is its data source; the
+# "EagleUp" dashboard shows QA and prod side by side, and Grafana's own alerting sends alerts to Telegram.
+# Admin login: Vault secret/eagleup/platform/grafana (synced to the Secret grafana-admin).
+nodeSelector:
+  eagleup.io/node-role: master
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+persistence:
+  enabled: true
+  size: 2Gi
+  storageClassName: local-retain
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  hosts:
+    - grafana.eagleup.localhost   # VPS: grafana.<domain> or grafana.<worker-ip>.sslip.io
+grafana.ini:
+  server:
+    root_url: http://grafana.eagleup.localhost
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+  users:
+    allow_sign_up: false
+# Telegram alerts: put TELEGRAM_ALERT_BOT_TOKEN and TELEGRAM_ALERT_CHAT_ID in Vault
+# (secret/eagleup/platform/grafana); until then alerts show in Grafana only.
+envValueFrom:
+  TELEGRAM_ALERT_BOT_TOKEN:
+    secretKeyRef: { name: grafana-admin, key: TELEGRAM_ALERT_BOT_TOKEN, optional: true }
+  TELEGRAM_ALERT_CHAT_ID:
+    secretKeyRef: { name: grafana-admin, key: TELEGRAM_ALERT_CHAT_ID, optional: true }
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-server.platform.svc
+        isDefault: true
+alerting:
+  contactpoints.yaml:
+    apiVersion: 1
+    contactPoints:
+      - orgId: 1
+        name: telegram
+        receivers:
+          - uid: telegram
+            type: telegram
+            settings:
+              bottoken: $TELEGRAM_ALERT_BOT_TOKEN
+              chatid: $TELEGRAM_ALERT_CHAT_ID
+              parse_mode: HTML
+  policies.yaml:
+    apiVersion: 1
+    policies:
+      - orgId: 1
+        receiver: telegram
+        group_by: ["alertname", "namespace"]
+        group_wait: 1m
+        group_interval: 5m
+        repeat_interval: 4h
+  rules.yaml:
+    apiVersion: 1
+    groups:
+      - orgId: 1
+        name: eagleup
+        folder: EagleUp
+        interval: 1m
+        rules:
+          - uid: eagleup-pod-crashloop
+            title: A pod keeps restarting
+            condition: C
+            for: 5m
+            data:
+              - refId: A
+                relativeTimeRange: { from: 900, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  expr: sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace=~"qa|prod|platform|jenkins|argocd"}[15m]))
+                  instant: true
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [3] } }] }
+            annotations:
+              summary: "{{ $labels.namespace }}/{{ $labels.pod }} restarted more than 3 times in 15 minutes"
+          - uid: eagleup-pod-not-ready
+            title: A service is not ready
+            condition: C
+            for: 10m
+            data:
+              - refId: A
+                relativeTimeRange: { from: 600, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  expr: sum by (namespace, deployment) (kube_deployment_status_replicas_unavailable{namespace=~"qa|prod"})
+                  instant: true
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+            annotations:
+              summary: "{{ $labels.namespace }}/{{ $labels.deployment }} has had unavailable pods for 10 minutes"
+          - uid: eagleup-disk-full
+            title: A node's disk is over 80% full
+            condition: C
+            for: 10m
+            data:
+              - refId: A
+                relativeTimeRange: { from: 600, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  expr: 100 * (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"})
+                  instant: true
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [80] } }] }
+            annotations:
+              summary: "{{ $labels.instance }} disk is {{ humanize $values.A.Value }}% full"
+          - uid: eagleup-backup-failed
+            title: A backup failed
+            condition: C
+            for: 0m
+            data:
+              - refId: A
+                relativeTimeRange: { from: 3600, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  expr: sum by (namespace, job_name) (kube_job_status_failed{namespace=~"qa|prod", job_name=~"nightly-backup.*|pre-release-backup.*"})
+                  instant: true
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+            annotations:
+              summary: "Backup job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: eagleup
+        folder: EagleUp
+        type: file
+        disableDeletion: true
+        options:
+          path: /var/lib/grafana/dashboards/eagleup
+dashboards:
+  eagleup:
+    eagleup-overview:
+      json: |
+        {
+          "title": "EagleUp overview",
+          "uid": "eagleup-overview",
+          "time": { "from": "now-6h", "to": "now" },
+          "refresh": "1m",
+          "schemaVersion": 39,
+          "templating": { "list": [
+            { "name": "namespace", "type": "custom", "query": "qa,prod", "current": { "text": "prod", "value": "prod" },
+              "options": [], "multi": false }
+          ] },
+          "panels": [
+            { "type": "stat", "title": "Pods not ready", "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+              "datasource": { "uid": "prometheus" },
+              "targets": [ { "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"}) or vector(0)" } ] },
+            { "type": "stat", "title": "Restarts (1h)", "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+              "datasource": { "uid": "prometheus" },
+              "targets": [ { "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h])) or vector(0)" } ] },
+            { "type": "table", "title": "Running versions", "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+              "datasource": { "uid": "prometheus" },
+              "targets": [ { "expr": "max by (container, image) (kube_pod_container_info{namespace=\"$namespace\"})", "format": "table", "instant": true } ] },
+            { "type": "timeseries", "title": "CPU by pod (cores)", "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+              "datasource": { "uid": "prometheus" },
+              "targets": [ { "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\"}[5m]))", "legendFormat": "{{pod}}" } ] },
+            { "type": "timeseries", "title": "Memory by pod", "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+              "datasource": { "uid": "prometheus" }, "fieldConfig": { "defaults": { "unit": "bytes" } },
+              "targets": [ { "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"$namespace\", container!=\"\"})", "legendFormat": "{{pod}}" } ] },
+            { "type": "timeseries", "title": "Disk used by node (%)", "gridPos": { "x": 0, "y": 16, "w": 12, "h": 7 },
+              "datasource": { "uid": "prometheus" }, "fieldConfig": { "defaults": { "unit": "percent", "max": 100 } },
+              "targets": [ { "expr": "100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"})", "legendFormat": "{{instance}}" } ] },
+            { "type": "timeseries", "title": "Volume usage (%)", "gridPos": { "x": 12, "y": 16, "w": 12, "h": 7 },
+              "datasource": { "uid": "prometheus" }, "fieldConfig": { "defaults": { "unit": "percent", "max": 100 } },
+              "targets": [ { "expr": "100 * kubelet_volume_stats_used_bytes{namespace=\"$namespace\"} / kubelet_volume_stats_capacity_bytes{namespace=\"$namespace\"}", "legendFormat": "{{persistentvolumeclaim}}" } ] }
+          ]
+        }

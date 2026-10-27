@@ -1,0 +1,102 @@
+# The routes (Caddy's rules, as Ingress rules). The environment overlays set the hostname and TLS.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: eagleup-api
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: NS-security-headers@kubernetescrd,NS-upload-limit@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: HOSTNAME
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8000
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8000
+          - path: /static
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: eagleup-apps
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: NS-security-headers@kubernetescrd,NS-trailing-slash@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: HOSTNAME
+      http:
+        paths:
+          - path: /spaces
+            pathType: Prefix
+            backend:
+              service:
+                name: space
+                port:
+                  number: 3000
+          - path: /super-admin
+            pathType: Prefix
+            backend:
+              service:
+                name: admin
+                port:
+                  number: 3000
+          - path: /live
+            pathType: Prefix
+            backend:
+              service:
+                name: live
+                port:
+                  number: 3000
+          - path: /uploads
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-minio
+                port:
+                  number: 9000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: eagleup-legacy
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: NS-god-mode-redirect@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: HOSTNAME
+      http:
+        paths:
+          - path: /god-mode
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 3000

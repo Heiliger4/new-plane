@@ -1,0 +1,46 @@
+# Vault (chart hashicorp/vault): the secrets store for the cluster. Integrated Raft storage on a volume, one node
+# (more can join later), UI on, no injector (pods get their secrets through the Vault Secrets Operator).
+# Initialised and unsealed by cluster/vault-bootstrap.py; after a restart it is sealed until unsealed again
+# (guide.md, "Unseal Vault").
+global:
+  enabled: true
+injector:
+  enabled: false
+ui:
+  enabled: true
+server:
+  image:
+    repository: hashicorp/vault
+    tag: 2.1.1
+  nodeSelector:
+    eagleup.io/node-role: master
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  dataStorage:
+    enabled: true
+    size: 5Gi
+    storageClass: local-retain
+  auditStorage:
+    enabled: true
+    size: 2Gi
+    storageClass: local-retain
+  standalone:
+    enabled: false
+  ha:
+    enabled: true
+    replicas: 1
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = true
+        listener "tcp" {
+          tls_disable = 1
+          address = "[::]:8200"
+          cluster_address = "[::]:8201"
+        }
+        storage "raft" {
+          path = "/vault/data"
+        }
+        service_registration "kubernetes" {}

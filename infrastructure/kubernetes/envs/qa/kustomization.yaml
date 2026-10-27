@@ -1,0 +1,96 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The QA environment: namespace "qa", reachable at http://qa.eagleup.localhost.
+# On the VPS: change HOSTNAME below (and the URLs in the ConfigMap patch) to the real name, and add the TLS
+# component (see infrastructure/docs/vps-migration.md).
+namespace: qa
+resources:
+  - namespace.yaml
+  - ../base
+patches:
+  - target:
+      kind: VaultAuth
+      name: eagleup
+    patch: |-
+      - op: replace
+        path: /spec/kubernetes/role
+        value: eagleup-qa
+  - target:
+      kind: VaultStaticSecret
+      name: eagleup-secrets
+    patch: |-
+      - op: replace
+        path: /spec/path
+        value: eagleup/qa/app
+  - target:
+      kind: Ingress
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: qa.eagleup.localhost
+  - target:
+      kind: ResourceQuota
+      name: environment
+    patch: |-
+      - op: replace
+        path: /spec/hard/requests.cpu
+        value: "3"
+      - op: replace
+        path: /spec/hard/requests.memory
+        value: 6Gi
+      - op: replace
+        path: /spec/hard/limits.cpu
+        value: "12"
+      - op: replace
+        path: /spec/hard/limits.memory
+        value: 12Gi
+  - target:
+      kind: ConfigMap
+      name: eagleup-config
+    patch: |-
+      - op: add
+        path: /data/WEB_URL
+        value: http://qa.eagleup.localhost
+      - op: add
+        path: /data/APP_BASE_URL
+        value: http://qa.eagleup.localhost
+      - op: add
+        path: /data/ADMIN_BASE_URL
+        value: http://qa.eagleup.localhost
+      - op: add
+        path: /data/SPACE_BASE_URL
+        value: http://qa.eagleup.localhost
+      - op: add
+        path: /data/LIVE_BASE_URL
+        value: http://qa.eagleup.localhost
+      - op: add
+        path: /data/WEB_BASE_URL
+        value: http://qa.eagleup.localhost
+      - op: add
+        path: /data/CORS_ALLOWED_ORIGINS
+        value: http://qa.eagleup.localhost
+      - op: add
+        path: /data/EAGLEUP_ENVIRONMENT
+        value: qa
+  # Traefik names a middleware <namespace>-<name>
+  - target:
+      kind: Ingress
+      name: eagleup-api
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+        value: qa-security-headers@kubernetescrd,qa-upload-limit@kubernetescrd
+  - target:
+      kind: Ingress
+      name: eagleup-apps
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+        value: qa-security-headers@kubernetescrd,qa-trailing-slash@kubernetescrd
+  - target:
+      kind: Ingress
+      name: eagleup-legacy
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+        value: qa-god-mode-redirect@kubernetescrd

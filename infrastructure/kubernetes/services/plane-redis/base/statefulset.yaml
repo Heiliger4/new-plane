@@ -1,0 +1,82 @@
+# EagleUp plane-redis: Valkey (Redis), with a password
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: plane-redis
+  labels:
+    app.kubernetes.io/name: plane-redis
+    app.kubernetes.io/part-of: eagleup
+    app.kubernetes.io/component: data
+spec:
+  replicas: 1
+  serviceName: plane-redis
+  # the data volume outlives the pod, and is kept (Retain) even if this StatefulSet is deleted
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: plane-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: plane-redis
+        app.kubernetes.io/part-of: eagleup
+        app.kubernetes.io/component: data
+    spec:
+      nodeSelector:
+        eagleup.io/node-role: worker
+      enableServiceLinks: false
+      containers:
+        - name: plane-redis
+          image: valkey/valkey:7.2.11-alpine
+          ports:
+            - name: main
+              containerPort: 6379
+          # the password goes into a private config file, never onto the command line (as in the compose stack)
+          command:
+            - sh
+            - -c
+            - rm -f /tmp/valkey.conf && umask 077 && printf 'requirepass %s\n' "$REDIS_PASSWORD" > /tmp/valkey.conf && chown valkey /tmp/valkey.conf && exec docker-entrypoint.sh valkey-server /tmp/valkey.conf
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: REDIS_PASSWORD } }
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            tcpSocket:
+              port: main
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: main
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-retain
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plane-redis
+  labels:
+    app.kubernetes.io/name: plane-redis
+    app.kubernetes.io/part-of: eagleup
+spec:
+  selector:
+    app.kubernetes.io/name: plane-redis
+  ports:
+    - name: main
+      port: 6379
+      targetPort: main

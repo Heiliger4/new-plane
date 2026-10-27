@@ -1,0 +1,28 @@
+# Defaults for any container that doesn't set its own requests and limits
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+      default:
+        cpu: 500m
+        memory: 512Mi
+---
+# The most this environment may take from the worker; envs/qa and envs/prod set the numbers
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: environment
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.cpu: "16"
+    limits.memory: 16Gi
+    persistentvolumeclaims: "10"
+    requests.storage: 100Gi

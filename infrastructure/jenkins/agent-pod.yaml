@@ -1,0 +1,33 @@
+# The pod every pipeline run gets (Jenkinsfile: agent { kubernetes { yamlFile ... } }). One container: Jenkins'
+# agent with git, the Docker command line and kubectl. It builds and runs containers on the builder
+# (tcp://builder.jenkins.svc:2375, platform/base/jenkins-builder.yaml) and shares its workspace volume with it, so
+# paths are the same on both sides. It has no Kubernetes credentials: it can't touch the cluster.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jenkins/eagleup-agent: "true"
+spec:
+  nodeSelector:
+    eagleup.io/node-role: worker
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  imagePullSecrets:
+    - name: dockerhub-pull
+  securityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  containers:
+    - name: jnlp
+      image: docker.io/santos44/eagleup:jenkins-agent-2.580.1-1
+      imagePullPolicy: IfNotPresent
+      env:
+        - { name: DOCKER_HOST, value: "tcp://builder.jenkins.svc:2375" }
+        - { name: JAVA_OPTS, value: "-Xmx512m" }
+      resources:
+        requests: { cpu: 200m, memory: 512Mi }
+        limits: { cpu: "2", memory: 2Gi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: { drop: ["ALL"] }

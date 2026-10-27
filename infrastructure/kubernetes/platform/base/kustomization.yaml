@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The platform pieces that are ours rather than a Helm chart: namespaces, the storage class, access to Vault for the
+# platform and Jenkins namespaces, the platform MinIO (backups), and Jenkins' image builder.
+resources:
+  - namespaces.yaml
+  - storageclass.yaml
+  - vault-access.yaml
+  - minio.yaml
+  - jenkins-builder.yaml
+  - jenkins-credentials.yaml

@@ -1,0 +1,38 @@
+# Traefik (chart traefik/traefik): the Ingress controller. There is no cloud load balancer on a VPS, so Traefik runs
+# on the worker and listens on the worker's own ports 80 and 443 (hostPort). DNS (or sslip.io) points at the worker.
+deployment:
+  replicas: 1
+nodeSelector:
+  eagleup.io/node-role: worker
+ports:
+  web:
+    hostPort: 80
+  websecure:
+    hostPort: 443
+service:
+  # nothing outside needs the Service: traffic arrives on the host ports
+  type: ClusterIP
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+  name: traefik
+providers:
+  kubernetesCRD:
+    enabled: true
+    allowCrossNamespace: false
+  kubernetesIngress:
+    enabled: true
+logs:
+  access:
+    enabled: true
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
+# Let's Encrypt: switched on for the VPS (vps-migration.md, "TLS"); certificates kept on a small volume.
+# certificatesResolvers:
+#   letsencrypt:
+#     acme:
+#       email: <admin email>
+#       storage: /data/acme.json
+#       httpChallenge: { entryPoint: web }
+# persistence: { enabled: true, storageClass: local-retain, size: 128Mi }

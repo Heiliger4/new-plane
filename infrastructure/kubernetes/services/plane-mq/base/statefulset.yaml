@@ -1,0 +1,83 @@
+# EagleUp plane-mq: RabbitMQ, the Celery job queue (management UI not exposed)
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: plane-mq
+  labels:
+    app.kubernetes.io/name: plane-mq
+    app.kubernetes.io/part-of: eagleup
+    app.kubernetes.io/component: data
+spec:
+  replicas: 1
+  serviceName: plane-mq
+  # the data volume outlives the pod, and is kept (Retain) even if this StatefulSet is deleted
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: plane-mq
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: plane-mq
+        app.kubernetes.io/part-of: eagleup
+        app.kubernetes.io/component: data
+    spec:
+      nodeSelector:
+        eagleup.io/node-role: worker
+      enableServiceLinks: false
+      # RabbitMQ names its data after the host name: a fixed one keeps the same data across restarts
+      hostname: plane-mq
+      containers:
+        - name: plane-mq
+          image: rabbitmq:3.13.6-management-alpine
+          ports:
+            - name: main
+              containerPort: 5672
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: RABBITMQ_PASSWORD } }
+            - name: RABBITMQ_DEFAULT_VHOST
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: RABBITMQ_VHOST } }
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          readinessProbe:
+            tcpSocket:
+              port: main
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: main
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-retain
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plane-mq
+  labels:
+    app.kubernetes.io/name: plane-mq
+    app.kubernetes.io/part-of: eagleup
+spec:
+  selector:
+    app.kubernetes.io/name: plane-mq
+  ports:
+    - name: main
+      port: 5672
+      targetPort: main

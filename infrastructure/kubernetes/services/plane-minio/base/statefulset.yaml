@@ -1,0 +1,88 @@
+# EagleUp plane-minio: MinIO, this environment's uploaded files (served through the Ingress at /uploads)
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: plane-minio
+  labels:
+    app.kubernetes.io/name: plane-minio
+    app.kubernetes.io/part-of: eagleup
+    app.kubernetes.io/component: data
+spec:
+  replicas: 1
+  serviceName: plane-minio
+  # the data volume outlives the pod, and is kept (Retain) even if this StatefulSet is deleted
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: plane-minio
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: plane-minio
+        app.kubernetes.io/part-of: eagleup
+        app.kubernetes.io/component: data
+    spec:
+      nodeSelector:
+        eagleup.io/node-role: worker
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: plane-minio
+          image: minio/minio:RELEASE.2026-08-04T00-00-00Z
+          ports:
+            - name: main
+              containerPort: 9000
+          args: ["server", "/export"]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: AWS_ACCESS_KEY_ID } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: eagleup-secrets, key: AWS_SECRET_ACCESS_KEY } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsUser: 1000
+            runAsGroup: 1000
+          readinessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: main
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: main
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /export
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-retain
+        resources:
+          requests:
+            storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plane-minio
+  labels:
+    app.kubernetes.io/name: plane-minio
+    app.kubernetes.io/part-of: eagleup
+spec:
+  selector:
+    app.kubernetes.io/name: plane-minio
+  ports:
+    - name: main
+      port: 9000
+      targetPort: main

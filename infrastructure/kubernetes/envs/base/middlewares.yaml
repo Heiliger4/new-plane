@@ -1,0 +1,48 @@
+# Traefik middlewares: what Caddy did in the Docker Compose stack (infrastructure/docker/proxy/Caddyfile.ce).
+# Security headers on every response (the api, web and Super Admin send stricter CSPs of their own, which win).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+spec:
+  headers:
+    stsSeconds: 31536000
+    contentTypeNosniff: true
+    referrerPolicy: strict-origin-when-cross-origin
+    permissionsPolicy: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+    customFrameOptionsValue: DENY
+    contentSecurityPolicy: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    customResponseHeaders:
+      Server: ""
+      X-Powered-By: ""
+---
+# the upload size limit (FILE_SIZE_LIMIT, 5 MB, plus room for the form fields)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: upload-limit
+spec:
+  buffering:
+    maxRequestBodyBytes: 6291456
+---
+# /spaces → /spaces/ and /super-admin → /super-admin/
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: trailing-slash
+spec:
+  redirectRegex:
+    regex: ^(https?://[^/]+/(spaces|super-admin))$
+    replacement: ${1}/
+    permanent: true
+---
+# the admin app used to live at /god-mode: old links and bookmarks still arrive
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: god-mode-redirect
+spec:
+  redirectRegex:
+    regex: ^(https?://[^/]+)/god-mode(.*)$
+    replacement: ${1}/super-admin${2}
+    permanent: true

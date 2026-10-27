@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# What every EagleUp environment has around its 14 services: access to its own Vault secrets, network rules,
+# resource limits, the routes from the Ingress, nightly backups. Each environment (envs/qa, envs/prod) sets the
+# namespace, the hostname and the sizes.
+resources:
+  - serviceaccount.yaml
+  - vault-secrets.yaml
+  - config.yaml
+  - network-policies.yaml
+  - limits.yaml
+  - middlewares.yaml
+  - ingress.yaml
+  - backup.yaml

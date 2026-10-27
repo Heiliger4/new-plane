@@ -1,0 +1,17 @@
+# Jenkins controller plugins (versions fixed after the first resolve; dependencies are resolved by jenkins-plugin-cli)
+kubernetes:4560.vc25b_83890c34
+kubernetes-credentials-provider:1.315.v92008589c044
+configuration-as-code:2136.veb_3a_554550b_f
+job-dsl:3732.v9a_c49a_61a_313
+workflow-aggregator:608.v67378e9d3db_1
+workflow-multibranch:842.v3a_b_59b_57b_e6e
+git:5.11.0
+credentials-binding:728.v902a_273b_8947
+ansicolor:542.v03d235fee02d
+timestamper:1.30
+pipeline-stage-view:2.41
+pipeline-graph-view:1053.v9df19e6ceed2
+pipeline-utility-steps:3.810.va_7672d206740
+gitlab-plugin:1.2158.v49db_f64b_fc28
+theme-manager:346.v06cca_64c6a_37
+dark-theme:652.vea_da_dfea_e769

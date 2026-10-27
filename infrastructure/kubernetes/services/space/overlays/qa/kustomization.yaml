@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: qa
+resources:
+  - ../../base
+labels:
+  - pairs:
+      app.kubernetes.io/instance: qa
+    includeSelectors: false
+
+images:
+  # Jenkins updates newTag after a successful build (stage "Update ArgoCD Manifests")
+  - name: eagleup-space
+    newName: docker.io/santos44/eagleup
+    newTag: space-qa-b27612d3

@@ -1,0 +1,43 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - settings.yaml
+  - platform.yaml
+  - environments.yaml
+  - services.yaml
+# Repository URL and branches come from settings.yaml, so moving to GitLab is a one-file change
+replacements:
+  - source: { kind: ConfigMap, name: gitops-settings, fieldPath: data.repoURL }
+    targets:
+      # apps with one Git source
+      - select: { kind: Application, name: platform-base }
+        fieldPaths: ["spec.source.repoURL"]
+      - select: { kind: Application, name: qa-environment }
+        fieldPaths: ["spec.source.repoURL"]
+      - select: { kind: Application, name: prod-environment }
+        fieldPaths: ["spec.source.repoURL"]
+      # Helm apps: their values file comes from Git
+      - select: { kind: Application }
+        reject: [{ name: platform-base }, { name: qa-environment }, { name: prod-environment }]
+        fieldPaths: ["spec.sources.[ref=values].repoURL"]
+      - select: { kind: ApplicationSet }
+        fieldPaths: ["spec.generators.0.git.repoURL", "spec.template.spec.source.repoURL"]
+  - source: { kind: ConfigMap, name: gitops-settings, fieldPath: data.qaBranch }
+    targets:
+      - select: { kind: Application, name: qa-environment }
+        fieldPaths: ["spec.source.targetRevision"]
+      - select: { kind: ApplicationSet, name: qa-services }
+        fieldPaths: ["spec.generators.0.git.revision", "spec.template.spec.source.targetRevision"]
+  - source: { kind: ConfigMap, name: gitops-settings, fieldPath: data.prodBranch }
+    targets:
+      - select: { kind: Application, name: prod-environment }
+        fieldPaths: ["spec.source.targetRevision"]
+      - select: { kind: ApplicationSet, name: prod-services }
+        fieldPaths: ["spec.generators.0.git.revision", "spec.template.spec.source.targetRevision"]
+  - source: { kind: ConfigMap, name: gitops-settings, fieldPath: data.platformBranch }
+    targets:
+      - select: { kind: Application, name: platform-base }
+        fieldPaths: ["spec.source.targetRevision"]
+      - select: { kind: Application }
+        reject: [{ name: platform-base }, { name: qa-environment }, { name: prod-environment }]
+        fieldPaths: ["spec.sources.[ref=values].targetRevision"]

@@ -1,0 +1,16 @@
+# Five namespaces in all: argocd (made by its Helm install), platform and jenkins here, qa and prod by envs/.
+# Jenkins has its own because it runs build pods from merge-request code: anything that can start pods in a
+# namespace can read every secret in it, so Vault's and MinIO's credentials must not live next to it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform
+  labels:
+    app.kubernetes.io/part-of: eagleup-platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jenkins
+  labels:
+    app.kubernetes.io/part-of: eagleup-platform

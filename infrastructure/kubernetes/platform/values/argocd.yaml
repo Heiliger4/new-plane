@@ -1,0 +1,49 @@
+# Argo CD (chart argo/argo-cd). Installed by hand once (cluster/bootstrap.sh), then it manages itself (apps/platform.yaml).
+global:
+  domain: argocd.eagleup.localhost   # VPS: argocd.<domain> or argocd.<worker-ip>.sslip.io
+  nodeSelector:
+    eagleup.io/node-role: master
+configs:
+  params:
+    # TLS ends at Traefik; Argo CD itself serves plain HTTP inside the cluster
+    server.insecure: true
+  cm:
+    # how often Argo CD looks at Git without a webhook (VPS: GitLab sends a webhook, so this is only a fallback)
+    timeout.reconciliation: 60s
+    exec.enabled: false
+    admin.enabled: true
+    # a local account for Jenkins: an API token only, no UI login; read-only (rbac below)
+    accounts.jenkins: apiKey
+  rbac:
+    policy.default: ""
+    policy.csv: |
+      p, role:ci-readonly, applications, get, */*, allow
+      p, role:ci-readonly, projects, get, *, allow
+      g, jenkins, role:ci-readonly
+dex:
+  enabled: false
+notifications:
+  enabled: false
+server:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 1Gi }
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 1536Mi }
+applicationSet:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+redis:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }

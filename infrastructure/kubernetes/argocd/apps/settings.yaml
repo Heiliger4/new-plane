@@ -1,0 +1,17 @@
+# THE ONE PLACE that says where the GitOps source is. Every Argo CD Application and ApplicationSet under apps/ takes
+# its repository URL and branches from here (kustomize replacements in kustomization.yaml).
+#   laptop (kind): the local Git server (cluster/local-git-server.py) on the kind network's gateway
+#   VPS:           https://gitlab.com/pauloskidus48/eagleup.git (and a repository credential, see the VPS guide)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitops-settings
+  annotations:
+    config.kubernetes.io/local-config: "true"
+data:
+  repoURL: http://172.24.0.1:9418/eagleup.git
+  # the branch each environment deploys from
+  qaBranch: qa
+  prodBranch: main
+  # the platform (Traefik, Vault, Jenkins, ...) follows the prod branch
+  platformBranch: main

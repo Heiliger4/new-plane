@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: qa
+  labels:
+    app.kubernetes.io/part-of: eagleup
+    eagleup.io/environment: qa
+    # the pods must not run privileged or as root by default (data services are allowed what their images need)
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: baseline
