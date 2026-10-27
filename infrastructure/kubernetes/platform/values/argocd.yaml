@@ -7,6 +7,9 @@ configs:
   params:
     # TLS ends at Traefik; Argo CD itself serves plain HTTP inside the cluster
     server.insecure: true
+    # generous time limits for fetching charts and repositories over a slow connection
+    controller.repo.server.timeout.seconds: 600
+    server.repo.server.timeout.seconds: 600
   cm:
     # how often Argo CD looks at Git without a webhook (VPS: GitLab sends a webhook, so this is only a fallback)
     timeout.reconciliation: 60s
@@ -32,6 +35,10 @@ server:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 512Mi }
 repoServer:
+  env:
+    # helm and git commands may take minutes on a slow connection (default 90s)
+    - name: ARGOCD_EXEC_TIMEOUT
+      value: 10m
   resources:
     requests: { cpu: 50m, memory: 192Mi }
     limits: { memory: 1Gi }
