@@ -22,7 +22,8 @@ controller:
   javaOpts: "-Xmx1g -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=false"
   admin:
     # the admin login comes from Vault (secret/eagleup/ci/jenkins-admin, synced by platform/base/jenkins-credentials.yaml)
-    createSecret: false
+    # (createSecret: true with existingSecret = mount that Secret; the chart creates nothing)
+    createSecret: true
     existingSecret: jenkins-admin
     userKey: username
     passwordKey: password
