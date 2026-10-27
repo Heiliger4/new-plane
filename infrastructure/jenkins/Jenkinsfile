@@ -424,7 +424,9 @@ pipeline {
                         passwordVariable: 'REGISTRY_PASSWORD'
                     )]) {
                         echo "Logging into ${env.REGISTRY}..."
-                        sh 'echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin'
+                        retry(5) {
+                            sh 'echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin'
+                        }
 
                         try {
                             // two builds at a time: the frontend builds each need several GB of memory
@@ -475,8 +477,10 @@ pipeline {
                                             """
 
                                             echo "[${serviceName}] Pushing to ${env.REGISTRY}..."
-                                            sh "docker push ${tagFull}"
-                                            sh "docker push ${tagBranch}"
+                                            retry(5) {
+                                                sh "docker push ${tagFull}"
+                                                sh "docker push ${tagBranch}"
+                                            }
                                             def digest = sh(script: "docker inspect --format '{{index .RepoDigests 0}}' ${tagFull}",
                                                             returnStdout: true).trim()
                                             writeFile file: "reports/image-${serviceName}.txt", text: "${tagFull}\n${digest}\n"
