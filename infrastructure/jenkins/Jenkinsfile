@@ -543,6 +543,7 @@ pipeline {
                     )]) {
                         // the token reaches git through an askpass helper: never in a URL, .git/config or the log
                         sh '''
+                            mkdir -p "$WORKSPACE@tmp"
                             printf '#!/bin/sh\\ncase "$1" in Username*) echo "$GIT_USER";; *) echo "$GIT_TOKEN";; esac\\n' > "$WORKSPACE@tmp/askpass.sh"
                             chmod 700 "$WORKSPACE@tmp/askpass.sh"
                         '''

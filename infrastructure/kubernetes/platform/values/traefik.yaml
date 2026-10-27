@@ -22,9 +22,8 @@ providers:
     allowCrossNamespace: false
   kubernetesIngress:
     enabled: true
-logs:
-  access:
-    enabled: true
+accessLog:
+  enabled: true
 resources:
   requests: { cpu: 50m, memory: 64Mi }
   limits: { memory: 256Mi }

@@ -19,7 +19,7 @@ spec:
     namespace: platform
   syncPolicy:
     automated: { prune: false, selfHeal: true }
-    syncOptions: ["ServerSideApply=true"]
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -46,7 +46,7 @@ spec:
     namespace: platform
   syncPolicy:
     automated: { prune: true, selfHeal: true }
-    syncOptions: ["ServerSideApply=true"]
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -78,6 +78,7 @@ spec:
       jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]
   syncPolicy:
     automated: { prune: true, selfHeal: true }
+    syncOptions: ["CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -104,7 +105,7 @@ spec:
     namespace: platform
   syncPolicy:
     automated: { prune: true, selfHeal: true }
-    syncOptions: ["ServerSideApply=true"]
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -131,6 +132,7 @@ spec:
     namespace: jenkins
   syncPolicy:
     automated: { prune: true, selfHeal: true }
+    syncOptions: ["CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -157,7 +159,7 @@ spec:
     namespace: platform
   syncPolicy:
     automated: { prune: true, selfHeal: true }
-    syncOptions: ["ServerSideApply=true"]
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -184,6 +186,7 @@ spec:
     namespace: platform
   syncPolicy:
     automated: { prune: true, selfHeal: true }
+    syncOptions: ["CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
 # Argo CD manages its own Helm release from here on (installed by hand once, by cluster/bootstrap.sh)
@@ -211,4 +214,4 @@ spec:
     namespace: argocd
   syncPolicy:
     automated: { prune: false, selfHeal: true }
-    syncOptions: ["ServerSideApply=true"]
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true"]
