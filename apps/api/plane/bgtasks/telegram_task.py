@@ -41,7 +41,9 @@ def _backoff(retries):
 def send_mention_to_telegram(self, notification_id):
     from plane.db.models import Notification
 
-    notification = Notification.objects.select_related("workspace", "triggered_by").filter(pk=notification_id).first()
+    notification = (
+        Notification.objects.select_related("workspace", "triggered_by", "receiver").filter(pk=notification_id).first()
+    )
     if notification is None:
         return "skipped"
     receiver = str(notification.receiver_id)

@@ -333,7 +333,8 @@ class TestMentions:
         text = messages[0]["text"]
         assert "You were mentioned" in text
         assert f"<b>{team['admin'].display_name}</b> mentioned you in a comment" in text
-        assert f"<b>WAL-{issue.sequence_id}</b> · Pay the vendors" in text
+        assert f"🗂  <b>Work item</b> · WAL-{issue.sequence_id}" in text and "📌  <b>Pay the vendors</b>" in text
+        assert "🕒  <i>" in text and " EAT</i>" in text  # when, in the receiver's timezone
         # the comment, with the mention as @name, escaped for Telegram
         assert "@hana please approve the payment &lt;today&gt;" in text
         assert f"/test-workspace/browse/WAL-{issue.sequence_id}/" in text
@@ -349,7 +350,7 @@ class TestMentions:
         html = f"<p>{mention(team['hana'])} review the budget</p>"
         page_mention_notifications(str(page.id), str(team["project"].id), str(team["admin"].id), html)
         text = telegram.sent[sent_before]["text"]
-        assert "mentioned you in a page" in text and "📄  <b>Launch plan</b>" in text
+        assert "mentioned you in a page" in text and "📄  <b>Page</b>" in text and "📌  <b>Launch plan</b>" in text
         assert "@hana review the budget" in text
         page_url = f"https://eaglelion.example.com/test-workspace/projects/{team['project'].id}/pages/{page.id}"
         button = telegram.sent[sent_before]["reply_markup"]["inline_keyboard"][0][0]
@@ -662,10 +663,11 @@ class TestTelegramV2:
         text = comment_event("updated", "<p>Paid both vendors</p>", "<p>Paid the vendor</p>")
         assert "Comment edited" in text and "edited a comment" in text and "Paid both vendors" in text
         assert "New comment" not in text
-        text = comment_event("deleted")
+        text = comment_event("deleted", old_value="<p>Paid both vendors</p>")
         assert "Comment deleted" in text and "deleted a comment" in text
+        assert "<blockquote>Paid both vendors</blockquote>" in text  # which comment was deleted
         assert "New comment" not in text and "None" not in text
-        # a deleted comment has nothing to email
+        # a deleted comment isn't emailed
         assert not EmailNotificationLog.objects.filter(receiver=hana, data__issue_activity__verb="deleted").exists()
 
     @pytest.mark.django_db

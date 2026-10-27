@@ -7,6 +7,7 @@ and a button to open it in Eaglelion. Everything that comes from people is escap
 import hashlib
 import html
 from urllib.parse import quote, urlparse
+from zoneinfo import ZoneInfo
 
 # Django imports
 from django.conf import settings
@@ -18,6 +19,7 @@ MENTION_SENDERS = (
 )
 MAX_EXCERPT = 400
 RULE = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈"
+DEFAULT_TIMEZONE = "Africa/Addis_Ababa"
 
 HEADERS = {
     "mention": "💬  <b>You were mentioned</b>",
@@ -77,8 +79,22 @@ def _html_text(content, receiver_id):
     return mention_excerpt(content, str(receiver_id), names)
 
 
+def _when(notification):
+    """When it happened, in the receiver's own timezone: "Tue, 27 Oct 2026 · 11:58 EAT"."""
+    moment = notification.created_at
+    if moment is None:
+        return ""
+    receiver = getattr(notification, "receiver", None)
+    try:
+        zone = ZoneInfo(getattr(receiver, "user_timezone", None) or DEFAULT_TIMEZONE)
+    except Exception:
+        zone = ZoneInfo(DEFAULT_TIMEZONE)
+    local = moment.astimezone(zone)
+    return f"{local:%a, %d %b %Y} · {local:%H:%M} {local.tzname()}"
+
+
 def describe(notification):
-    """The parts of the message: {"header", "line", "place", "excerpt", "url", "event"}."""
+    """The parts of the message: {"header", "line", "slot", "title", "excerpt", "when", "url", "event"}."""
     data = notification.data or {}
     slug = notification.workspace.slug
     actor = notification.triggered_by
@@ -90,7 +106,8 @@ def describe(notification):
         issue = data.get("issue") or {}
         activity = data.get("issue_activity") or {}
         key = f"{issue.get('identifier')}-{issue.get('sequence_id')}"
-        place = f"📌  <b>{html.escape(key)}</b> · {html.escape(_clean(issue.get('name')))}"
+        slot = f"🗂  <b>Work item</b> · {html.escape(key)}"
+        title = html.escape(_clean(issue.get("name")))
         url = app_url(f"{quote(slug)}/browse/{quote(key)}/")
         event = f"issue:{notification.entity_identifier}:{activity.get('id')}"
         field = activity.get("field")
@@ -104,6 +121,8 @@ def describe(notification):
             # the comment is gone: say so, never "New comment"
             header = HEADERS["comment_deleted"]
             line = f"<b>{html.escape(actor_name)}</b> deleted a comment"
+            # what was deleted, so the reader knows which comment it was
+            excerpt = _html_text(activity.get("old_value"), notification.receiver_id)
         elif kind == "comment" and activity.get("verb") == "updated":
             header = HEADERS["comment_edited"]
             line = f"<b>{html.escape(actor_name)}</b> edited a comment"
@@ -132,22 +151,24 @@ def describe(notification):
         mention = data.get("mention") or {}
         excerpt = _clean(mention.get("excerpt") or notification.message_stripped)
         project_id = mention.get("project_id")
-        name = html.escape(_clean(mention.get("name")) or "Untitled")
+        title = html.escape(_clean(mention.get("name")) or "Untitled")
         if mention.get("kind") == "page":
             line = f"<b>{html.escape(actor_name)}</b> mentioned you in a page"
-            place = f"📄  <b>{name}</b>"
+            slot = "📄  <b>Page</b>"
             url = app_url(f"{quote(slug)}/projects/{project_id}/pages/{mention.get('page_id')}")
         else:
             line = f"<b>{html.escape(actor_name)}</b> mentioned you in a teamspace discussion"
-            place = f"👥  <b>{name}</b>"
+            slot = "👥  <b>Teamspace discussion</b>"
             url = app_url(f"{quote(slug)}/projects/{project_id}/teamspaces/{mention.get('teamspace_id')}")
         digest = hashlib.sha256(excerpt.encode()).hexdigest()[:16]
         event = f"{mention.get('kind')}:{notification.entity_identifier}:{mention.get('comment_id') or digest}"
     return {
         "header": header,
         "line": line,
-        "place": place,
+        "slot": slot,
+        "title": title,
         "excerpt": _shorten(excerpt),
+        "when": _when(notification),
         "url": url,
         "event": f"{notification.receiver_id}:{event}",
     }
@@ -160,14 +181,28 @@ def linkable(url):
 
 
 def render(details):
-    """(text, reply_markup): the card, and an "Open in Eaglelion" button when Telegram can open the address."""
-    lines = [details["header"], "", details["line"], details["place"]]
+    """
+    (text, reply_markup): the card, and an "Open in Eaglelion" button when Telegram can open the address.
+
+        🗑  Comment deleted
+        ┈┈┈┈┈┈┈┈┈┈┈┈┈┈
+        👤  amanuel deleted a comment
+        🗂  Work item · CBECN-16
+        📌  Webhook signature verification guide
+
+        ▍ the comment
+
+        🕒  Tue, 27 Oct 2026 · 11:58 EAT
+    """
+    lines = [details["header"], RULE, f"👤  {details['line']}", details["slot"], f"📌  <b>{details['title']}</b>"]
     if details["excerpt"]:
         lines += ["", f"<blockquote>{html.escape(details['excerpt'])}</blockquote>"]
+    if details.get("when"):
+        lines += ["", f"🕒  <i>{html.escape(details['when'])}</i>"]
     markup = None
     if linkable(details["url"]):
         markup = {"inline_keyboard": [[{"text": "Open in Eaglelion  ↗", "url": details["url"]}]]}
     else:
         # local addresses can't be buttons; still shown so it can be copied
-        lines += ["", RULE, f"🔗 {html.escape(details['url'])}"]
+        lines += ["", f"🔗  {html.escape(details['url'])}"]
     return "\n".join(lines), markup

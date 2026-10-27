@@ -733,9 +733,12 @@ def delete_comment_activity(
     epoch,
 ):
     requested_data = json.loads(requested_data) if requested_data is not None else None
+    current_instance = json.loads(current_instance) if current_instance is not None else None
     issue_activities.append(
         IssueActivity(
             issue_comment_id=requested_data.get("comment_id", None),
+            # the deleted words, so notifications can show which comment it was
+            old_value=(current_instance or {}).get("comment_html"),
             issue_id=issue_id,
             project_id=project_id,
             workspace_id=workspace_id,

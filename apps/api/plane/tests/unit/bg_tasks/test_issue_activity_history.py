@@ -216,8 +216,15 @@ class TestAroundAWorkItem:
             requested={"comment_html": "<p>Hello</p>"},
             current={"comment_html": "<p>Hi</p>", "id": str(comment.id)},
         )
-        run(setup, "comment.activity.deleted", requested={"comment_id": str(comment.id)})
+        run(
+            setup,
+            "comment.activity.deleted",
+            requested={"comment_id": str(comment.id)},
+            current={"comment_html": "<p>Hello</p>", "id": str(comment.id)},
+        )
         assert history(setup, field="comment").count() == 3
+        # the deleted words are kept, so the notification can say which comment went
+        assert history(setup, field="comment", verb="deleted").get().old_value == "<p>Hello</p>"
 
     @pytest.mark.django_db
     def test_links(self, setup):
