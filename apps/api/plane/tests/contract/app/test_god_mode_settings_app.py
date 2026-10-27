@@ -1,4 +1,7 @@
-"""Super Admin settings: secrets never leave the server, the placeholder keeps them, email settings and the test email."""
+"""
+Super Admin settings: secrets never leave the server, the placeholder keeps them, email settings and the test
+email.
+"""
 
 import uuid
 from smtplib import (

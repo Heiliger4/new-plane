@@ -119,7 +119,9 @@ class InstanceEndpoint(BaseAPIView):
 
         data = {}
         # Authentication
-        data["enable_signup"] = ENABLE_SIGNUP == "1"
+        # nobody signs up on their own (accounts are made by admins; an invitation can be accepted by signing up):
+        # the setting can't open it, so the apps never offer it
+        data["enable_signup"] = False
         data["is_workspace_creation_disabled"] = DISABLE_WORKSPACE_CREATION == "1"
         data["is_google_enabled"] = IS_GOOGLE_ENABLED == "1"
         data["is_github_enabled"] = IS_GITHUB_ENABLED == "1"

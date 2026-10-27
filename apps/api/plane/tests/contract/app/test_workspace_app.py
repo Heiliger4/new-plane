@@ -33,7 +33,7 @@ class TestWorkspaceAPI:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     @pytest.mark.django_db
-    @patch("plane.bgtasks.workspace_seed_task.workspace_seed.delay")
+    @patch("plane.app.views.workspace.base.workspace_seed")
     def test_create_workspace_valid_data(self, mock_workspace_seed, session_client, create_user):
         """Test creating a workspace with valid data"""
         url = reverse("workspace")
@@ -65,10 +65,18 @@ class TestWorkspaceAPI:
         assert workspace_member.role == 20
 
         # Verify the workspace_seed task was called
-        mock_workspace_seed.assert_called_once_with(response.data["id"])
+        mock_workspace_seed.delay.assert_called_once_with(response.data["id"])
 
     @pytest.mark.django_db
-    @patch("plane.bgtasks.workspace_seed_task.workspace_seed.delay")
+    @patch("plane.app.views.workspace.base.workspace_seed", None)
+    def test_create_workspace_without_the_seed_app(self, session_client):
+        """Without the seed app (the production image) a new workspace is created with no starter content"""
+        response = session_client.post(reverse("workspace"), {"name": "Bare", "slug": "bare-ws"}, format="json")
+        assert response.status_code == status.HTTP_201_CREATED
+        assert Workspace.objects.filter(slug="bare-ws").exists()
+
+    @pytest.mark.django_db
+    @patch("plane.app.views.workspace.base.workspace_seed")
     def test_create_duplicate_workspace(self, mock_workspace_seed, session_client):
         """Test creating a duplicate workspace"""
         url = reverse("workspace")

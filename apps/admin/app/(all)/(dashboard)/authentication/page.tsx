@@ -5,7 +5,7 @@ import useSWR from "swr";
 // plane internal packages
 import { setPromiseToast, setToast, TOAST_TYPE } from "@plane/propel/toast";
 import type { TInstanceConfigurationKeys, TInstanceAuthenticationModes } from "@plane/types";
-import { Loader, ToggleSwitch } from "@plane/ui";
+import { Loader } from "@plane/ui";
 import { cn, resolveGeneralTheme } from "@plane/utils";
 // components
 import { PageWrapper } from "@/components/common/page-wrapper";
@@ -28,8 +28,6 @@ const InstanceAuthenticationPage = observer(function InstanceAuthenticationPage(
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   // store hooks
   const { fetchInstanceConfigurations, formattedConfig, updateInstanceConfigurations } = useInstance();
-  // derived values
-  const enableSignUpConfig = formattedConfig?.ENABLE_SIGNUP ?? "";
 
   useSWR("INSTANCE_CONFIGURATIONS", () => fetchInstanceConfigurations());
 
@@ -108,35 +106,17 @@ const InstanceAuthenticationPage = observer(function InstanceAuthenticationPage(
     <PageWrapper
       header={{
         title: "Manage authentication modes for your instance",
-        description: "Configure authentication modes for your team and restrict sign-ups to be invite only.",
+        description: "Configure authentication modes for your team. Accounts are created by admins only.",
       }}
     >
       {formattedConfig ? (
         <div className="space-y-3">
-          <div className={cn("flex w-full items-center gap-14 rounded-sm")}>
-            <div className="flex grow items-center gap-4">
-              <div className="grow">
-                <div className="pb-1 text-16 font-medium">Allow anyone to sign up even without an invite</div>
-                <div className={cn("text-11 leading-5 font-regular text-tertiary")}>
-                  Toggling this off will only let users sign up when they are invited.
-                </div>
-              </div>
-            </div>
-            <div className={`shrink-0 pr-4 ${isSubmitting && "opacity-70"}`}>
-              <div className="flex items-center gap-4">
-                <ToggleSwitch
-                  value={Boolean(parseInt(enableSignUpConfig))}
-                  onChange={() => {
-                    if (Boolean(parseInt(enableSignUpConfig)) === true) {
-                      updateConfig("ENABLE_SIGNUP", "0");
-                    } else {
-                      updateConfig("ENABLE_SIGNUP", "1");
-                    }
-                  }}
-                  size="sm"
-                  disabled={isSubmitting}
-                />
-              </div>
+          {/* nobody signs up on their own: the server refuses it whatever ENABLE_SIGNUP says */}
+          <div className="w-full rounded-sm">
+            <div className="pb-1 text-16 font-medium">Sign-up is closed</div>
+            <div className={cn("text-11 leading-5 font-regular text-tertiary")}>
+              New members get their account from an admin: Workspace settings, Members, Create account directly. Someone
+              with a pending workspace invitation can still create their account to accept it.
             </div>
           </div>
           <div className="text-lg pt-6 font-medium">Available authentication modes</div>

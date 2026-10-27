@@ -13,15 +13,25 @@ from plane.authentication.adapter.oauth import OauthAdapter
 from plane.db.models import Account, FileAsset, Profile, User, WorkspaceMemberInvite
 
 
-def request():
-    return RequestFactory().get("/", HTTP_USER_AGENT="pytest", REMOTE_ADDR="10.0.0.1")
+def request(path="/"):
+    return RequestFactory().get(path, HTTP_USER_AGENT="pytest", REMOTE_ADDR="10.0.0.1")
+
+
+@pytest.fixture
+def invite(workspace):
+    """Only an address with a pending invitation makes its own account (admins make everyone else's)."""
+
+    def make(email):
+        WorkspaceMemberInvite.objects.create(workspace=workspace, email=email, token=email)
+
+    return make
 
 
 class Fixed(Adapter):
     """An adapter with the provider data already in hand."""
 
-    def __init__(self, email, code="", autoset=True, callback=None, **user):
-        super().__init__(request=request(), provider="magic-code", callback=callback)
+    def __init__(self, email, code="", autoset=True, callback=None, path="/", **user):
+        super().__init__(request=request(path), provider="magic-code", callback=callback)
         self.code = code
         self.set_user_data({"email": email, "user": {"is_password_autoset": autoset, **user}})
 
@@ -33,7 +43,8 @@ def error_of(excinfo):
 @pytest.mark.unit
 class TestSignUpAndSignIn:
     @pytest.mark.django_db
-    def test_new_people_get_an_account_and_profile(self):
+    def test_new_people_get_an_account_and_profile(self, invite):
+        invite("new.person@example.com")
         seen = []
         user = Fixed(
             " New.Person@Example.com ", first_name="New", callback=lambda u, s, r: seen.append(s)
@@ -51,7 +62,9 @@ class TestSignUpAndSignIn:
         assert user.pk == create_user.pk and seen == [False]
 
     @pytest.mark.django_db
-    def test_passwords_must_be_strong(self):
+    def test_passwords_must_be_strong(self, invite):
+        invite("weak@example.com")
+        invite("strong@example.com")
         with pytest.raises(AuthenticationException) as weak:
             Fixed("weak@example.com", code="password", autoset=False).complete_login_or_signup()
         assert error_of(weak) == AUTHENTICATION_ERROR_CODES["PASSWORD_TOO_WEAK"]
@@ -66,13 +79,25 @@ class TestSignUpAndSignIn:
         assert error_of(bad) == AUTHENTICATION_ERROR_CODES["INVALID_EMAIL"]
 
     @pytest.mark.django_db
-    def test_closed_sign_up_needs_an_invitation(self, monkeypatch, workspace):
-        monkeypatch.setenv("ENABLE_SIGNUP", "0")
+    def test_sign_up_needs_an_invitation_whatever_the_setting_says(self, monkeypatch, invite):
+        # accounts are made by admins: ENABLE_SIGNUP can't open sign-up
+        monkeypatch.setenv("ENABLE_SIGNUP", "1")
         with pytest.raises(AuthenticationException) as closed:
             Fixed("stranger@example.com").complete_login_or_signup()
         assert error_of(closed) == AUTHENTICATION_ERROR_CODES["SIGNUP_DISABLED"]
-        WorkspaceMemberInvite.objects.create(workspace=workspace, email="invited@example.com", token="t")
+        invite("invited@example.com")
         assert Fixed("invited@example.com").complete_login_or_signup().email == "invited@example.com"
+
+    @pytest.mark.django_db
+    def test_the_public_site_never_makes_an_account(self, invite, create_user):
+        invite("invited@example.com")
+        with pytest.raises(AuthenticationException) as refused:
+            Fixed("invited@example.com", path="/auth/spaces/magic-sign-in/").complete_login_or_signup()
+        assert error_of(refused) == AUTHENTICATION_ERROR_CODES["SIGNUP_DISABLED"]
+        assert not User.objects.filter(email="invited@example.com").exists()
+        # people with an account still sign in there
+        user = Fixed(create_user.email, path="/auth/spaces/magic-sign-in/").complete_login_or_signup()
+        assert user.pk == create_user.pk
 
     @pytest.mark.django_db
     def test_deactivated_accounts_are_refused(self, create_user):
@@ -206,7 +231,8 @@ class TestProviderAvatars:
         assert not FileAsset.all_objects.filter(pk=old.pk, deleted_at__isnull=True).exists()
 
     @pytest.mark.django_db
-    def test_new_accounts_take_the_provider_avatar(self):
+    def test_new_accounts_take_the_provider_avatar(self, invite):
+        invite("pic@example.com")
         adapter = Fixed("pic@example.com", avatar="https://cdn.example.com/me.png")
         with mock.patch.object(Adapter, "download_and_upload_avatar", return_value=None):
             user = adapter.complete_login_or_signup()
@@ -279,7 +305,8 @@ class TestOAuth:
         assert account.provider_account_id == "42"
 
     @pytest.mark.django_db
-    def test_full_sign_in_stores_the_account(self):
+    def test_full_sign_in_stores_the_account(self, invite):
+        invite("octo@example.com")
         adapter = oauth()
         adapter.set_token_data = lambda: setattr(adapter, "token_data", {"access_token": "tok"})
         adapter.set_user_data = lambda: setattr(

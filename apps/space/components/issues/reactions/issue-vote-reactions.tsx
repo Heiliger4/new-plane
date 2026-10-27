@@ -52,17 +52,19 @@ export const IssueVotes = observer(function IssueVotes(props: TIssueVotes) {
     if (!issueId) return;
 
     setIsSubmitting(true);
+    try {
+      const actionPerformed = votes?.find((vote) => vote.actor_details?.id === user?.id && vote.vote === voteValue);
 
-    const actionPerformed = votes?.find((vote) => vote.actor_details?.id === user?.id && vote.vote === voteValue);
-
-    if (actionPerformed) await issueDetailsStore.removeIssueVote(anchor, issueId);
-    else {
-      await issueDetailsStore.addIssueVote(anchor, issueId, {
-        vote: voteValue,
-      });
+      if (actionPerformed) await issueDetailsStore.removeIssueVote(anchor, issueId);
+      else {
+        await issueDetailsStore.addIssueVote(anchor, issueId, {
+          vote: voteValue,
+        });
+      }
+    } finally {
+      // never leave the buttons disabled, even when the vote didn't go through
+      setIsSubmitting(false);
     }
-
-    setIsSubmitting(false);
   };
 
   const VOTES_LIMIT = 1000;

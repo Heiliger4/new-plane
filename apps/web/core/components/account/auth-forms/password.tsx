@@ -25,6 +25,8 @@ type Props = {
   mode: EAuthModes;
   // signing up: proof that the address was confirmed with an emailed code
   verificationToken?: string;
+  // signing up from a workspace invitation: its link proves the address, which can't be changed here
+  invitation?: { id: string; token: string };
   handleEmailClear: () => void;
   handleAuthStep: (step: EAuthSteps) => void;
   nextPath: string | undefined;
@@ -44,7 +46,8 @@ const defaultValues: TPasswordFormValues = {
 const authService = new AuthService();
 
 export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props) {
-  const { email, isSMTPConfigured, handleAuthStep, handleEmailClear, mode, nextPath, verificationToken } = props;
+  const { email, isSMTPConfigured, handleAuthStep, handleEmailClear, mode, nextPath, verificationToken, invitation } =
+    props;
   // plane imports
   const { t } = useTranslation();
   // ref
@@ -170,6 +173,12 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
         {mode === EAuthModes.SIGN_UP && verificationToken && (
           <input type="hidden" value={verificationToken} name="verification_token" />
         )}
+        {mode === EAuthModes.SIGN_UP && invitation && (
+          <>
+            <input type="hidden" value={invitation.id} name="invitation_id" />
+            <input type="hidden" value={invitation.token} name="invitation_token" />
+          </>
+        )}
         <div className="space-y-1">
           <label htmlFor="email" className="text-13 font-medium text-tertiary">
             {t("auth.common.email.label")}
@@ -185,7 +194,7 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
               className={`h-10 w-full disable-autofill-style border-0 placeholder:text-placeholder`}
               disabled
             />
-            {passwordFormData.email.length > 0 && (
+            {passwordFormData.email.length > 0 && !invitation && (
               <button
                 type="button"
                 className="absolute right-3 size-5"

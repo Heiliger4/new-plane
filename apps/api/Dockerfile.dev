@@ -5,6 +5,13 @@ ENV PYTHONDONTWRITEBYTECODE 1
 ENV PYTHONUNBUFFERED 1
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 
 
+# An Alpine package mirror closer to where the image is built, when the default one is slow from there (CI passes one;
+# empty keeps the default). A slow connection to PyPI: wait longer and retry instead of failing the build.
+ARG APK_MIRROR=
+RUN if [ -n "$APK_MIRROR" ]; then sed -i "s#https\?://dl-cdn.alpinelinux.org/alpine#${APK_MIRROR%/}#" /etc/apk/repositories; fi
+ARG PIP_DEFAULT_TIMEOUT=60
+ARG PIP_RETRIES=10
+
 RUN apk --no-cache add \
     "bash~=5.2" \
     "libpq" \
@@ -28,7 +35,8 @@ COPY requirements.txt ./requirements.txt
 ADD requirements ./requirements
 
 # Install the local development settings and the test tools
-RUN pip install -r requirements/local.txt -r requirements/test.txt --compile --no-cache-dir
+# pip's downloads are kept in the builder's cache, outside the image, so a rebuild doesn't download them again
+RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements/local.txt -r requirements/test.txt --compile
 
 
 COPY . .

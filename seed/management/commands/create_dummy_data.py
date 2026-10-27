@@ -50,7 +50,7 @@ class Command(BaseCommand):
                 pages_count = int(input("Number of pages to be created: "))
                 intake_issue_count = int(input("Number of intake issues to be created: "))
 
-                from plane.bgtasks.dummy_data_task import create_dummy_data
+                from seed.tasks.dummy_data import create_dummy_data
 
                 create_dummy_data(
                     slug=workspace_slug,

@@ -3,8 +3,12 @@
 import pytest
 from django.apps import apps
 
-from plane.bgtasks.workspace_seed_task import workspace_seed
 from plane.db.models import FileAsset, IssueDescriptionVersion, Issue, Workspace
+
+
+def workspace_seed(workspace_id):
+    """A starter project to have objects to look at; it comes from the seed app (seed/), skipped without it."""
+    pytest.importorskip("seed.tasks.workspace_seed").workspace_seed(workspace_id)
 
 
 @pytest.mark.unit

@@ -16,7 +16,7 @@ from rest_framework.test import APIClient
 
 # Module imports
 from plane.bgtasks.signup_verification_task import signup_verification_email
-from plane.db.models import User
+from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.license.models import Instance, InstanceAdmin, InstanceConfiguration
 
 PASSWORD = "Correct-horse-battery-42!"
@@ -55,6 +55,20 @@ def make_user(prefix="u", **fields):
 
 def unknown_email():
     return f"nobody-{uuid.uuid4().hex[:8]}@example.com"
+
+
+def invitation(email=None):
+    """A pending workspace invitation (to a new address unless one is given)."""
+    owner = make_user("owner")
+    workspace = Workspace.objects.create(name="Invites", slug=f"invites-{uuid.uuid4().hex[:8]}", owner=owner)
+    return WorkspaceMemberInvite.objects.create(
+        workspace=workspace, email=email or unknown_email(), token=uuid.uuid4().hex
+    )
+
+
+def invited_email():
+    """An address with a pending workspace invitation: the only kind that can make its own account (in the web app)."""
+    return invitation().email
 
 
 def browser():
@@ -126,20 +140,23 @@ class TestVerifiedSignUp:
     @pytest.mark.django_db
     def test_asking_for_a_code_answers_the_same_and_emails_what_applies(self, instance):
         existing = make_user("known")
-        new = unknown_email()
+        invited = invited_email()
+        uninvited = unknown_email()
         with mock.patch.object(signup_verification_email, "delay") as email_task:
             answers = {
                 APIClient().post("/auth/sign-up/send-code/", {"email": email}, format="json").content
-                for email in (existing.email, new)
+                for email in (existing.email, invited, uninvited)
             }
         assert len(answers) == 1
         sent = {call.args[0]: call.args for call in email_task.call_args_list}
         assert sent[existing.email][1:] == ("existing",)  # no code for an address that has an account
-        assert sent[new][1] == "code" and len(sent[new][2]) == 6
+        assert sent[invited][1] == "code" and len(sent[invited][2]) == 6
+        assert sent[uninvited][1:] == ("not_allowed",)  # accounts come from admins (or an invitation)
 
     @pytest.mark.django_db
-    def test_invite_only_instances_say_so_by_email_only(self, instance):
-        InstanceConfiguration.objects.update_or_create(key="ENABLE_SIGNUP", defaults={"value": "0"})
+    def test_sign_up_stays_closed_whatever_the_setting_says(self, instance):
+        # Super Admin's ENABLE_SIGNUP can't open it: accounts are made by admins
+        InstanceConfiguration.objects.update_or_create(key="ENABLE_SIGNUP", defaults={"value": "1"})
         email = unknown_email()
         with mock.patch.object(signup_verification_email, "delay") as email_task:
             response = APIClient().post("/auth/sign-up/send-code/", {"email": email}, format="json")
@@ -147,9 +164,9 @@ class TestVerifiedSignUp:
         assert email_task.call_args.args == (email, "not_allowed")
 
     @pytest.mark.django_db
-    @pytest.mark.parametrize("path", ["/auth/sign-up/", "/auth/spaces/sign-up/"])
-    def test_signing_up_needs_a_verified_address(self, instance, path):
-        email = unknown_email()
+    def test_signing_up_needs_a_verified_address(self, instance):
+        path = "/auth/sign-up/"
+        email = invited_email()
         refused = browser().post(path, {"email": email, "password": PASSWORD})
         assert error_of(refused) == "5057"  # EMAIL_VERIFICATION_REQUIRED
         assert not User.objects.filter(email=email).exists()
@@ -164,9 +181,20 @@ class TestVerifiedSignUp:
         assert error_of(again) == "5057"
 
     @pytest.mark.django_db
+    def test_no_account_is_ever_made_on_the_public_site(self, instance):
+        # even an invited, confirmed address: invitations are accepted in the web app
+        email = invited_email()
+        token = verified_token(email)
+        refused = browser().post(
+            "/auth/spaces/sign-up/", {"email": email, "password": PASSWORD, "verification_token": token}
+        )
+        assert "error_code" in refused["Location"]
+        assert not User.objects.filter(email=email).exists()
+
+    @pytest.mark.django_db
     def test_a_token_is_only_good_for_its_own_address(self, instance):
-        token = verified_token(unknown_email())
-        other = unknown_email()
+        token = verified_token(invited_email())
+        other = invited_email()
         response = browser().post("/auth/sign-up/", {"email": other, "password": PASSWORD, "verification_token": token})
         assert error_of(response) == "5057"
         assert not User.objects.filter(email=other).exists()
@@ -190,6 +218,50 @@ class TestVerifiedSignUp:
             first = APIClient().post("/auth/sign-up/send-code/", {"email": email}, format="json")
             second = APIClient().post("/auth/sign-up/send-code/", {"email": email}, format="json")
         assert first.status_code == 200 and second.status_code == 429
+
+
+@pytest.mark.contract
+class TestSignUpFromAnInvitation:
+    @pytest.mark.django_db
+    def test_the_invitation_link_signs_a_newcomer_up_into_the_workspace(self, instance):
+        invite = invitation()
+        response = browser().post(
+            "/auth/sign-up/",
+            {
+                "email": invite.email,
+                "password": PASSWORD,
+                "invitation_id": str(invite.id),
+                "invitation_token": invite.token,
+            },
+        )
+        assert "error_code" not in response["Location"], response["Location"]
+        assert response["Location"].rstrip("/").endswith(f"/{invite.workspace.slug}")
+        user = User.objects.get(email=invite.email)
+        assert WorkspaceMember.objects.filter(workspace=invite.workspace, member=user, is_active=True).exists()
+        assert not WorkspaceMemberInvite.objects.filter(pk=invite.pk).exists()  # used up
+
+    @pytest.mark.django_db
+    def test_an_invitation_only_proves_its_own_address(self, instance):
+        invite = invitation()
+        other = invited_email()
+        for body in (
+            {"email": other, "invitation_id": str(invite.id), "invitation_token": invite.token},
+            {"email": invite.email, "invitation_id": str(invite.id), "invitation_token": "wrong"},
+            {"email": invite.email, "invitation_id": "not-an-id", "invitation_token": invite.token},
+        ):
+            response = browser().post("/auth/sign-up/", {**body, "password": PASSWORD})
+            assert error_of(response) == "5057"  # EMAIL_VERIFICATION_REQUIRED
+        assert not User.objects.filter(email__in=[other, invite.email]).exists()
+
+    @pytest.mark.django_db
+    def test_only_the_invited_person_learns_whether_the_address_has_an_account(self, instance):
+        newcomer = invitation()
+        member = invitation(make_user("member").email)
+        for invite, has_account in ((newcomer, False), (member, True)):
+            path = f"/api/workspaces/{invite.workspace.slug}/invitations/{invite.id}/join/"
+            assert APIClient().get(path, {"token": invite.token}).json()["has_account"] is has_account
+            assert "has_account" not in APIClient().get(path).json()
+            assert "has_account" not in APIClient().get(path, {"token": "wrong"}).json()
 
 
 @pytest.mark.contract

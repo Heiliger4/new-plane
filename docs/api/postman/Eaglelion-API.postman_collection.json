@@ -9120,7 +9120,7 @@
                     }
                   ]
                 },
-                "description": "The banner on the workspace home page. Every member reads what is shown (nothing when it is off or incomplete);\nadmins also get the saved settings, and change them. Turning it off keeps everything that was written."
+                "description": "The banner on the workspace home page. Every member reads what is shown (nothing when it is off, incomplete or\nalready marked as read by them); admins also get the saved settings, and change them. Turning it off keeps\neverything that was written."
               }
             },
             {
@@ -9200,7 +9200,7 @@
                     }
                   ]
                 },
-                "description": "The banner on the workspace home page. Every member reads what is shown (nothing when it is off or incomplete);\nadmins also get the saved settings, and change them. Turning it off keeps everything that was written.",
+                "description": "The banner on the workspace home page. Every member reads what is shown (nothing when it is off, incomplete or\nalready marked as read by them); admins also get the saved settings, and change them. Turning it off keeps\neverything that was written.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -9357,6 +9357,43 @@
                   ]
                 },
                 "description": "The banner image: admins upload one (a presigned upload to the file store, then PATCH to say it finished); every\nmember can load the current one (a redirect to a short-lived signed link). Admins can also load an uploaded image\nby id, to preview it before saving.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/announcement/read/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/announcement/read/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "announcement", "read", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Any member marks the announcement as read, which hides it for them everywhere until an admin changes it. The client\nsends the updated_at it was shown, so a change made while they were reading still reaches them.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -12489,53 +12526,6 @@
               }
             },
             {
-              "name": "GET /api/workspaces/:slug/projects/:project_id/cycles/:cycle_id/cycle-issues/:issue_id/",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/cycles/:cycle_id/cycle-issues/:issue_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "cycles",
-                    ":cycle_id",
-                    "cycle-issues",
-                    ":issue_id",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "cycle_id",
-                      "value": "{{cycleId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
               "name": "GET /api/workspaces/:slug/projects/:project_id/cycles/:cycle_id/progress/",
               "request": {
                 "method": "GET",
@@ -12649,66 +12639,6 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
-              "name": "PATCH /api/workspaces/:slug/projects/:project_id/cycles/:cycle_id/cycle-issues/:issue_id/",
-              "request": {
-                "method": "PATCH",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/cycles/:cycle_id/cycle-issues/:issue_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "cycles",
-                    ":cycle_id",
-                    "cycle-issues",
-                    ":issue_id",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "cycle_id",
-                      "value": "{{cycleId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
               }
             },
             {
@@ -13043,66 +12973,6 @@
                     {
                       "key": "project_id",
                       "value": "{{projectId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "PUT /api/workspaces/:slug/projects/:project_id/cycles/:cycle_id/cycle-issues/:issue_id/",
-              "request": {
-                "method": "PUT",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/cycles/:cycle_id/cycle-issues/:issue_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "cycles",
-                    ":cycle_id",
-                    "cycle-issues",
-                    ":issue_id",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "cycle_id",
-                      "value": "{{cycleId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
                     }
                   ]
                 },
@@ -13868,6 +13738,133 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            }
+          ]
+        },
+        {
+          "name": "estimate scale",
+          "item": [
+            {
+              "name": "DELETE /api/workspaces/:slug/estimate-scale/points/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/estimate-scale/points/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "estimate-scale", "points", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Cancel points that haven't started yet."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/estimate-scale/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/estimate-scale/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "estimate-scale", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's estimate scale. Everyone can read it; only workspace admins change it."
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/estimate-scale/points/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/estimate-scale/points/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "estimate-scale", "points", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Workspace admins set the KPI points of each level, from a date on (today or later).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PUT /api/workspaces/:slug/estimate-scale/",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/estimate-scale/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "estimate-scale", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's estimate scale. Everyone can read it; only workspace admins change it.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               }
             }
           ]
@@ -17641,48 +17638,6 @@
               }
             },
             {
-              "name": "GET /api/workspaces/:slug/projects/:project_id/issues/:issue_id/task-weight/",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/issues/:issue_id/task-weight/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "issues",
-                    ":issue_id",
-                    "task-weight",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
               "name": "GET /api/workspaces/:slug/projects/:project_id/issues/:issue_id/time-tracking/",
               "request": {
                 "method": "GET",
@@ -19040,61 +18995,6 @@
               }
             },
             {
-              "name": "PUT /api/workspaces/:slug/projects/:project_id/issues/:issue_id/task-weight/",
-              "request": {
-                "method": "PUT",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/issues/:issue_id/task-weight/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "issues",
-                    ":issue_id",
-                    "task-weight",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
               "name": "PUT /api/workspaces/:slug/projects/:project_id/issues/:pk/",
               "request": {
                 "method": "PUT",
@@ -19312,58 +19212,6 @@
               }
             },
             {
-              "name": "DELETE /api/workspaces/:slug/kpi/task-weights/",
-              "request": {
-                "method": "DELETE",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/kpi/task-weights/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "kpi", "task-weights", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    }
-                  ]
-                },
-                "description": "The workspace's task weight tags. Base points are the percentage divided by ten."
-              }
-            },
-            {
-              "name": "DELETE /api/workspaces/:slug/kpi/task-weights/:weight_id/",
-              "request": {
-                "method": "DELETE",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/kpi/task-weights/:weight_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "kpi", "task-weights", ":weight_id", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "weight_id",
-                      "value": "{{weightId}}"
-                    }
-                  ]
-                },
-                "description": "The workspace's task weight tags. Base points are the percentage divided by ten."
-              }
-            },
-            {
               "name": "DELETE /api/workspaces/:slug/kpi/templates/:template_key/versions/:version_id/",
               "request": {
                 "method": "DELETE",
@@ -19450,7 +19298,7 @@
                     }
                   ]
                 },
-                "description": "Directors across the workspace's teamspaces. Roles with \"Assign directors\" see and assign every\nteamspace's director; others see the teamspaces they direct, so they can rate those leads. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned."
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most."
               }
             },
             {
@@ -19478,7 +19326,7 @@
                     }
                   ]
                 },
-                "description": "Directors across the workspace's teamspaces. Roles with \"Assign directors\" see and assign every\nteamspace's director; others see the teamspaces they direct, so they can rate those leads. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned."
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most."
               }
             },
             {
@@ -19578,7 +19426,7 @@
                     }
                   ]
                 },
-                "description": "The templates a workspace can use (registered presets and its own) with their versions, the formula\nlibrary, the workspace's task weight tags and the shared reference scales."
+                "description": "The templates a workspace can use (registered presets and its own) with their versions, the formula\nlibrary and the shared reference scales."
               }
             },
             {
@@ -19684,7 +19532,7 @@
                     }
                   ]
                 },
-                "description": "Directors across the workspace's teamspaces. Roles with \"Assign directors\" see and assign every\nteamspace's director; others see the teamspaces they direct, so they can rate those leads. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned.",
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -19725,85 +19573,7 @@
                     }
                   ]
                 },
-                "description": "Directors across the workspace's teamspaces. Roles with \"Assign directors\" see and assign every\nteamspace's director; others see the teamspaces they direct, so they can rate those leads. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned.",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "PATCH /api/workspaces/:slug/kpi/task-weights/",
-              "request": {
-                "method": "PATCH",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/kpi/task-weights/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "kpi", "task-weights", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    }
-                  ]
-                },
-                "description": "The workspace's task weight tags. Base points are the percentage divided by ten.",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "PATCH /api/workspaces/:slug/kpi/task-weights/:weight_id/",
-              "request": {
-                "method": "PATCH",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/kpi/task-weights/:weight_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "kpi", "task-weights", ":weight_id", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "weight_id",
-                      "value": "{{weightId}}"
-                    }
-                  ]
-                },
-                "description": "The workspace's task weight tags. Base points are the percentage divided by ten.",
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -19974,84 +19744,6 @@
                   ]
                 },
                 "description": "KPI templates a workspace creates from the UI, starting from one of the registered templates.",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "POST /api/workspaces/:slug/kpi/task-weights/",
-              "request": {
-                "method": "POST",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/kpi/task-weights/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "kpi", "task-weights", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    }
-                  ]
-                },
-                "description": "The workspace's task weight tags. Base points are the percentage divided by ten.",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "POST /api/workspaces/:slug/kpi/task-weights/:weight_id/",
-              "request": {
-                "method": "POST",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/kpi/task-weights/:weight_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "kpi", "task-weights", ":weight_id", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "weight_id",
-                      "value": "{{weightId}}"
-                    }
-                  ]
-                },
-                "description": "The workspace's task weight tags. Base points are the percentage divided by ten.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -21085,53 +20777,6 @@
               }
             },
             {
-              "name": "GET /api/workspaces/:slug/projects/:project_id/modules/:module_id/issues/:issue_id/",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/modules/:module_id/issues/:issue_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "modules",
-                    ":module_id",
-                    "issues",
-                    ":issue_id",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "module_id",
-                      "value": "{{moduleId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
               "name": "GET /api/workspaces/:slug/projects/:project_id/modules/:module_id/module-links/",
               "request": {
                 "method": "GET",
@@ -21292,66 +20937,6 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
-              "name": "PATCH /api/workspaces/:slug/projects/:project_id/modules/:module_id/issues/:issue_id/",
-              "request": {
-                "method": "PATCH",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/modules/:module_id/issues/:issue_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "modules",
-                    ":module_id",
-                    "issues",
-                    ":issue_id",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "module_id",
-                      "value": "{{moduleId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
               }
             },
             {
@@ -21705,66 +21290,6 @@
                     {
                       "key": "module_id",
                       "value": "{{moduleId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "PUT /api/workspaces/:slug/projects/:project_id/modules/:module_id/issues/:issue_id/",
-              "request": {
-                "method": "PUT",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/modules/:module_id/issues/:issue_id/",
-                  "host": ["{{baseUrl}}"],
-                  "path": [
-                    "api",
-                    "workspaces",
-                    ":slug",
-                    "projects",
-                    ":project_id",
-                    "modules",
-                    ":module_id",
-                    "issues",
-                    ":issue_id",
-                    ""
-                  ],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    },
-                    {
-                      "key": "module_id",
-                      "value": "{{moduleId}}"
-                    },
-                    {
-                      "key": "issue_id",
-                      "value": "{{issueId}}"
                     }
                   ]
                 },
@@ -22733,6 +22258,121 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/pages/:page_id/versions/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/pages/:page_id/versions/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "pages",
+                    ":page_id",
+                    "versions",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "page_id",
+                      "value": "{{pageId}}"
+                    }
+                  ]
+                },
+                "description": "Commit the page: what it says now becomes a version in its history (with an optional note).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/pages/:page_id/versions/:pk/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/pages/:page_id/versions/:pk/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "pages",
+                    ":page_id",
+                    "versions",
+                    ":pk",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "page_id",
+                      "value": "{{pageId}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "Commit the page: what it says now becomes a version in its history (with an optional note).",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -27578,7 +27218,7 @@
                     }
                   ]
                 },
-                "description": "Add or remove a single member without resending the whole membership list."
+                "description": "Teamspace members can't be added or removed one by one: they are the project's members in the teamspace's\ndepartment, kept in sync automatically."
               }
             },
             {
@@ -27625,7 +27265,7 @@
                     }
                   ]
                 },
-                "description": "Add or remove a single member without resending the whole membership list."
+                "description": "Teamspace members can't be added or removed one by one: they are the project's members in the teamspace's\ndepartment, kept in sync automatically."
               }
             },
             {
@@ -29290,7 +28930,7 @@
                     }
                   ]
                 },
-                "description": "Add or remove a single member without resending the whole membership list.",
+                "description": "Teamspace members can't be added or removed one by one: they are the project's members in the teamspace's\ndepartment, kept in sync automatically.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -29350,7 +28990,7 @@
                     }
                   ]
                 },
-                "description": "Add or remove a single member without resending the whole membership list.",
+                "description": "Teamspace members can't be added or removed one by one: they are the project's members in the teamspace's\ndepartment, kept in sync automatically.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -29601,7 +29241,7 @@
                     }
                   ]
                 },
-                "description": "Enable several global teamspaces in a project at once (used right after creating a project). Each one\nbecomes an empty project teamspace; members and the lead are picked afterwards from the global team.",
+                "description": "Enable several global teamspaces in a project at once (used right after creating a project). Each one\nbecomes a project teamspace holding the project's members in that department; the lead is picked afterwards.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -30066,34 +29706,6 @@
               }
             },
             {
-              "name": "GET /api/workspaces/:slug/projects/:project_id/user-favorite-cycles/",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/user-favorite-cycles/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "user-favorite-cycles", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
               "name": "POST /api/workspaces/:slug/projects/:project_id/user-favorite-cycles/",
               "request": {
                 "method": "POST",
@@ -30283,30 +29895,6 @@
               }
             },
             {
-              "name": "GET /api/workspaces/:slug/user-favorite-projects/",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/user-favorite-projects/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "user-favorite-projects", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
               "name": "POST /api/workspaces/:slug/user-favorite-projects/",
               "request": {
                 "method": "POST",
@@ -30383,34 +29971,6 @@
                     {
                       "key": "view_id",
                       "value": "{{viewId}}"
-                    }
-                  ]
-                },
-                "description": "This enables timezone conversion according\nto the user set timezone"
-              }
-            },
-            {
-              "name": "GET /api/workspaces/:slug/projects/:project_id/user-favorite-views/",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/user-favorite-views/",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "user-favorite-views", ""],
-                  "variable": [
-                    {
-                      "key": "slug",
-                      "value": "{{workspaceSlug}}"
-                    },
-                    {
-                      "key": "project_id",
-                      "value": "{{projectId}}"
                     }
                   ]
                 },
@@ -34521,7 +34081,8 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// Ask for encrypted responses when the environment says so (security/guides/api-response-encryption.md)",
+          "// Ask for encrypted responses when the environment says so",
+          "// (security/guides/api-response-encryption.md)",
           "if (pm.environment.get(\"encryptResponses\") === \"true\") {",
           "  pm.request.headers.upsert({ key: \"X-Encrypt-Response\", value: \"true\" });",
           "  const kid = pm.environment.get(\"responseKeyId\");",
@@ -34549,6 +34110,8 @@
           "  const keyB64 = pm.environment.get(\"responseEncryptionKey\");",
           "  pm.test(\"a response key is configured\", () => pm.expect(keyB64, \"set responseEncryptionKey\").to.be.a(\"string\"));",
           "",
+          "  // Node-forge's API: the IV (the response nonce) is passed to decipher.start below",
+          "  // nosemgrep: javascript.node-crypto.security.create-de-cipher-no-iv.create-de-cipher-no-iv",
           "  const decipher = forge.cipher.createDecipher(\"AES-GCM\", forge.util.decode64(keyB64));",
           "  decipher.start({",
           "    iv: forge.util.decode64(envelope.nonce),",

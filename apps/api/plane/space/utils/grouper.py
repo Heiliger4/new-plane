@@ -137,6 +137,8 @@ def issue_on_results(
             ),
             filter=Q(votes__isnull=False, votes__deleted_at__isnull=True),
             distinct=True,
+            # an issue nobody voted on / reacted to gets [] (an aggregate over no rows is NULL)
+            default=[],
         ),
         reaction_items=ArrayAgg(
             Case(
@@ -171,6 +173,8 @@ def issue_on_results(
             ),
             filter=Q(issue_reactions__isnull=False, issue_reactions__deleted_at__isnull=True),
             distinct=True,
+            # an issue nobody voted on / reacted to gets [] (an aggregate over no rows is NULL)
+            default=[],
         ),
     ).values(*required_fields, "vote_items", "reaction_items")
 

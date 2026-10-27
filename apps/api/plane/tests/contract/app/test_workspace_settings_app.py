@@ -53,7 +53,7 @@ class TestCreatingWorkspaces:
         assert (
             super_admin.post(url, {"name": "Visit evil.example.com", "slug": "evil"}, format="json").status_code == 400
         )
-        with mock.patch("plane.app.views.workspace.base.workspace_seed.delay"):
+        with mock.patch("plane.app.views.workspace.base.workspace_seed"):
             created = super_admin.post(url, {"name": "Finance", "slug": "finance-team"}, format="json")
             assert created.status_code == 201, created.data
             again = super_admin.post(url, {"name": "Finance 2", "slug": "finance-team"}, format="json")

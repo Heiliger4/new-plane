@@ -76,9 +76,10 @@ from plane.utils.performance.points import (
 from plane.utils.performance.scoring import evaluate_developer, month_bounds
 from plane.utils.user_audit import get_password_policy_error
 
-from . import _eaglelion_seed_data as data
-from ._profile_pictures import PortraitPicker, give_picture, has_generated_or_no_avatar
-from ._seed_images import gradient_cover_png, medal_png
+from seed.data import eaglelion as data
+from seed.lib.credentials import Credentials
+from seed.lib.profile_pictures import PortraitPicker, give_picture, has_generated_or_no_avatar
+from seed.lib.images import gradient_cover_png, medal_png
 
 
 class Command(BaseCommand):
@@ -91,8 +92,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--password",
             help=(
-                "Password for newly created seed users. Without it, new users get an unusable password and "
-                "sign in with a magic code or reset their password. Existing users are never changed."
+                "Password for newly created seed users. Without it, each new user gets its own password. Either way "
+                "it is written to seed/credentials.md (local only). Existing users are never changed."
             ),
         )
 
@@ -107,6 +108,13 @@ class Command(BaseCommand):
         today = timezone.localdate()
         self.anchor = today - timedelta(days=today.weekday())
 
+        self.credentials = Credentials()
+        try:
+            self.seed_everything(options)
+        finally:
+            self.credentials.save()
+
+    def seed_everything(self, options):
         with transaction.atomic():
             self.users = self.seed_users()
             owner = self.users[data.OWNER]
@@ -165,13 +173,15 @@ class Command(BaseCommand):
                     display_name=f"{first_name}.{last_name}".lower(),
                     is_active=True,
                 )
+                # the password from seed/credentials.md when the account was seeded before, else a new one
+                password = self.credentials.password(email, f"{first_name} {last_name}", data.PROJECT_WORKSPACE, title)
                 if self.password:
-                    # Checked against the password policy in handle(), before anything is created
-                    # nosemgrep: python.django.security.audit.unvalidated-password.unvalidated-password
-                    user.set_password(self.password)
-                else:
-                    user.set_unusable_password()
-                    user.is_password_autoset = True
+                    password = self.credentials.accounts[email]["Password"] = self.password
+                # Checked against the password policy in handle() (or made to meet it), before anything is created
+                # nosemgrep: python.django.security.audit.unvalidated-password.unvalidated-password
+                user.set_password(password)
+                # a temporary password: changed at the first sign-in, as for an account an admin creates
+                user.is_password_change_required = True
             # Every seeded member is verified through the app's own flag
             user.is_email_verified = True
             user.save()

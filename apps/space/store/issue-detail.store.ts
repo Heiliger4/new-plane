@@ -240,7 +240,7 @@ export class IssueDetailStore implements IIssueDetailStore {
       return res;
     } catch (error) {
       console.log("Error in uploading comment asset:", error);
-      throw new Error("Asset upload failed. Please try again later.");
+      throw new Error("Asset upload failed. Please try again later.", { cause: error });
     }
   };
 
@@ -257,7 +257,7 @@ export class IssueDetailStore implements IIssueDetailStore {
       return res;
     } catch (error) {
       console.log("Error in uploading comment asset:", error);
-      throw new Error("Asset upload failed. Please try again later.");
+      throw new Error("Asset upload failed. Please try again later.", { cause: error });
     }
   };
 
@@ -344,7 +344,7 @@ export class IssueDetailStore implements IIssueDetailStore {
           this.details,
           [issueID, "reaction_items"],
           [
-            ...this.details[issueID].reaction_items,
+            ...(this.details[issueID]?.reaction_items ?? []),
             {
               reaction: reactionHex,
               actor_details: this.rootStore.user.currentActor,
@@ -367,7 +367,7 @@ export class IssueDetailStore implements IIssueDetailStore {
 
   removeIssueReaction = async (anchor: string, issueID: string, reactionHex: string) => {
     try {
-      const newReactions = this.details[issueID].reaction_items.filter(
+      const newReactions = (this.details[issueID]?.reaction_items ?? []).filter(
         (_r) => !(_r.reaction === reactionHex && _r.actor_details.id === this.rootStore.user.data?.id)
       );
 
@@ -396,11 +396,11 @@ export class IssueDetailStore implements IIssueDetailStore {
       vote: data.vote,
     };
 
-    const filteredVotes = this.details[issueID].vote_items.filter(
-      (v) => v.actor_details?.id !== this.rootStore.user.data?.id
-    );
-
     try {
+      // an issue nobody has voted on may come without its list of votes
+      const filteredVotes = (this.details[issueID]?.vote_items ?? []).filter(
+        (v) => v.actor_details?.id !== this.rootStore.user.data?.id
+      );
       runInAction(() => {
         runInAction(() => {
           set(this.details, [issueID, "vote_items"], [...filteredVotes, newVote]);
@@ -419,11 +419,10 @@ export class IssueDetailStore implements IIssueDetailStore {
   };
 
   removeIssueVote = async (anchor: string, issueID: string) => {
-    const newVotes = this.details[issueID].vote_items.filter(
-      (v) => v.actor_details?.id !== this.rootStore.user.data?.id
-    );
-
     try {
+      const newVotes = (this.details[issueID]?.vote_items ?? []).filter(
+        (v) => v.actor_details?.id !== this.rootStore.user.data?.id
+      );
       runInAction(() => {
         set(this.details, [issueID, "vote_items"], newVotes);
       });

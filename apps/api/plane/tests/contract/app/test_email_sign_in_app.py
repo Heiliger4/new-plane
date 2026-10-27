@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from plane.authentication import login_guard, signup_verification
 from plane.authentication.adapter.error import AUTHENTICATION_ERROR_CODES
-from plane.db.models import User
+from plane.db.models import User, Workspace, WorkspaceMemberInvite
 from plane.license.models import Instance
 
 PASSWORD = "v8#Lq!mZ2r@Kp9wX"
@@ -43,6 +43,14 @@ def member(db):
     user.set_password(PASSWORD)
     user.save()
     return user
+
+
+def invited(email):
+    """A pending workspace invitation for `email`: only then can it make its own account (in the web app)."""
+    owner = User.objects.create(email=f"owner-{uuid.uuid4().hex[:6]}@eaglelion.test", username=uuid.uuid4().hex)
+    workspace = Workspace.objects.create(name="Invites", slug=f"invites-{uuid.uuid4().hex[:6]}", owner=owner)
+    WorkspaceMemberInvite.objects.create(workspace=workspace, email=email, token=uuid.uuid4().hex)
+    return email
 
 
 def error(response):
@@ -121,15 +129,30 @@ class TestSignIn:
 @pytest.mark.parametrize("prefix", SURFACES)
 class TestSignUp:
     @pytest.mark.django_db
-    def test_a_confirmed_address_gets_an_account(self, instance, prefix):
-        email = f"new-{uuid.uuid4().hex[:6]}@eaglelion.test"
+    def test_a_confirmed_invited_address_gets_an_account_in_the_app_only(self, instance, prefix):
+        email = invited(f"new-{uuid.uuid4().hex[:6]}@eaglelion.test")
         client = Client()
         response = client.post(
             f"{prefix}sign-up/", {"email": email, "password": PASSWORD, "verification_token": verified_token(email)}
         )
+        if prefix == "/auth/spaces/":
+            # nobody makes an account on the public site, not even an invited address
+            assert error(response) == code_for("SIGNUP_DISABLED")
+            assert not User.objects.filter(email=email).exists()
+            return
         assert response.status_code == 302 and error(response) is None
         user = User.objects.get(email=email)
         assert client.session["_auth_user_id"] == str(user.id) and user.check_password(PASSWORD)
+
+    @pytest.mark.django_db
+    def test_an_address_without_an_invitation_gets_no_account(self, instance, prefix):
+        # accounts are made by admins: a confirmed address alone is not enough, whatever ENABLE_SIGNUP says
+        email = f"new-{uuid.uuid4().hex[:6]}@eaglelion.test"
+        response = Client().post(
+            f"{prefix}sign-up/", {"email": email, "password": PASSWORD, "verification_token": verified_token(email)}
+        )
+        assert error(response) == code_for("SIGNUP_DISABLED")
+        assert not User.objects.filter(email=email).exists()
 
     @pytest.mark.django_db
     def test_the_address_must_be_confirmed_first(self, instance, prefix):
@@ -144,11 +167,12 @@ class TestSignUp:
             {"email": member.email, "password": PASSWORD, "verification_token": verified_token(member.email)},
         )
         assert error(taken) == code_for("USER_ALREADY_EXIST")
-        email = "weak@eaglelion.test"
+        email = invited("weak@eaglelion.test")
         weak = Client().post(
             f"{prefix}sign-up/", {"email": email, "password": "password", "verification_token": verified_token(email)}
         )
-        assert error(weak) == code_for("PASSWORD_TOO_WEAK")
+        # the public site refuses any new account before looking at the password
+        assert error(weak) == code_for("PASSWORD_TOO_WEAK" if prefix == "/auth/" else "SIGNUP_DISABLED")
 
     @pytest.mark.django_db
     @pytest.mark.parametrize(

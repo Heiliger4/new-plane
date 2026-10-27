@@ -7,16 +7,12 @@ reserved demo.eaglelion.test domain. Day numbers are offsets from the Monday of 
 SOURCE = "eaglelion_demo_seed"
 OWNER_EMAIL = "kiduspaulos@eaglelionsystems.com"
 DEMO_DOMAIN = "demo.eaglelion.test"
+# the user agent of the seed's API calls, so what the app logs about them is known to be seed data
+SEED_AGENT = "Eaglelion demo seed"
 
 
 def email(first_name, last_name):
     return f"{first_name}.{last_name}@{DEMO_DOMAIN}".lower()
-
-
-def password_setting(account_email):
-    """The setting in Vault (seed-accounts) holding this account's temporary password."""
-    local = account_email.split("@")[0]
-    return "SEED_PASSWORD_" + "".join(ch if ch.isalnum() else "_" for ch in local).upper()
 
 
 # ---------------------------------------------------------------------------------------------- roles & departments

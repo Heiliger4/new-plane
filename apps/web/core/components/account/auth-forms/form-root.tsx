@@ -26,12 +26,15 @@ type TAuthFormRoot = {
   setAuthStep: (authStep: EAuthSteps) => void;
   setErrorInfo: (errorInfo: TAuthErrorInfo | undefined) => void;
   currentAuthMode: EAuthModes;
+  // signing up from a workspace invitation (its link proves the address)
+  invitation?: { id: string; token: string };
 };
 
 const authService = new AuthService();
 
 export const AuthFormRoot = observer(function AuthFormRoot(props: TAuthFormRoot) {
-  const { authStep, authMode, email, setEmail, setAuthMode, setAuthStep, setErrorInfo, currentAuthMode } = props;
+  const { authStep, authMode, email, setEmail, setAuthMode, setAuthStep, setErrorInfo, currentAuthMode, invitation } =
+    props;
   // router
   const router = useAppRouter();
   // query params
@@ -138,6 +141,7 @@ export const AuthFormRoot = observer(function AuthFormRoot(props: TAuthFormRoot)
     return (
       <AuthPasswordForm
         mode={authMode}
+        invitation={invitation}
         verificationToken={verificationToken}
         isSMTPConfigured={isSMTPConfigured}
         email={email}

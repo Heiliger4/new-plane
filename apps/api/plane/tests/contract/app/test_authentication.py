@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from plane.authentication.provider.credentials.magic_code import MagicCodeProvider
 from plane.authentication.rate_limit import AuthenticationThrottle
-from plane.db.models import User
+from plane.db.models import User, Workspace, WorkspaceMemberInvite
 from plane.settings.redis import redis_instance
 from plane.license.models import Instance
 
@@ -441,6 +441,7 @@ class TestMagicSignUp:
     def test_magic_code_sign_up(self, mock_magic_link, django_client, api_client, setup_instance):
         """Test successful magic link sign-up process"""
         email = "newuser@eaglelionsystems.com"
+        _invite(email)
 
         # First generate a magic link token
         gen_url = reverse("magic-generate")
@@ -473,6 +474,7 @@ class TestMagicSignUp:
     def test_magic_sign_up_with_next_path(self, mock_magic_link, django_client, api_client, setup_instance):
         """Test magic sign-up with next_path parameter"""
         email = "newuser2@eaglelionsystems.com"
+        _invite(email)
 
         # First generate a magic link token
         gen_url = reverse("magic-generate")
@@ -503,6 +505,31 @@ class TestMagicSignUp:
 
         # Check if user is authenticated
         assert "_auth_user_id" in django_client.session
+
+
+@pytest.mark.contract
+class TestNoSelfSignUp:
+    """Nobody makes their own account: a correct code for an address without an invitation creates nothing."""
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("name", ["magic-sign-up", "magic-sign-in"])
+    @patch("plane.bgtasks.magic_link_code_task.magic_link.delay")
+    def test_a_valid_code_makes_no_account_without_an_invitation(
+        self, mock_magic_link, name, django_client, api_client, setup_instance
+    ):
+        email = f"uninvited-{uuid.uuid4().hex[:8]}@eaglelionsystems.com"
+        token = _generate_magic_token(api_client, email)
+        response = django_client.post(reverse(name), {"email": email, "code": token}, follow=False)
+        assert response.status_code == 302 and "error_code" in response.url
+        assert not User.objects.filter(email=email).exists()
+        assert "_auth_user_id" not in django_client.session
+
+
+def _invite(email):
+    """A pending workspace invitation: only then can an address make its own account (admins make the rest)."""
+    owner = User.objects.create(email=f"owner-{uuid.uuid4().hex[:8]}@eaglelionsystems.com", username=uuid.uuid4().hex)
+    workspace = Workspace.objects.create(name="Invites", slug=f"invites-{uuid.uuid4().hex[:8]}", owner=owner)
+    WorkspaceMemberInvite.objects.create(workspace=workspace, email=email, token=uuid.uuid4().hex)
 
 
 def _generate_magic_token(api_client, email):

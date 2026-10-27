@@ -12,7 +12,7 @@ import uuid
 # Module imports
 from plane.db.models import FileAsset
 
-from ._seed_images import face_avatar_png
+from seed.lib.images import face_avatar_png
 
 # Unsplash portrait photos (free to use under the Unsplash licence)
 PORTRAITS = {

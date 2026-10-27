@@ -5,6 +5,13 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 
 
+# An Alpine package mirror closer to where the image is built, when the default one is slow from there (CI passes one;
+# empty keeps the default). A slow connection to PyPI: wait longer and retry instead of failing the build.
+ARG APK_MIRROR=
+RUN if [ -n "$APK_MIRROR" ]; then sed -i "s#https\?://dl-cdn.alpinelinux.org/alpine#${APK_MIRROR%/}#" /etc/apk/repositories; fi
+ARG PIP_DEFAULT_TIMEOUT=60
+ARG PIP_RETRIES=10
+
 # Update system packages for security
 RUN apk update && apk upgrade
 
@@ -20,7 +27,9 @@ RUN apk add --no-cache --upgrade \
 COPY requirements.txt ./
 COPY requirements ./requirements
 RUN apk add --no-cache libffi-dev
-RUN apk add --no-cache --virtual .build-deps \
+# pip's downloads are kept in the builder's cache, outside the image, so a rebuild doesn't download them again
+RUN --mount=type=cache,target=/root/.cache/pip \
+    apk add --no-cache --virtual .build-deps \
     "bash~=5.2" \
     "g++" \
     "gcc" \
@@ -31,7 +40,7 @@ RUN apk add --no-cache --virtual .build-deps \
     "libc-dev" \
     "linux-headers" \
     && \
-    pip install -r requirements.txt --compile --no-cache-dir \
+    pip install -r requirements.txt --compile \
     && \
     # pip isn't used at runtime and carries its own bundled copies of urllib3, msgpack and setuptools
     pip uninstall -y pip \

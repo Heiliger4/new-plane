@@ -35,9 +35,17 @@ function WorkspaceInvitationPage() {
   const { data: invitationDetail, error } = useSWR(
     invitation_id && slug && WORKSPACE_INVITATION(invitation_id.toString()),
     invitation_id && slug
-      ? () => workspaceService.getWorkspaceInvitation(slug.toString(), invitation_id.toString())
+      ? () => workspaceService.getWorkspaceInvitation(slug.toString(), invitation_id.toString(), token ?? undefined)
       : null
   );
+  // someone signed out: the invitation (checked with its token) says whether to sign in or to make the account
+  const invitationQuery = new URLSearchParams({
+    invitation_id: invitation_id ?? "",
+    slug: slug ?? "",
+    token: token ?? "",
+  }).toString();
+  const signUpHref = `/sign-up/?${invitationQuery}`;
+  const signInHref = `/?next_path=${encodeURIComponent(`/workspace-invitations/?${invitationQuery}`)}`;
 
   const handleAccept = () => {
     if (!invitationDetail) return;
@@ -84,8 +92,16 @@ function WorkspaceInvitationPage() {
               title={`You have been invited to ${invitationDetail.workspace.name}`}
               description="Your workspace is where you'll create projects, collaborate on your work items, and organize different streams of work in your Eaglelion account."
             >
-              <EmptySpaceItem Icon={CheckIcon} title="Accept" action={handleAccept} />
-              <EmptySpaceItem Icon={CloseIcon} title="Ignore" action={handleReject} />
+              {currentUser?.id ? (
+                <>
+                  <EmptySpaceItem Icon={CheckIcon} title="Accept" action={handleAccept} />
+                  <EmptySpaceItem Icon={CloseIcon} title="Ignore" action={handleReject} />
+                </>
+              ) : invitationDetail.has_account === false ? (
+                <EmptySpaceItem Icon={User2} title="Create your account to join" href={signUpHref} />
+              ) : (
+                <EmptySpaceItem Icon={User2} title="Sign in to join" href={signInHref} />
+              )}
             </EmptySpace>
           )
         ) : error || invitationDetail?.responded_at ? (
@@ -102,7 +118,7 @@ function WorkspaceInvitationPage() {
               description="Your workspace is where you'll create projects, collaborate on your work items, and organize different streams of work in your Eaglelion account."
               link={{ text: "Or start from an empty project", href: "/" }}
             >
-              {!currentUser ? (
+              {!currentUser?.id ? (
                 <EmptySpaceItem Icon={User2} title="Sign in to continue" href="/" />
               ) : (
                 <EmptySpaceItem Icon={Boxes} title="Continue to home" href="/" />

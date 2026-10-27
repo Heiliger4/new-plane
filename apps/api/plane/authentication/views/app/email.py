@@ -2,6 +2,7 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.http import HttpResponseRedirect
+from django.utils import timezone
 from django.views import View
 
 # Module imports
@@ -11,7 +12,8 @@ from plane.license.models import Instance
 from plane.authentication.utils.host import base_host
 from plane.authentication.utils.redirection_path import get_redirection_path, sign_in_redirect_url
 from plane.authentication.utils.user_auth_workflow import post_user_auth_workflow
-from plane.db.models import User
+from plane.authentication.utils.workspace_project_join import process_workspace_project_invitations
+from plane.db.models import Profile, User
 from plane.utils.activity_log import record_account_event
 from plane.authentication.adapter.error import (
     AuthenticationException,
@@ -201,7 +203,11 @@ class SignUpAuthEndpoint(View):
 
         # the address must have been confirmed with an emailed code (POST /auth/sign-up/send-code/, verify-code/)
         verification_token = request.POST.get("verification_token", "")
-        if not signup_verification.codes.token_is_valid(email, verification_token):
+        # or the invitation this address was sent: its link proves the address too
+        invitation = signup_verification.invitation_for(
+            email, request.POST.get("invitation_id", ""), request.POST.get("invitation_token", "")
+        )
+        if invitation is None and not signup_verification.codes.token_is_valid(email, verification_token):
             return _refused(request, next_path, "EMAIL_VERIFICATION_REQUIRED", {"email": str(email)})
 
         # Existing user (only reachable with a valid code, i.e. by whoever reads the address's email)
@@ -231,7 +237,16 @@ class SignUpAuthEndpoint(View):
                 callback=post_user_auth_workflow,
             )
             user = provider.authenticate()
-            signup_verification.codes.use_token(email, verification_token)
+            if invitation is not None:
+                # signing up from the invitation accepts it: the new account joins the workspace and starts there
+                invitation.accepted = True
+                invitation.responded_at = timezone.now()
+                invitation.save(update_fields=["accepted", "responded_at"])
+                process_workspace_project_invitations(user=user)
+                Profile.objects.filter(user=user).update(last_workspace_id=invitation.workspace_id)
+                next_path = f"/{invitation.workspace.slug}/"
+            else:
+                signup_verification.codes.use_token(email, verification_token)
             # Login the user and record his device info
             user_login(request=request, user=user, is_app=True)
             # Get the redirection path

@@ -298,6 +298,10 @@ class IssueCommentPublicViewSet(BaseViewSet):
                 project_id=str(project_deploy_board.project_id),
                 current_instance=None,
                 epoch=int(timezone.now().timestamp()),
+                # mentioned project members are notified, as for a comment in the app; the visitor is not
+                # subscribed to the work item (they aren't in the project)
+                notification=True,
+                subscriber=False,
             )
             if not ProjectMember.objects.filter(
                 project_id=project_deploy_board.project_id,
@@ -332,6 +336,10 @@ class IssueCommentPublicViewSet(BaseViewSet):
                 project_id=str(project_deploy_board.project_id),
                 current_instance=json.dumps(IssueCommentSerializer(comment).data, cls=DjangoJSONEncoder),
                 epoch=int(timezone.now().timestamp()),
+                # mentioned project members are notified, as for a comment in the app; the visitor is not
+                # subscribed to the work item (they aren't in the project)
+                notification=True,
+                subscriber=False,
             )
             return Response(serializer.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -721,6 +729,8 @@ class IssueRetrievePublicEndpoint(BaseAPIView):
                         output_field=JSONField(),
                     ),
                     distinct=True,
+                    # an issue nobody voted on / reacted to gets [] (an aggregate over no rows is NULL)
+                    default=[],
                 ),
                 reaction_items=ArrayAgg(
                     Case(
@@ -767,6 +777,8 @@ class IssueRetrievePublicEndpoint(BaseAPIView):
                         output_field=JSONField(),
                     ),
                     distinct=True,
+                    # an issue nobody voted on / reacted to gets [] (an aggregate over no rows is NULL)
+                    default=[],
                 ),
             )
             .values(

@@ -9,7 +9,6 @@ from django.apps import apps
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 
-from plane.db.management.commands import _eaglelion_seed_data as data
 from plane.db.models import (
     GlobalTeam,
     GlobalTeamMember,
@@ -38,6 +37,8 @@ from plane.db.models import (
 )
 from plane.license.models import Instance, InstanceAdmin
 
+from seed.data import eaglelion as data
+
 SEEDED_APPS = ("db", "license")
 
 
@@ -51,9 +52,9 @@ def no_background_tasks():
 def storage():
     """Profile images go to object storage; record the uploads instead."""
     with (
-        mock.patch("plane.db.management.commands.seed_eaglelion.S3Storage") as storage_class,
+        mock.patch("seed.management.commands.seed_eaglelion.S3Storage") as storage_class,
         # no real downloads in tests
-        mock.patch("plane.db.management.commands._profile_pictures.download_portrait", return_value=b"\xff\xd8jpeg"),
+        mock.patch("seed.lib.profile_pictures.download_portrait", return_value=b"\xff\xd8jpeg"),
     ):
         storage_class.return_value.upload_file.return_value = True
         yield storage_class.return_value
@@ -214,14 +215,14 @@ def test_seed_keeps_going_when_storage_is_unavailable(instance, storage):
 
 
 def test_generated_images_are_png():
-    from plane.db.management.commands._seed_images import gradient_cover_png, initials_avatar_png
+    from seed.lib.images import gradient_cover_png, initials_avatar_png
 
     assert initials_avatar_png("Kidus", "Paulos", "seed").startswith(b"\x89PNG")
     assert gradient_cover_png("seed").startswith(b"\x89PNG")
 
 
 def test_drawn_faces_are_stable_per_person():
-    from plane.db.management.commands._seed_images import face_avatar_png
+    from seed.lib.images import face_avatar_png
 
     face = face_avatar_png("hana@example.com", size=48)
     assert face.startswith(b"\x89PNG")
@@ -231,7 +232,7 @@ def test_drawn_faces_are_stable_per_person():
 
 @pytest.mark.django_db
 def test_profile_pictures_replace_generated_ones_but_keep_uploads():
-    from plane.db.management.commands import _profile_pictures
+    from seed.lib import profile_pictures as _profile_pictures
     from plane.db.models import FileAsset
 
     class Storage:
