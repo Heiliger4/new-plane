@@ -236,11 +236,13 @@ Logs: `kubectl -n <env> logs deploy/<service>` or Argo CD → the app → the po
 
 ## 11. Troubleshooting
 
-| Symptom                               | Look                                           | Usual cause                                                                                                        |
-| ------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Pods `CreateContainerConfigError`     | `kubectl -n qa describe pod …`                 | `eagleup-secrets` missing: Vault sealed or the operator can't sign in (`kubectl -n qa describe vaultstaticsecret`) |
-| `ImagePullBackOff`                    | `kubectl -n qa describe pod …`                 | tag not pushed, or `dockerhub-pull` missing                                                                        |
-| App `OutOfSync` forever               | Argo CD → app → diff                           | someone changed the cluster by hand (self-heal reverts it) or the overlay doesn't render                           |
-| Jenkins run waits for an agent        | Jenkins → Nodes, `kubectl -n jenkins get pods` | builder not ready, or the agent image can't be pulled                                                              |
-| Everything unavailable after a reboot | `kubectl -n platform get pod vault-0`          | Vault sealed: unseal it                                                                                            |
-| `api` not ready after a release       | `kubectl -n prod logs deploy/api`              | it waits for migrations: `kubectl -n prod logs job/migrator`                                                       |
+| Symptom                                                      | Look                                           | Usual cause                                                                                                                       |
+| ------------------------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Pods `CreateContainerConfigError`                            | `kubectl -n qa describe pod …`                 | `eagleup-secrets` missing: Vault sealed or the operator can't sign in (`kubectl -n qa describe vaultstaticsecret`)                |
+| `ImagePullBackOff`                                           | `kubectl -n qa describe pod …`                 | tag not pushed, or `dockerhub-pull` missing                                                                                       |
+| App `OutOfSync` forever                                      | Argo CD → app → diff                           | someone changed the cluster by hand (self-heal reverts it) or the overlay doesn't render                                          |
+| Jenkins run waits for an agent                               | Jenkins → Nodes, `kubectl -n jenkins get pods` | builder not ready, or the agent image can't be pulled                                                                             |
+| Everything unavailable after a reboot                        | `kubectl -n platform get pod vault-0`          | Vault sealed: unseal it                                                                                                           |
+| `api` not ready after a release                              | `kubectl -n prod logs deploy/api`              | it waits for migrations: `kubectl -n prod logs job/migrator`                                                                      |
+| Jenkins won't start: `ConfiguratorConflictException`         | `kubectl -n jenkins logs jenkins-0`            | a configuration file removed from the Helm values is still on Jenkins' volume (`/var/jenkins_home/casc_configs`): delete it there |
+| Image pulls never finish, `DeadlineExceeded` (slow internet) | `kubectl describe pod …`                       | the node gives up on slow downloads: `cluster/preload-images.sh` pulls with Docker on the laptop and copies the images in         |
