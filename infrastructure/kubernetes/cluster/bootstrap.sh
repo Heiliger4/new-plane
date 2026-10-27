@@ -24,6 +24,16 @@ REPO_URL=$(sed -n 's/^  repoURL: //p' $K/argocd/apps/settings.yaml)
 
 say() { printf '\n==> %s\n' "$*"; }
 
+# Copy an image from this laptop's Docker into every kind node. (Like "kind load docker-image", but for this
+# platform only: Docker's containerd image store doesn't export the other platforms that command asks for.)
+load_image() {
+  for node in $(kind get nodes --name eagleup); do
+    docker save --platform linux/amd64 "$1" \
+      | docker exec -i "$node" ctr --namespace=k8s.io images import --digests --snapshotter=overlayfs - >/dev/null
+  done
+  echo "  loaded $1"
+}
+
 if [ "$MODE" = local ]; then
   say "kind cluster"
   kind get clusters | grep -qx eagleup || kind create cluster --config $K/cluster/kind-config.yaml
@@ -32,12 +42,15 @@ if [ "$MODE" = local ]; then
   say "local Git server (stands in for GitLab)"
   if ! curl -fsS -m 3 "${REPO_URL}/info/refs?service=git-upload-pack" >/dev/null 2>&1; then
     nohup python3 $K/cluster/local-git-server.py > "${XDG_STATE_HOME:-$HOME/.local/state}/eagleup-git-server.log" 2>&1 &
-    sleep 2
+    for _ in $(seq 30); do
+      curl -fsS -m 3 "${REPO_URL}/info/refs?service=git-upload-pack" >/dev/null 2>&1 && break
+      sleep 1
+    done
   fi
   # publish the branches the environments deploy from (the first time; later Jenkins and you push to them)
   for branch in qa main; do
     git ls-remote --exit-code "$REPO_URL" "refs/heads/$branch" >/dev/null 2>&1 \
-      || git push "$REPO_URL" "HEAD:refs/heads/$branch"
+      || git -c http.postBuffer=1073741824 push "$REPO_URL" "HEAD:refs/heads/$branch"
   done
 
   say "load images this laptop already has into the nodes"
@@ -46,12 +59,12 @@ if [ "$MODE" = local ]; then
       minio/minio:RELEASE.2026-08-04T00-00-00Z docker:29.9.1-dind \
       docker.io/santos44/eagleup:jenkins-controller-2.580.1-1 docker.io/santos44/eagleup:jenkins-agent-2.580.1-1; do
     if docker image inspect "$image" >/dev/null 2>&1; then
-      kind load docker-image --name eagleup "$image" >/dev/null && echo "  loaded $image"
+      load_image "$image"
     fi
   done
   # app images built on this laptop (tags <service>-qa-<sha>), if any
   for image in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^santos44/eagleup:\(api\|web\|admin\|space\|live\)-'); do
-    kind load docker-image --name eagleup "docker.io/$image" >/dev/null && echo "  loaded $image"
+    load_image "docker.io/$image"
   done
 fi
 

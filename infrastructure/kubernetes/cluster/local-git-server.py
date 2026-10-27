@@ -6,7 +6,7 @@ Serves bare Git repositories over smart HTTP (git http-backend), read and write,
 the VPS. It listens on the kind Docker network's gateway only, so only the kind nodes (and this laptop) reach it.
 
     python3 infrastructure/kubernetes/cluster/local-git-server.py            # serve ~/.local/share/eagleup-git
-    git push http://172.18.0.1:9418/eagleup.git feature/k8s-cicd:qa          # publish a branch to it
+    git -c http.postBuffer=1073741824 push http://172.24.0.1:9418/eagleup.git HEAD:qa   # publish a branch to it
 
 On the VPS this file is not used: Argo CD and Jenkins point at GitLab instead.
 """

@@ -1,0 +1,246 @@
+# EagleUp CI/CD, GitOps and Kubernetes: the guide
+
+What was built, how a change travels from a developer's laptop to production, and how to run, release, roll back
+and restore it. Everything lives in `infrastructure/` in the eagleup repository. For moving it to the 2 VPS, see
+`vps-migration.md`; for the decisions behind it, `ci-cd-kubernetes-plan.md`.
+
+---
+
+## 1. The picture
+
+```
+ developer ── feature/* ──MR──► qa ──MR──► main
+                               │            │
+                     Jenkins (multibranch, one Jenkinsfile)
+                               │            │
+             light checks, build changed     full checks, build changed,
+             images, push qa-<sha>           approval, push prod-<sha>
+                               │            │
+                     commit new tags to the same branch [skip ci]
+                               │            │
+                            Argo CD watches qa / main
+                               ▼            ▼
+   ┌─────────────────────────── Kubernetes ──────────────────────────────┐
+   │  master: argocd · platform (Vault, MinIO, Grafana, Prometheus) ·      │
+   │          jenkins controller                                            │
+   │  worker: qa (14 services) · prod (14 services) · Traefik :80/:443 ·   │
+   │          Jenkins builder and build pods                               │
+   └───────────────────────────────────────────────────────────────────────┘
+          Docker Hub (santos44/eagleup, private) ◄── images ──► the nodes
+```
+
+| Piece                | Where                               | Role                                                                                      |
+| -------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| GitLab               | outside                             | code, merge requests, the `qa` and `main` branches (on the laptop: `local-git-server.py`) |
+| Jenkins              | namespace `jenkins`                 | runs `infrastructure/jenkins/Jenkinsfile` per branch; builds, tests, pushes, commits tags |
+| Docker builder       | namespace `jenkins`                 | one Docker daemon with a persistent cache; the build pods use it                          |
+| Docker Hub           | outside                             | `santos44/eagleup`, one private repository, tag `<service>-<env>-<sha>`                   |
+| Argo CD              | namespace `argocd`                  | deploys whatever Git says; the only thing that changes `qa` and `prod`                    |
+| Vault + operator     | namespace `platform`                | every secret; each namespace reads only its own                                           |
+| Traefik              | namespace `platform`, on the worker | the routes and TLS, on the worker's ports 80/443                                          |
+| MinIO                | namespace `platform`                | backups (bucket `backups`)                                                                |
+| Prometheus + Grafana | namespace `platform`                | numbers, dashboard, alerts to Telegram                                                    |
+| QA / prod            | namespaces `qa`, `prod`             | the 14 services each, with their own data                                                 |
+
+Five namespaces. Jenkins has its own because it runs build pods from merge-request code, and anything that can start
+pods in a namespace can read the secrets there.
+
+---
+
+## 2. The repository layout
+
+```
+infrastructure/
+├── docs/                 this guide, the VPS guide, the plan (and their PDFs)
+├── jenkins/
+│   ├── Jenkinsfile       the one multistage pipeline (company format)
+│   ├── agent-pod.yaml    the pod each run gets
+│   ├── controller/       Jenkins image with its plugins (pinned)
+│   └── agent/            build agent image (git, Docker CLI, kubectl)
+├── kubernetes/
+│   ├── cluster/          kind config, kubeadm scripts, bootstrap.sh, vault-bootstrap.py, platform-access.py,
+│   │                     local-git-server.py
+│   ├── argocd/           root app, projects, apps/ (platform apps, environments, ApplicationSets, settings.yaml)
+│   ├── platform/         base/ (namespaces, storage class, MinIO, builder, Vault access) and values/ (Helm values)
+│   ├── envs/             base/ + qa/ + prod/: Vault secrets, config, network policies, quotas, Ingress, backups
+│   └── services/         <service>/base and <service>/overlays/{qa,prod}: the company layout
+├── docker/               Dockerfiles and the Docker Compose stacks (local development, unchanged)
+└── vault/                the laptop's Vault (local development, unchanged)
+```
+
+---
+
+## 3. How a change reaches production
+
+1. **Feature branch.** Develop and test locally as today (`docs/scripts/run.sh`). Push `feature/<name>` to GitLab:
+   Jenkins runs the checks for what changed (no images, nothing deployed).
+2. **Merge request into `qa`.** One review and green checks. On merge, the `qa` pipeline:
+   - detects which services changed since the last successful `qa` build,
+   - runs the light checks for them (secrets, lint, types, backend unit and smoke tests, fast security scans),
+   - builds only those images, scans them with Trivy, smoke-tests them, pushes `<service>-qa-<sha>`,
+   - commits the new tags to `services/<service>/overlays/qa` on `qa`,
+   - waits until Argo CD shows them Synced and Healthy, and checks QA through the Ingress.
+3. **Manual testing on QA.** People test at the QA URL.
+4. **Merge request `qa` → `main`.** Approved by the release approvers. On merge, the `main` pipeline:
+   - runs the full suite (all backend tests with the coverage floor, full security scans, SBOM),
+   - builds the changed services from `main`, pushes `<service>-prod-<sha>`,
+   - **stops for approval** ("Release to production", release approvers only, 24 hours),
+   - commits the tags to the prod overlays; Argo CD backs up the database, runs the migrations, rolls out,
+   - waits until healthy and checks prod.
+
+If any step fails, nothing is committed: the environment keeps its current images. If a new image fails in the
+cluster, Kubernetes keeps the old pods serving (rolling update, readiness probes).
+
+**Hotfix:** branch `hotfix/<name>` from `main`, merge request into `main` (the prod pipeline runs as usual), then
+merge `main` back into `qa`.
+
+### Which services a change rebuilds
+
+| Changed                                                                 | Rebuilt                 | Redeployed                         |
+| ----------------------------------------------------------------------- | ----------------------- | ---------------------------------- |
+| `apps/api/`, `seed/`                                                    | api image               | api, worker, beat-worker, migrator |
+| `apps/web/`, `apps/admin/`, `apps/space/`, `apps/live/`                 | that app                | that app                           |
+| `packages/`, `patches/`, `package.json`, `pnpm-lock.yaml`, `turbo.json` | web, admin, space, live | the same                           |
+| `infrastructure/docker/<service>/`                                      | that service            | that service                       |
+| anything else                                                           | nothing                 | nothing                            |
+
+The first build of a branch builds everything. **Build with Parameters** offers `SERVICE_TARGET`
+(`changed`/`all`/`custom`), `CUSTOM_SERVICES`, `RUN_TESTS` (only `qa` can skip) and `UPDATE_ARGOCD`.
+
+---
+
+## 4. Daily commands (laptop)
+
+```bash
+# start everything (cluster, local Git server, Argo CD, Vault unseal); safe to repeat
+infrastructure/kubernetes/cluster/bootstrap.sh local
+
+# after a reboot: the kind nodes restart with Docker; Vault comes back sealed
+python3 infrastructure/kubernetes/cluster/local-git-server.py &        # if it isn't running
+python3 infrastructure/kubernetes/cluster/vault-bootstrap.py --unseal
+
+# publish your branch as qa (what a merged MR does on GitLab)
+git -c http.postBuffer=1073741824 push http://172.24.0.1:9418/eagleup.git HEAD:qa
+
+# see everything
+kubectl -n argocd get applications
+kubectl -n qa get pods
+```
+
+| UI      | Address                                                                   | Login                                                                                                           |
+| ------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| QA      | http://qa.eagleup.localhost                                               | the app's own (create the first admin at `/super-admin/`)                                                       |
+| Prod    | http://eagleup.localhost                                                  | the app's own                                                                                                   |
+| Argo CD | http://argocd.eagleup.localhost                                           | `admin`, `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
+| Jenkins | http://jenkins.eagleup.localhost                                          | Vault `secret/eagleup/ci/jenkins-admin`                                                                         |
+| Grafana | http://grafana.eagleup.localhost                                          | Vault `secret/eagleup/platform/grafana`                                                                         |
+| Vault   | `kubectl -n platform port-forward svc/vault 8200` → http://127.0.0.1:8200 | root token in `infrastructure/vault/.secrets/cluster-kind-eagleup-init.json`                                    |
+
+`*.localhost` names resolve to the laptop in every browser.
+
+---
+
+## 5. Secrets (Vault)
+
+| Path                        | What                                                                                     | Read by              |
+| --------------------------- | ---------------------------------------------------------------------------------------- | -------------------- |
+| `secret/eagleup/qa/app`     | the app's secrets for QA (database, Redis, RabbitMQ, MinIO, keys, Telegram, backup user) | namespace `qa`       |
+| `secret/eagleup/prod/app`   | the same for prod, all different                                                         | namespace `prod`     |
+| `secret/eagleup/platform/*` | Grafana admin, platform MinIO root                                                       | namespace `platform` |
+| `secret/eagleup/ci/*`       | Docker Hub, Git push token, Argo CD read-only token, Jenkins admin                       | namespace `jenkins`  |
+
+`vault-bootstrap.py` created them with random values. To change one: edit it in Vault; the operator updates the
+Kubernetes Secret within a minute and restarts the api, worker, beat-worker and live. Changing a database, Redis,
+RabbitMQ or MinIO password also needs the change in that service (they read their password only when first created):
+change it there first, then in Vault.
+
+---
+
+## 6. Release, roll back
+
+- **Release:** merge `qa` into `main`, then in Jenkins → EagleUp → `main` → the waiting run → **Release to
+  production**.
+- **Roll back one service:** Argo CD → `prod-<service>` → History and rollback → pick the previous revision. Then
+  revert the tag commit on `main` (`git revert <commit>`), or Argo CD's self-heal puts the new version back.
+- **Roll back a whole release:** `git revert` the Jenkins tag commit(s) on `main` and push: Argo CD deploys the
+  previous tags.
+- **If the release ran a migration that the old version can't work with:** restore the pre-release backup (next
+  section), then roll back. Migrations should add first and remove a release later, so this stays rare.
+
+---
+
+## 7. Backups and restore
+
+- **Nightly** at 01:30 (Addis Ababa): `nightly-backup` CronJob in `qa` and `prod`.
+- **Before every release:** the `migrator` app's PreSync hook backs up before migrating; a failed backup stops the
+  release.
+- Each backup is the database dump (`db.dump`, pg_dump custom format) and a copy of the uploads bucket, in the
+  platform MinIO: `backups/<env>/<nightly|pre-release>/<timestamp>/`.
+- Copy the bucket off the server regularly: a backup on the same disk doesn't survive losing that disk.
+
+**Restore** (example: prod, from a given backup):
+
+```bash
+ENV=prod STAMP=<timestamp> KIND=pre-release
+# 1. stop the writers
+kubectl -n $ENV scale deploy api worker beat-worker live --replicas=0
+# 2. fetch the dump into the database pod and restore it
+kubectl -n platform exec minio-0 -- sh -c "MC_CONFIG_DIR=/tmp/mc mc alias set l http://127.0.0.1:9000 \$MINIO_ROOT_USER \$MINIO_ROOT_PASSWORD >/dev/null && mc cat l/backups/$ENV/$KIND/$STAMP/db.dump" \
+  | kubectl -n $ENV exec -i plane-db-0 -- sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+# 3. start again (prod runs 2 api pods, QA 1; Argo CD leaves replica counts to you, so it doesn't undo step 1)
+kubectl -n $ENV scale deploy api --replicas=$([ $ENV = prod ] && echo 2 || echo 1)
+kubectl -n $ENV scale deploy worker beat-worker live --replicas=1
+```
+
+The uploads copy is restored the same way with `mc mirror` from `backups/$ENV/$KIND/$STAMP/uploads` to the
+environment's `plane-minio`.
+
+---
+
+## 8. Monitoring
+
+Grafana → Dashboards → EagleUp → **EagleUp overview** (choose qa or prod): pods not ready, restarts, the versions
+running, CPU and memory per pod, disk per node, volume usage.
+
+Alerts (Grafana alerting, folder EagleUp): a pod restarting more than 3 times in 15 minutes, a service with
+unavailable pods for 10 minutes, a disk over 80%, a failed backup. They go to Telegram once
+`TELEGRAM_ALERT_BOT_TOKEN` and `TELEGRAM_ALERT_CHAT_ID` are in Vault (`secret/eagleup/platform/grafana`).
+
+Logs: `kubectl -n <env> logs deploy/<service>` or Argo CD → the app → the pod → Logs.
+
+---
+
+## 9. Security in short
+
+- Secrets only in Vault; nothing secret in Git, images or logs. Jenkins' tokens reach it from Vault.
+- Jenkins can't touch `qa` or `prod`: it has no Kubernetes rights there. Only Argo CD deploys, from Git.
+- Argo CD projects keep QA apps in `qa` and prod apps in `prod`. Prod never deletes resources on its own.
+- Network policies: nothing reaches a QA or prod pod except its own namespace, Traefik and Prometheus; QA and prod
+  can't reach each other. The builder answers only build pods. MinIO only backup jobs.
+- App pods run as non-root, without privilege escalation, with all capabilities dropped.
+- The Docker builder is privileged (Docker needs it): it lives alone in `jenkins`, on the worker, behind a network
+  policy. Rootless BuildKit is the stricter replacement once the checks stop needing `docker run`.
+- Volumes are `Retain`: deleting a claim never deletes data.
+
+---
+
+## 10. Adding a service
+
+1. Its Dockerfile under `infrastructure/docker/<name>/`.
+2. `infrastructure/kubernetes/services/<name>/base` (Deployment, Service, kustomization) and `overlays/qa`,
+   `overlays/prod` with an `images:` entry `eagleup-<name>`. The ApplicationSets pick it up by themselves.
+3. An entry in `SERVICES` and `ALL_SERVICES` in the Jenkinsfile.
+4. A route in `envs/base/ingress.yaml` if it is reached from outside.
+
+---
+
+## 11. Troubleshooting
+
+| Symptom                               | Look                                           | Usual cause                                                                                                        |
+| ------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Pods `CreateContainerConfigError`     | `kubectl -n qa describe pod …`                 | `eagleup-secrets` missing: Vault sealed or the operator can't sign in (`kubectl -n qa describe vaultstaticsecret`) |
+| `ImagePullBackOff`                    | `kubectl -n qa describe pod …`                 | tag not pushed, or `dockerhub-pull` missing                                                                        |
+| App `OutOfSync` forever               | Argo CD → app → diff                           | someone changed the cluster by hand (self-heal reverts it) or the overlay doesn't render                           |
+| Jenkins run waits for an agent        | Jenkins → Nodes, `kubectl -n jenkins get pods` | builder not ready, or the agent image can't be pulled                                                              |
+| Everything unavailable after a reboot | `kubectl -n platform get pod vault-0`          | Vault sealed: unseal it                                                                                            |
+| `api` not ready after a release       | `kubectl -n prod logs deploy/api`              | it waits for migrations: `kubectl -n prod logs job/migrator`                                                       |

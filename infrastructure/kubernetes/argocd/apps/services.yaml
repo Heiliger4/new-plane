@@ -32,8 +32,15 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: qa
+      # replica counts may be changed by hand (scaling down for a restore, scaling up under load) without Argo CD
+      # putting them back; Git still sets them when a Deployment is first created
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          jsonPointers: ["/spec/replicas"]
       syncPolicy:
         automated: { prune: true, selfHeal: true }
+        syncOptions: ["RespectIgnoreDifferences=true"]
         retry: { limit: 5, backoff: { duration: 20s, factor: 2, maxDuration: 5m } }
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -67,6 +74,13 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: prod
+      # replica counts may be changed by hand (scaling down for a restore, scaling up under load) without Argo CD
+      # putting them back; Git still sets them when a Deployment is first created
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          jsonPointers: ["/spec/replicas"]
       syncPolicy:
         automated: { prune: false, selfHeal: true }
+        syncOptions: ["RespectIgnoreDifferences=true"]
         retry: { limit: 5, backoff: { duration: 20s, factor: 2, maxDuration: 5m } }
