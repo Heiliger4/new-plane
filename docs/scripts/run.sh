@@ -5,6 +5,7 @@
 #                                RedisInsight, and prints every service's address, port and where its login comes from
 #                                (no passwords). Ctrl+C stops the app processes.
 #                                Jenkins (CI) starts too, in the background: --no-jenkins leaves it off.
+#                                Already running: it says so and stops; --restart stops the app processes first.
 #   ./docs/scripts/run.sh logins the same table with the logins and passwords from Vault, also written to
 #                                docs/scripts/LOCAL-ACCESS.md (git-ignored, readable by you only)
 #   ./docs/scripts/run.sh services [both|eagleup|plane-custom] [--no-secrets]
@@ -168,6 +169,25 @@ fi
 
 # ── run ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 set -e
+# the app's own ports: one copy of the app at a time (a second run.sh would only find them taken)
+APP_PORTS="13000 13001 13002 13100 18000"
+running_here() {
+  local port pid
+  for port in $APP_PORTS; do
+    for pid in $(ss -ltnpH "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2); do
+      case "$(readlink "/proc/$pid/cwd" 2>/dev/null)/" in "$PROJECT_ROOT"/*) return 0 ;; esac
+    done
+  done
+  return 1
+}
+if [[ " $* " == *" --restart "* ]]; then
+  "$PROJECT_ROOT/docs/scripts/stop.sh" --app
+elif running_here; then
+  echo "The app is already running from this folder (ports $APP_PORTS): open the links below, or restart it with"
+  echo "  ./docs/scripts/run.sh --restart      (or stop it with ./docs/scripts/stop.sh)"
+  print_services
+  exit 0
+fi
 if [ ! -f infrastructure/vault/.secrets/init.json ] || [ ! -x apps/api/.venv/bin/python ]; then
   echo "This PC isn't set up yet: run ./docs/scripts/setup.sh first."
   exit 1
@@ -192,7 +212,7 @@ for service in plane-pgadmin plane-redisinsight; do
   ($VAULT_RUN --files docker-stack,api -- $COMPOSE up -d --no-deps "$service") >>"$LOGS/db-browsers.log" 2>&1 &
 done
 # Jenkins (CI) in the background: its first start builds its image (several minutes), and it needs a lot of memory
-if [ "${1:-}" != "--no-jenkins" ]; then
+if [[ " $* " != *" --no-jenkins "* ]]; then
   echo "🧰 Starting Jenkins in the background (log: apps/api/logs/jenkins.log)..."
   python3 infrastructure/jenkins/scripts/start.py >"$LOGS/jenkins.log" 2>&1 &
 fi
@@ -245,6 +265,8 @@ echo ""
 # the web app, Super Admin and the public pages (space); their settings are the same addresses
 # (on this copy's own ports: the package.json scripts name the default ones)
 for app in web:13000 admin:13001 space:13002; do
-  $VAULT_RUN "${app%%:*}" -- pnpm --filter="${app%%:*}" exec react-router dev --port "${app#*:}" --strictPort &
+  # each app's own react-router, not through pnpm: three pnpm runs at once (with the live build's) race on pnpm's
+  # workspace state file and fail with "Unexpected end of JSON input"
+  (cd "apps/${app%%:*}" && exec $VAULT_RUN "${app%%:*}" -- ./node_modules/.bin/react-router dev --port "${app#*:}" --strictPort) &
 done
 wait
