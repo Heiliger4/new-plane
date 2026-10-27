@@ -457,6 +457,8 @@ pipeline {
                                                     --build-arg PIP_DEFAULT_TIMEOUT="${env.PIP_DEFAULT_TIMEOUT}" \
                                                     --build-arg PIP_RETRIES="${env.PIP_RETRIES}" \
                                                     --build-arg NODE_OPTIONS="${env.NODE_NET_OPTIONS}" \
+                                                    --build-arg PNPM_NETWORK_CONCURRENCY=4 \
+                                                    --build-arg PNPM_FETCH_RETRIES=8 \
                                                     -t "${tagFull}" \
                                                     -t "${tagBranch}" \
                                                     ${spec.context}

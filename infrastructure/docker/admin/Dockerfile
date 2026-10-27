@@ -3,6 +3,16 @@ FROM node:22-alpine AS base
 # Extra Node.js options for the build (CI passes a longer connection timeout for slow networks; empty by default)
 ARG NODE_OPTIONS=""
 ENV NODE_OPTIONS=$NODE_OPTIONS
+# pnpm's network settings (CI passes fewer parallel requests and more patient retries for slow networks;
+# the defaults otherwise). Every lockfile entry is checked against the registry, so one dropped request fails
+# the whole install.
+ARG PNPM_NETWORK_CONCURRENCY=16
+ARG PNPM_FETCH_RETRIES=2
+ENV npm_config_network_concurrency=$PNPM_NETWORK_CONCURRENCY \
+    npm_config_fetch_retries=$PNPM_FETCH_RETRIES \
+    npm_config_fetch_retry_mintimeout=10000 \
+    npm_config_fetch_retry_maxtimeout=120000 \
+    npm_config_fetch_timeout=300000
 
 WORKDIR /app
 
