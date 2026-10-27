@@ -78,3 +78,9 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || '3000') + (process.env.LIVE_BASE_PATH || '/live') + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 
 CMD ["node", "apps/live"]
+
+# Which commit this image was built from (CI passes it), so a running image can be traced back to its source
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="eagleup-live" \
+      org.opencontainers.image.source="https://gitlab.com/pauloskidus48/eagleup" \
+      org.opencontainers.image.revision="$REVISION"

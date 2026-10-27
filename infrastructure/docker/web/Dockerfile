@@ -96,3 +96,9 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/ >/dev/null || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]
+
+# Which commit this image was built from (CI passes it), so a running image can be traced back to its source
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="eagleup-web" \
+      org.opencontainers.image.source="https://gitlab.com/pauloskidus48/eagleup" \
+      org.opencontainers.image.revision="$REVISION"

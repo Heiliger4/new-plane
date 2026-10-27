@@ -24,3 +24,9 @@ EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8081/ ; [ $? -ne 4 ] || exit 1
 ENTRYPOINT ["telegram-bot-api", "--http-port=8081", "--dir=/var/lib/telegram-bot-api", "--temp-dir=/tmp"]
+
+# Which commit this image was built from (CI passes it), so a running image can be traced back to its source
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="eagleup-telegram-bot-api" \
+      org.opencontainers.image.source="https://gitlab.com/pauloskidus48/eagleup" \
+      org.opencontainers.image.revision="$REVISION"
