@@ -22,6 +22,8 @@ RULE = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈"
 HEADERS = {
     "mention": "💬  <b>You were mentioned</b>",
     "comment": "🗨  <b>New comment</b>",
+    "comment_edited": "✏️  <b>Comment edited</b>",
+    "comment_deleted": "🗑  <b>Comment deleted</b>",
     "state_change": "🔄  <b>Status changed</b>",
     "issue_completed": "✅  <b>Work item completed</b>",
     "property_change": "✏️  <b>Work item updated</b>",
@@ -82,6 +84,7 @@ def describe(notification):
     actor = notification.triggered_by
     actor_name = _clean(actor.display_name or actor.first_name or actor.email) if actor else "Someone"
     kind = category(notification)
+    header = HEADERS.get(kind, HEADERS["property_change"])
 
     if notification.entity_name == "issue":
         issue = data.get("issue") or {}
@@ -97,6 +100,14 @@ def describe(notification):
             where = "in a comment" if field == "comment" else "in the description"
             line = f"<b>{html.escape(actor_name)}</b> mentioned you {where}"
             excerpt = _html_text(activity.get("new_value"), notification.receiver_id)
+        elif kind == "comment" and activity.get("verb") == "deleted":
+            # the comment is gone: say so, never "New comment"
+            header = HEADERS["comment_deleted"]
+            line = f"<b>{html.escape(actor_name)}</b> deleted a comment"
+        elif kind == "comment" and activity.get("verb") == "updated":
+            header = HEADERS["comment_edited"]
+            line = f"<b>{html.escape(actor_name)}</b> edited a comment"
+            excerpt = _html_text(activity.get("new_value"), notification.receiver_id)
         elif kind == "comment":
             line = f"<b>{html.escape(actor_name)}</b> commented"
             excerpt = _html_text(activity.get("new_value"), notification.receiver_id)
@@ -106,7 +117,9 @@ def describe(notification):
             line = f"<b>{html.escape(actor_name)}</b> moved it to <b>{html.escape(new_value or 'another state')}</b>"
         else:
             label = FIELD_NAMES.get(field, _clean(field).replace("_", " ") or "details")
-            if new_value and old_value and len(new_value) < 80 and len(old_value) < 80:
+            if activity.get("verb") == "deleted":
+                line = f"<b>{html.escape(actor_name)}</b> deleted the {html.escape(label)}"
+            elif new_value and old_value and len(new_value) < 80 and len(old_value) < 80:
                 change = f"{html.escape(old_value)} → <b>{html.escape(new_value)}</b>"
                 line = f"<b>{html.escape(actor_name)}</b> changed the {html.escape(label)}: {change}"
             elif new_value and len(new_value) < 80:
@@ -131,7 +144,7 @@ def describe(notification):
         digest = hashlib.sha256(excerpt.encode()).hexdigest()[:16]
         event = f"{mention.get('kind')}:{notification.entity_identifier}:{mention.get('comment_id') or digest}"
     return {
-        "header": HEADERS.get(kind, HEADERS["property_change"]),
+        "header": header,
         "line": line,
         "place": place,
         "excerpt": _shorten(excerpt),

@@ -367,6 +367,9 @@ def notifications(
                         ).exists()
                     ):
                         send_email = True
+                    elif issue_activity.get("field") == "comment" and issue_activity.get("verb") == "deleted":
+                        # a deleted comment has no text to send; the email would read "None"
+                        send_email = False
                     elif issue_activity.get("field") == "comment" and preference.comment:
                         send_email = True
                     elif preference.property_change:

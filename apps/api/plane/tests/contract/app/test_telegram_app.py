@@ -611,6 +611,64 @@ class TestTelegramV2:
         )
 
     @pytest.mark.django_db
+    def test_edited_and_deleted_comments_are_not_new_comments(self, team, telegram):
+        from plane.db.models import EmailNotificationLog, IssueSubscriber
+
+        hana, admin = team["hana"], team["admin"]
+        connect(hana, 777001)
+        issue = issue_for(team)
+        # hana follows the work item (as people mentioned in its comments do)
+        IssueSubscriber.objects.create(issue=issue, project=team["project"], subscriber=hana)
+        assert (
+            client_for(admin)
+            .patch(
+                f"/api/workspaces/{team['workspace'].slug}/notification-settings/",
+                {"policy": {"telegram": {"comment": True}}},
+                format="json",
+            )
+            .status_code
+            == 200
+        )
+        comment_id = str(uuid.uuid4())
+
+        def comment_event(verb, new_value=None, old_value=None):
+            activity = {
+                "id": str(uuid.uuid4()),
+                "verb": verb,
+                "field": "comment",
+                "actor_id": str(admin.id),
+                "new_value": new_value,
+                "old_value": old_value,
+                "issue_comment": comment_id,
+                "issue_detail": {"id": str(issue.id)},
+                "comment": f"{verb} the comment",
+            }
+            before = len(telegram.sent)
+            notifications(
+                type=f"comment.activity.{verb}",
+                issue_id=str(issue.id),
+                project_id=str(team["project"].id),
+                actor_id=str(admin.id),
+                subscriber=False,
+                issue_activities_created=json.dumps([activity]),
+                requested_data=None,
+                current_instance=None,
+            )
+            assert len(telegram.sent) == before + 1
+            return telegram.sent[-1]["text"]
+
+        text = comment_event("created", "<p>Paid the vendor</p>")
+        assert "New comment" in text and "commented" in text and "Paid the vendor" in text
+        text = comment_event("updated", "<p>Paid both vendors</p>", "<p>Paid the vendor</p>")
+        assert "Comment edited" in text and "edited a comment" in text and "Paid both vendors" in text
+        assert "New comment" not in text
+        text = comment_event("deleted")
+        assert "Comment deleted" in text and "deleted a comment" in text
+        assert "New comment" not in text and "None" not in text
+        # a deleted comment has nothing to email
+        assert not EmailNotificationLog.objects.filter(receiver=hana, data__issue_activity__verb="deleted").exists()
+
+    @pytest.mark.django_db
     def test_the_bot_menu_and_descriptions_are_set(self, team, telegram):
         from plane.utils.telegram.updates import configure_bot
 
