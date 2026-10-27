@@ -112,10 +112,10 @@ four identical classes are imported from the copies), the `throttle_failure_view
 "move from another module" branch of the public API module work item route (its id comparison never matches, so
 work items are added to the module and stay in their other modules, as in the app).
 
-**Development-only tools to remove later.** `create_dummy_data` with `bgtasks/dummy_data_task.py` (demo data) and
+**Development-only tools to remove later.** `create_dummy_data` with `seed/tasks/dummy_data.py` (demo data) and
 `export_postman_collection` (the Postman collection in `docs/api/postman`) are kept for now because they're useful
 while developing; nothing in production uses them. Remove them before going live (and their tests in
-`tests/unit/test_operator_commands.py`, plus the Postman test that CI deselects).
+`seed/tests/test_dummy_data.py` and `tests/unit/test_operator_commands.py`, plus the Postman test that CI deselects).
 
 Some lines will never run in tests on purpose: `except` branches for a dropped database or network connection and
 code paths for services we don't run (cloud storage providers). Plain 100 % is not a goal; the goal is that

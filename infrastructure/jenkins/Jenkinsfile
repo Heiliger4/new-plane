@@ -12,10 +12,14 @@
 // so files it writes stay removable. Each stage runs even when an earlier one failed, so one build shows every
 // problem.
 
-def check(String name, Closure body) {
+// A stage that may take at most `minutes`: one that hangs (a stalled download) fails on its own, and the build goes on
+// to the next check instead of waiting for the whole build's time limit.
+def check(String name, int minutes, Closure body) {
   stage(name) {
     catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-      body()
+      timeout(time: minutes, unit: 'MINUTES') {
+        body()
+      }
     }
   }
 }
@@ -40,6 +44,11 @@ pipeline {
     PYTHON = 'python:3.12-bookworm'
     // download caches kept between builds (in the Jenkins home, outside the workspace)
     CACHE = "${env.JENKINS_HOME}/caches"
+    // this machine's connection: the default Alpine mirror (dl-cdn) is very slow from here, this one isn't; and PyPI
+    // answers slowly, so pip waits longer and retries (images and checks stay exactly the same)
+    APK_MIRROR = 'https://mirrors.edge.kernel.org/alpine'
+    PIP_DEFAULT_TIMEOUT = '120'
+    PIP_RETRIES = '10'
   }
 
   stages {
@@ -52,7 +61,7 @@ pipeline {
     stage('Checks') {
       steps {
         script {
-          check('Secrets (Gitleaks)') {
+          check('Secrets (Gitleaks)', 15) {
             sh '''
               docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" "$GITLEAKS" \
                 git /repo --redact --no-banner -c /repo/security/config/gitleaks.toml --exit-code 1
@@ -61,7 +70,7 @@ pipeline {
             '''
           }
 
-          check('Code scanning (Semgrep)') {
+          check('Code scanning (Semgrep)', 30) {
             sh '''
               docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SEMGREP_SEND_METRICS=off \
                 -v "$WORKSPACE:/src" -w /src "$SEMGREP" sh -c '
@@ -74,7 +83,7 @@ pipeline {
             '''
           }
 
-          check('Dependencies and Dockerfiles (Trivy)') {
+          check('Dependencies and Dockerfiles (Trivy)', 45) {
             // --timeout: the first run downloads the vulnerability database (cached for later builds), which takes
             // longer than Trivy's default 5 minutes on a slow connection
             sh '''
@@ -88,7 +97,7 @@ pipeline {
             '''
           }
 
-          check('JS dependencies (pnpm audit)') {
+          check('JS dependencies (pnpm audit)', 30) {
             sh '''
               docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
                 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -v "$CACHE/corepack:/corepack" \
@@ -96,9 +105,9 @@ pipeline {
             '''
           }
 
-          check('Python dependencies and SAST (pip-audit, Bandit)') {
+          check('Python dependencies and SAST (pip-audit, Bandit)', 45) {
             sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache \
+              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache -e PIP_DEFAULT_TIMEOUT -e PIP_RETRIES \
                 -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
                   python -m venv /tmp/venv && . /tmp/venv/bin/activate &&
                   # pip-audit checks everything installed, including the old pip that comes with the image: update it first
@@ -109,15 +118,15 @@ pipeline {
             '''
           }
 
-          check('API lint (Ruff)') {
+          check('API lint (Ruff)', 20) {
             sh '''
-              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache \
+              docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache -e PIP_DEFAULT_TIMEOUT -e PIP_RETRIES \
                 -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
                   python -m venv /tmp/venv && /tmp/venv/bin/pip install -q ruff==0.9.7 && /tmp/venv/bin/ruff check apps/api'
             '''
           }
 
-          check('Web: format, lint, types, translations') {
+          check('Web: format, lint, types, translations', 60) {
             sh '''
               docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
                 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e NODE_OPTIONS=--max-old-space-size=4096 \
@@ -134,16 +143,17 @@ pipeline {
             '''
           }
 
-          check('API image (Trivy)') {
+          check('API image (Trivy)', 60) {
             sh '''
-              docker build --progress=plain -f apps/api/Dockerfile.api -t eaglelion-api:ci apps/api
+              docker build --progress=plain --build-arg APK_MIRROR="$APK_MIRROR" -f apps/api/Dockerfile.api \
+                -t eaglelion-api:ci apps/api
               docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$WORKSPACE:/repo" \
                 -v "$CACHE/trivy:/cache" "$TRIVY" image --cache-dir /cache --timeout 30m --severity HIGH,CRITICAL --ignore-unfixed \
                 --ignorefile /repo/security/config/trivyignore.yaml --exit-code 1 eaglelion-api:ci
             '''
           }
 
-          check('Backend tests and coverage') {
+          check('Backend tests and coverage', 90) {
             try {
               sh '''
                 # the example settings only (no secrets): the test stack is isolated and thrown away
@@ -153,10 +163,11 @@ pipeline {
                 # the whole backend suite, including the security regression tests (access rules, every route
                 # called by outsiders, sign-in, two-factor, encryption). Coverage may only go up: raise the floor
                 # when it does, never lower it. The Postman test needs the docs folder, which isn't in the image.
+                # The seed app (seed/, mounted by test.yml) was part of plane before and still counts.
                 docker compose -f infrastructure/docker/compose/test.yml run --no-deps --rm \
                   -e COVERAGE_FILE=/tmp/.coverage api-tests pytest -q -p no:cacheprovider --create-db \
                   --deselect plane/tests/contract/app/test_postman_collection_app.py \
-                  --cov=plane --cov-report=term:skip-covered --cov-fail-under=94
+                  --cov=plane --cov=seed --cov-report=term:skip-covered --cov-fail-under=94
               '''
             } finally {
               sh 'docker compose -f infrastructure/docker/compose/test.yml down -v || true; rm -f apps/api/.env'

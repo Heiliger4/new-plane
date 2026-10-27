@@ -18,7 +18,9 @@
     "check:format": "turbo run check:format",
     "check:types": "turbo run check:types",
     "prepare": "husky",
-    "doctor": "npx react-doctor@latest"
+    "doctor": "npx react-doctor@latest",
+    "seed": "./seed/run.sh",
+    "seed:cleanup": "./seed/cleanup.sh"
   },
   "devDependencies": {
     "husky": "catalog:",

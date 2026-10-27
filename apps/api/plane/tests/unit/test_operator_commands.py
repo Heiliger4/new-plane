@@ -366,38 +366,6 @@ class TestTelegram:
 @pytest.mark.unit
 class TestDevelopmentTools:
     @pytest.mark.django_db
-    def test_demo_data_generator(self, create_user):
-        from plane.bgtasks.dummy_data_task import create_dummy_data
-
-        workspace = Workspace.objects.create(name="Demo", slug="demo-ws", owner=create_user)
-        WorkspaceMember.objects.create(workspace=workspace, member=create_user, role=20)
-        create_dummy_data(
-            slug="demo-ws",
-            email=create_user.email,
-            members=[],
-            issue_count=6,
-            cycle_count=2,
-            module_count=2,
-            pages_count=2,
-            intake_issue_count=2,
-        )
-        project = Project.objects.get(workspace=workspace)
-        assert Issue.all_objects.filter(project=project).count() >= 6
-
-    @pytest.mark.django_db
-    def test_demo_data_command(self, create_user):
-        with mock.patch("plane.bgtasks.dummy_data_task.create_dummy_data") as make:
-            out = run(
-                "create_dummy_data",
-                inputs=["Demo", "demo-cmd", create_user.email, "", "1", "3", "1", "1", "1", "1"],
-            )
-        assert "pushed" in out
-        make.assert_called_once()
-        assert Workspace.objects.filter(slug="demo-cmd").exists()
-        assert "already exists" in run("create_dummy_data", inputs=["Demo", "demo-cmd"])
-        assert "required" in run("create_dummy_data", inputs=["Demo", ""])
-
-    @pytest.mark.django_db
     def test_postman_export_writes_a_valid_collection(self, tmp_path):
         run("export_postman_collection", out=str(tmp_path))
         collection = json.loads((tmp_path / "Eaglelion-API.postman_collection.json").read_text())

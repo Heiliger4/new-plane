@@ -20,9 +20,9 @@ from plane.db.models import AwardImage, Issue, KPICalculationRun, KPIMemberRatin
 from plane.db.models.kpi_framework import KPICalculationStatus
 from plane.utils.kpi_framework.engine import month_bounds
 
-from . import _demo_workspaces_data as data
-from ._profile_pictures import PORTRAITS, download_portrait
-from ._seed_images import face_avatar_png, medal_png
+from seed.data import demo_workspaces as data
+from seed.lib.profile_pictures import PORTRAITS, download_portrait
+from seed.lib.images import face_avatar_png, medal_png
 
 # More free stock portraits once the curated photos run out, so nobody shares a face
 EXTRA_PORTRAIT_URL = "https://randomuser.me/api/portraits/{group}/{number}.jpg"

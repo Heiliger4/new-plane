@@ -53,12 +53,12 @@ def read_seed_file(filename):
     Returns:
         dict: Contents of the JSON file
     """
-    file_path = os.path.join(settings.SEED_DIR, "data", filename)
+    file_path = os.path.join(settings.SEED_DIR, filename)
     try:
         with open(file_path, "r") as file:
             return json.load(file)
     except FileNotFoundError:
-        logger.error(f"Seed file {filename} not found in {settings.SEED_DIR}/data")
+        logger.error(f"Seed file {filename} not found in {settings.SEED_DIR}")
         return None
     except json.JSONDecodeError:
         logger.error(f"Error decoding JSON from {filename}")
@@ -86,7 +86,7 @@ def create_project_and_member(workspace: Workspace, bot_user: User) -> Dict[int,
     projects_map: Dict[int, uuid.UUID] = {}
 
     if not project_seeds:
-        logger.warning("Task: workspace_seed_task -> No project seeds found. Skipping project creation.")
+        logger.warning("Task: workspace_seed -> No project seeds found. Skipping project creation.")
         return projects_map
 
     for project_seed in project_seeds:
@@ -165,7 +165,7 @@ def create_project_and_member(workspace: Workspace, bot_user: User) -> Dict[int,
         )
         # update map
         projects_map[project_id] = project.id
-        logger.info(f"Task: workspace_seed_task -> Project {project_id} created")
+        logger.info(f"Task: workspace_seed -> Project {project_id} created")
 
     return projects_map
 
@@ -201,7 +201,7 @@ def create_project_states(
         )
         state.save(created_by_id=bot_user.id, disable_auto_set_user=True)
         state_map[state_id] = state.id
-        logger.info(f"Task: workspace_seed_task -> State {state_id} created")
+        logger.info(f"Task: workspace_seed -> State {state_id} created")
     return state_map
 
 
@@ -235,7 +235,7 @@ def create_project_labels(
         label.save(created_by_id=bot_user.id, disable_auto_set_user=True)
         label_map[label_id] = label.id
 
-        logger.info(f"Task: workspace_seed_task -> Label {label_id} created")
+        logger.info(f"Task: workspace_seed -> Label {label_id} created")
     return label_map
 
 
@@ -268,7 +268,7 @@ def create_project_issues(
         # get the values
         for field in required_fields:
             if field not in issue_seed:
-                logger.error(f"Task: workspace_seed_task -> Required field '{field}' missing in issue seed")
+                logger.error(f"Task: workspace_seed -> Required field '{field}' missing in issue seed")
                 continue
 
         # get the values
@@ -335,7 +335,7 @@ def create_project_issues(
                     created_by_id=bot_user.id,
                 )
 
-        logger.info(f"Task: workspace_seed_task -> Issue {issue_id} created")
+        logger.info(f"Task: workspace_seed -> Issue {issue_id} created")
     return
 
 
@@ -371,7 +371,7 @@ def create_pages(workspace: Workspace, project_map: Dict[int, uuid.UUID], bot_us
 
         page.save(created_by_id=bot_user.id, disable_auto_set_user=True)
 
-        logger.info(f"Task: workspace_seed_task -> Page {page_id} created")
+        logger.info(f"Task: workspace_seed -> Page {page_id} created")
         if page_seed.get("project_id") and page_seed.get("type") == "PROJECT":
             project_page = ProjectPage(
                 workspace_id=workspace.id,
@@ -381,7 +381,7 @@ def create_pages(workspace: Workspace, project_map: Dict[int, uuid.UUID], bot_us
                 updated_by_id=bot_user.id,
             )
             project_page.save(created_by_id=bot_user.id, disable_auto_set_user=True)
-            logger.info(f"Task: workspace_seed_task -> Project Page {page_id} created")
+            logger.info(f"Task: workspace_seed -> Project Page {page_id} created")
     return
 
 
@@ -432,7 +432,7 @@ def create_cycles(workspace: Workspace, project_map: Dict[int, uuid.UUID], bot_u
         cycle.save(created_by_id=bot_user.id, disable_auto_set_user=True)
 
         cycle_map[cycle_id] = cycle.id
-        logger.info(f"Task: workspace_seed_task -> Cycle {cycle_id} created")
+        logger.info(f"Task: workspace_seed -> Cycle {cycle_id} created")
     return cycle_map
 
 
@@ -467,7 +467,7 @@ def create_modules(workspace: Workspace, project_map: Dict[int, uuid.UUID], bot_
         )
         module.save(created_by_id=bot_user.id, disable_auto_set_user=True)
         module_map[module_id] = module.id
-        logger.info(f"Task: workspace_seed_task -> Module {module_id} created")
+        logger.info(f"Task: workspace_seed -> Module {module_id} created")
     return module_map
 
 
@@ -511,7 +511,7 @@ def workspace_seed(workspace_id: uuid.UUID) -> None:
         workspace_id: ID of the workspace to seed
     """
     try:
-        logger.info(f"Task: workspace_seed_task -> Seeding workspace {workspace_id}")
+        logger.info(f"Task: workspace_seed -> Seeding workspace {workspace_id}")
         # Get the workspace
         workspace = Workspace.objects.get(id=workspace_id)
 
@@ -561,8 +561,8 @@ def workspace_seed(workspace_id: uuid.UUID) -> None:
         # create project pages
         create_pages(workspace, project_map, bot_user)
 
-        logger.info(f"Task: workspace_seed_task -> Workspace {workspace_id} seeded successfully")
+        logger.info(f"Task: workspace_seed -> Workspace {workspace_id} seeded successfully")
         return
     except Exception as e:
-        logger.error(f"Task: workspace_seed_task -> Failed to seed workspace {workspace_id}: {str(e)}")
+        logger.error(f"Task: workspace_seed -> Failed to seed workspace {workspace_id}: {str(e)}")
         raise e

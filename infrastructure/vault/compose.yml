@@ -1,5 +1,6 @@
 # HashiCorp Vault for Eaglelion. Start (and unseal) it with: python3 infrastructure/vault/scripts/start.py
-name: eaglelion-vault
+# This project's own Vault (project eagleup-vault, own volumes, port 18200), apart from any other copy's Vault.
+name: eagleup-vault
 
 services:
   vault:
@@ -7,7 +8,7 @@ services:
     command: server
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8200:8200" # this machine only; never published on the network or through a tunnel
+      - "127.0.0.1:18200:8200" # this machine only; never published on the network or through a tunnel
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
     volumes:

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import useSWR from "swr";
 import { observer } from "mobx-react";
 import { useSearchParams } from "next/navigation";
 // plane imports
@@ -15,11 +16,14 @@ import {
 // hooks
 import { useOAuthConfig } from "@/hooks/oauth";
 import { useInstance } from "@/hooks/store/use-instance";
+import { WorkspaceService } from "@/services/workspace.service";
 // local imports
 import { TermsAndConditions } from "../terms-and-conditions";
 import { AuthBanner } from "./auth-banner";
 import { AuthHeader, AuthHeaderBase } from "./auth-header";
 import { AuthFormRoot } from "./form-root";
+
+const workspaceService = new WorkspaceService();
 
 type TAuthRoot = {
   authMode: EAuthModes;
@@ -32,6 +36,7 @@ export const AuthRoot = observer(function AuthRoot(props: TAuthRoot) {
   const emailParam = searchParams.get("email");
   const invitation_id = searchParams.get("invitation_id");
   const workspaceSlug = searchParams.get("slug");
+  const invitationToken = searchParams.get("token");
   const error_code = searchParams.get("error_code");
   // props
   const { authMode: currentAuthMode } = props;
@@ -51,6 +56,24 @@ export const AuthRoot = observer(function AuthRoot(props: TAuthRoot) {
   useEffect(() => {
     if (!authMode && currentAuthMode) setAuthMode(currentAuthMode);
   }, [currentAuthMode, authMode]);
+
+  // signing up from a workspace invitation: its address, fixed, and straight to choosing a password (the link in the
+  // invitation email proves the address, so no emailed code is needed)
+  const isInvitedSignUp =
+    currentAuthMode === EAuthModes.SIGN_UP && !!invitation_id && !!workspaceSlug && !!invitationToken;
+  const { data: invitation } = useSWR(
+    isInvitedSignUp ? `SIGN_UP_INVITATION_${invitation_id}` : null,
+    isInvitedSignUp
+      ? () => workspaceService.getWorkspaceInvitation(workspaceSlug, invitation_id, invitationToken)
+      : null,
+    { revalidateOnFocus: false }
+  );
+  useEffect(() => {
+    if (invitation && !invitation.responded_at) {
+      setEmail(invitation.email);
+      setAuthStep(EAuthSteps.PASSWORD);
+    }
+  }, [invitation]);
 
   useEffect(() => {
     if (error_code && authMode) {
@@ -142,6 +165,11 @@ export const AuthRoot = observer(function AuthRoot(props: TAuthRoot) {
           setAuthStep={setAuthStep}
           setErrorInfo={setErrorInfo}
           currentAuthMode={currentAuthMode}
+          invitation={
+            invitation && !invitation.responded_at && invitation_id && invitationToken
+              ? { id: invitation_id, token: invitationToken }
+              : undefined
+          }
         />
       )}
       <TermsAndConditions authType={authMode} />

@@ -261,4 +261,34 @@ Each record: the context, the decision, and what it costs us.
 - **Consequences:** emails show the brand in every client without loading anything from a server, at the cost of a
   few kilobytes per email.
 
+### ADR-11: No self sign-up; admins create accounts
+
+- **Context:** new members should only join through an admin, not by registering themselves on the web app or the
+  public site (`/spaces`).
+- **Decision:** the server refuses to create an account unless the address has a pending workspace invitation, and
+  never on the public site, whatever Super Admin's `ENABLE_SIGNUP` says (`signup_allowed` in
+  `plane/authentication/signup_verification.py`, used by every sign-up path: password, emailed code, OAuth). Admins
+  create accounts with "Create account directly" (`docs/features/admin-user-creation`). The public site only signs in;
+  Super Admin shows sign-up as closed instead of a toggle. Answers stay the same for every address (no account
+  disclosure).
+- **Consequences:** an invited person without an account can still make it to accept the invitation (web `/sign-up`);
+  everyone else gets their account from an admin.
+
+### ADR-12: `eagleup` runs apart from the older copy, starting empty
+
+- **Context:** the stack ran under the old project name `plane-custom` and shared its containers, volumes, Vault and
+  Jenkins with an older copy of the project (`/home/zero/Videos/plane-custom`), so the two couldn't run at once and a
+  change in one reached the other.
+- **Decision:** everything of this copy has its own name and ports. The compose project is `eagleup` (containers and
+  volumes `eagleup_*`, starting with an empty database and bucket); Vault is `eagleup-vault` on 18200 with its own keys
+  (`infrastructure/vault/.secrets/`); Jenkins is `eagleup-jenkins` on 18080, reading the repo at `/repos/eagleup.git`.
+  The app runs on the host as before, on 13000 (web), 13001 (Super Admin), 13002 (space), 13100 (live) and 18000
+  (API); the containers on 15433, 16379, 25672/25673, 19000/19090, 15050 and 15540. `stop.sh` stops only this copy's
+  processes and containers, and Vault only with `--with-vault`. The settings were copied once from the older copy's
+  Vault (`infrastructure/vault/scripts/copy-env.py`, which only reads it), with the ports moved and the Telegram bot
+  token left empty: one token polled by two copies makes both fail.
+- **Consequences:** both copies run side by side. The old `plane-custom_*` volumes, Vault and Jenkins stay as they were.
+  A new install sets up Super Admin at `/super-admin/` first; the demo data comes from `seed/run.sh`. The Telegram bot
+  needs this copy's own bot token in Vault (api: `TELEGRAM_BOT_TOKEN`).
+
 Add a record here for each new decision: context, decision, consequences.

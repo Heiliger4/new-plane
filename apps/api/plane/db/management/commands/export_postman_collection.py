@@ -82,6 +82,8 @@ if (pm.response.headers.get("X-Response-Encrypted") === "true") {
   const keyB64 = pm.environment.get("responseEncryptionKey");
   pm.test("a response key is configured", () => pm.expect(keyB64, "set responseEncryptionKey").to.be.a("string"));
 
+  // Node-forge's API: the IV (the response nonce) is passed to decipher.start below
+  // nosemgrep: javascript.node-crypto.security.create-de-cipher-no-iv.create-de-cipher-no-iv
   const decipher = forge.cipher.createDecipher("AES-GCM", forge.util.decode64(keyB64));
   decipher.start({
     iv: forge.util.decode64(envelope.nonce),

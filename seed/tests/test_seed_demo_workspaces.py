@@ -11,8 +11,6 @@ from django.apps import apps
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 
-from plane.db.management.commands import _demo_workspaces_data as data
-from plane.db.management.commands.seed_demo_workspaces import Command
 from plane.bgtasks.kpi_framework_task import run_kpi_calculation
 from plane.db.models import (
     AwardImage,
@@ -32,9 +30,11 @@ from plane.db.models import (
 from plane.license.models import Instance, InstanceAdmin
 from plane.utils.kpi_framework.awards import employee_of_the_month
 
+from seed.data import demo_workspaces as data
+from seed.lib import credentials
+from seed.management.commands.seed_demo_workspaces import Command
+
 SEEDED_APPS = ("db", "license")
-# a test value meeting the password policy; never a real password
-TEST_PASSWORD = "Demo-Seed-Passw0rd!"
 ALL_PEOPLE = data.EAGLELION["people"] + data.STAR_PAY["people"]
 
 
@@ -60,12 +60,6 @@ def owner(db):
     return user
 
 
-@pytest.fixture
-def passwords(monkeypatch):
-    for first_name, last_name, *_ in ALL_PEOPLE:
-        monkeypatch.setenv(data.password_setting(data.email(first_name, last_name)), TEST_PASSWORD)
-
-
 @pytest.fixture(autouse=True)
 def outside_world():
     """No internet, object storage or background worker in tests: photos are fake, uploads succeed, and the KPI
@@ -73,9 +67,9 @@ def outside_world():
     uploaded = mock.Mock(status_code=204)
     photo = mock.Mock(status_code=200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8jpeg")
     with (
-        mock.patch("plane.db.management.commands._demo_performance.download_portrait", return_value=b"\xff\xd8jpeg"),
-        mock.patch("plane.db.management.commands._demo_performance.requests.get", return_value=photo),
-        mock.patch("plane.db.management.commands._demo_performance.requests.post", return_value=uploaded) as post,
+        mock.patch("seed.lib.demo_performance.download_portrait", return_value=b"\xff\xd8jpeg"),
+        mock.patch("seed.lib.demo_performance.requests.get", return_value=photo),
+        mock.patch("seed.lib.demo_performance.requests.post", return_value=uploaded) as post,
         mock.patch(
             "plane.app.views.kpi_framework.workspace.run_kpi_calculation.delay",
             side_effect=lambda run_id, payload: run_kpi_calculation(run_id, payload),
@@ -103,30 +97,17 @@ class TestDemoSeedData:
         assert all(email.endswith("@demo.eaglelion.test") for email in emails)
         assert len(set(emails)) == len(emails)
 
-    def test_list_accounts_prints_setting_names_only(self):
-        out = StringIO()
-        call_command("seed_demo_workspaces", list_accounts=True, stdout=out)
-        lines = out.getvalue().split()
-        assert len(lines) == len(ALL_PEOPLE)
-        assert all(line.startswith("SEED_PASSWORD_") for line in lines)
-        assert "SEED_PASSWORD_ABEL_MEKONNEN" in lines
-
 
 @pytest.mark.unit
 @pytest.mark.django_db
 class TestSeedDemoWorkspaces:
-    def test_needs_the_instance_owner(self, db, passwords):
+    def test_needs_the_instance_owner(self, db):
         before = row_counts()
         with pytest.raises(CommandError, match="Super Admin"):
             run_seed()
         assert row_counts() == before
 
-    def test_a_missing_password_stops_before_any_account_is_made(self, owner):
-        with pytest.raises(CommandError, match="seed-demo"):
-            run_seed()
-        assert not User.objects.filter(email__endswith=f"@{data.DEMO_DOMAIN}").exists()
-
-    def test_seeds_both_workspaces_through_the_api(self, owner, passwords):
+    def test_seeds_both_workspaces_through_the_api(self, owner):
         run_seed()
 
         eaglelion = Workspace.objects.get(slug=data.EAGLELION["slug"])
@@ -139,11 +120,16 @@ class TestSeedDemoWorkspaces:
         }
         assert list(Project.objects.filter(workspace=star_pay).values_list("identifier", flat=True)) == ["SPW"]
 
-        # accounts: hashed temporary passwords to be changed at first sign-in, never plain text
+        # accounts: hashed temporary passwords to be changed at first sign-in; the plain ones only in credentials.md
+        accounts = credentials.load()
         for first_name, last_name, *_ in ALL_PEOPLE:
             user = User.objects.get(email=data.email(first_name, last_name))
+            password = accounts[user.email]["Password"]
             assert user.is_password_change_required
-            assert user.password != TEST_PASSWORD and user.check_password(TEST_PASSWORD)
+            assert user.password != password and user.check_password(password)
+        assert accounts[data.email("Abel", "Mekonnen")]["Workspaces"] == data.EAGLELION["slug"]
+        assert data.STAR_PAY["slug"] in accounts[data.email("Rediet", "Mulugeta")]["Workspaces"]
+        assert data.OWNER_EMAIL not in accounts  # the owner's own account is never given a password
 
         # least privilege: only the intended people are workspace admins
         admins = set(
@@ -172,7 +158,7 @@ class TestSeedDemoWorkspaces:
         assert data.email("Abel", "Mekonnen") not in star_pay_people
         assert not GlobalTeam.objects.filter(workspace=star_pay, name="Quality Assurance").exists()
 
-    def test_project_maturity(self, owner, passwords):
+    def test_project_maturity(self, owner):
         run_seed()
 
         def done_share(identifier):
@@ -188,7 +174,7 @@ class TestSeedDemoWorkspaces:
         assert Cycle.objects.filter(project__identifier="CBESA", start_date__lte=now, end_date__gte=now).count() == 1
         assert not Cycle.objects.filter(project__identifier="TLTV", end_date__lt=now).exists()
 
-    def test_running_again_changes_nothing(self, owner, passwords):
+    def test_running_again_changes_nothing(self, owner):
         run_seed()
         before = row_counts()
 
@@ -196,7 +182,7 @@ class TestSeedDemoWorkspaces:
 
         assert row_counts() == before
 
-    def test_profile_pictures_and_spotlight(self, owner, passwords, outside_world):
+    def test_profile_pictures_and_spotlight(self, owner, outside_world):
         run_seed()
 
         for first_name, last_name, *_ in ALL_PEOPLE:
@@ -217,7 +203,7 @@ class TestSeedDemoWorkspaces:
         assert WorkspaceMember.objects.get(workspace=eaglelion, member=owner).role == 20
         assert GlobalTeam.objects.get(workspace=eaglelion, name="Product Management").is_default
 
-    def test_kpi_scores_come_from_the_engine(self, owner, passwords):
+    def test_kpi_scores_come_from_the_engine(self, owner):
         run_seed()
         eaglelion = Workspace.objects.get(slug=data.EAGLELION["slug"])
 
@@ -239,7 +225,7 @@ class TestSeedDemoWorkspaces:
         assert all(entry["winner"] is not None for entry in winners)
         assert {entry["global_team"].name for entry in winners} == {name for name, *_ in data.DEPARTMENTS}
 
-    def test_no_media_skips_pictures_only(self, owner, passwords, outside_world):
+    def test_no_media_skips_pictures_only(self, owner, outside_world):
         call_command("seed_demo_workspaces", no_media=True, stdout=StringIO())
 
         assert outside_world.call_count == 0

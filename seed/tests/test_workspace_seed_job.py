@@ -2,8 +2,9 @@
 
 import pytest
 
-from plane.bgtasks.workspace_seed_task import read_seed_file, workspace_seed
 from plane.db.models import Cycle, Issue, IssueView, Label, Module, Page, Project, State, User, WorkspaceMember
+
+from seed.tasks.workspace_seed import read_seed_file, workspace_seed
 
 
 @pytest.mark.unit
@@ -43,7 +44,7 @@ class TestStarterContent:
         from django.conf import settings
 
         outside = re.compile(r"https?://(?!www\.w3\.org/)")  # the SVG namespace is a name, never fetched
-        for path in sorted(Path(settings.SEED_DIR, "data").glob("*.json")):
+        for path in sorted(Path(settings.SEED_DIR).glob("*.json")):
             text = path.read_text()
             assert not outside.search(text), f"{path.name} links to an outside server"
             assert not re.search(r"\bPlane\b", text), f"{path.name} still says Plane"

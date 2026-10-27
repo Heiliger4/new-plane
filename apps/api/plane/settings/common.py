@@ -1,6 +1,7 @@
 """Global Settings"""
 
 # Python imports
+import importlib.util
 import ipaddress
 import logging
 import os
@@ -108,6 +109,14 @@ INSTALLED_APPS = [
     "corsheaders",
     "django_celery_beat",
 ]
+
+# The development and demo seed commands live in the repository's seed/ folder, outside this app: they are installed
+# only where that folder is importable (local and test runs), never in the production image built from apps/api
+_seed_spec = importlib.util.find_spec("seed")
+# a real package, not the empty mount point Docker leaves in apps/api/seed (a namespace package has no origin)
+SEED_INSTALLED = _seed_spec is not None and _seed_spec.origin is not None
+if SEED_INSTALLED:
+    INSTALLED_APPS.append("seed")
 
 # Middlewares
 MIDDLEWARE = [
@@ -378,8 +387,6 @@ CELERY_IMPORTS = (
     "plane.bgtasks.file_asset_task",
     "plane.bgtasks.email_notification_task",
     "plane.bgtasks.cleanup_task",
-    # management tasks
-    "plane.bgtasks.dummy_data_task",
     # issue version tasks
     "plane.bgtasks.issue_version_sync",
     "plane.bgtasks.issue_description_version_sync",
@@ -398,6 +405,9 @@ CELERY_IMPORTS = (
     # project release tasks
     "plane.bgtasks.release_task",
 )
+if SEED_INSTALLED:
+    # the demo-data generator behind seed's create_dummy_data command, and a new workspace's starter content
+    CELERY_IMPORTS += ("seed.tasks.dummy_data", "seed.tasks.workspace_seed")
 
 FILE_SIZE_LIMIT = int(os.environ.get("FILE_SIZE_LIMIT", 5242880))
 
@@ -631,7 +641,8 @@ SCRIPT_CAPABLE_MIME_TYPES: frozenset[str] = frozenset(
 )
 
 # Seed directory path
-SEED_DIR = os.path.join(BASE_DIR, "seeds")
+# the starter content a new workspace gets (the seed app's workspace sample data); None without the seed app
+SEED_DIR = os.path.join(os.path.dirname(_seed_spec.origin), "data", "workspace") if SEED_INSTALLED else None
 
 ENABLE_DRF_SPECTACULAR = os.environ.get("ENABLE_DRF_SPECTACULAR", "0") == "1"
 

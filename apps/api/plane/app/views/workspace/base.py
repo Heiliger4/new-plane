@@ -14,6 +14,7 @@ from django.db.models.functions import Cast, ExtractDay, ExtractWeek
 
 
 # Django imports
+from django.conf import settings
 from django.http import HttpResponse
 from django.utils import timezone
 
@@ -44,9 +45,14 @@ from plane.db.models import (
 from plane.app.permissions import ROLE, allow_permission
 from plane.utils.constants import RESTRICTED_WORKSPACE_SLUGS
 from plane.license.utils.instance_value import get_configuration_value
-from plane.bgtasks.workspace_seed_task import workspace_seed
 from plane.utils.url import contains_url
 from plane.utils.csv_utils import sanitize_csv_row
+
+# a new workspace's starter content comes from the seed app (seed/), which the production image doesn't have
+if settings.SEED_INSTALLED:
+    from seed.tasks.workspace_seed import workspace_seed
+else:
+    workspace_seed = None
 
 
 class WorkSpaceViewSet(BaseViewSet):
@@ -141,7 +147,8 @@ class WorkSpaceViewSet(BaseViewSet):
                 data["total_members"] = total_members
                 data["role"] = 20
 
-                workspace_seed.delay(serializer.data["id"])
+                if workspace_seed is not None:
+                    workspace_seed.delay(serializer.data["id"])
 
                 return Response(data, status=status.HTTP_201_CREATED)
             return Response(

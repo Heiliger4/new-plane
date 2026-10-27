@@ -5,7 +5,7 @@ from django.core.management.base import BaseCommand
 from plane.db.models import User
 from plane.settings.storage import S3Storage
 
-from ._profile_pictures import PortraitPicker, give_picture, has_generated_or_no_avatar
+from seed.lib.profile_pictures import PortraitPicker, give_picture, has_generated_or_no_avatar
 
 
 class Command(BaseCommand):

@@ -42,28 +42,29 @@ Two scripts do everything:
 ./docs/scripts/stop.sh         # stops everything it started (app processes, containers, Vault, Jenkins)
 ```
 
-On a new database, open Super Admin once it runs to set up the instance. `./docs/scripts/setup.sh --seed-demo` (with
-`run.sh` running) adds the demo workspaces.
+On a new database, open Super Admin once it runs to set up the instance. With `run.sh` running, `./seed/run.sh demo`
+(or `pnpm seed demo`) adds the demo workspaces and `./seed/run.sh all` every seed; their sign-in details go to
+`seed/credentials.md` (local only). `./seed/cleanup.sh --delete` removes all of it before production (`seed/README.md`).
 
-| Service             | Address                           | Sign in                                                                       |
-| ------------------- | --------------------------------- | ----------------------------------------------------------------------------- |
-| Web app             | http://localhost:3000             | your Eaglelion account                                                        |
-| Super Admin         | http://localhost:3001/super-admin | the instance admin                                                            |
-| API                 | http://localhost:8000/api/        |                                                                               |
-| Live (pages editor) | http://localhost:3100/live        |                                                                               |
-| Vault (settings)    | http://127.0.0.1:8200/ui          | Method: Username, user `admin`; password in `infrastructure/vault/.secrets/`  |
-| Jenkins (CI)        | http://127.0.0.1:8080             | user `admin`; password in Vault at `secret/eaglelion/local/jenkins`           |
-| RabbitMQ management | http://localhost:15672            | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
-| MinIO console       | http://localhost:9090             | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
-| PostgreSQL          | localhost:5433                    | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
-| Redis               | localhost:6379                    | password in Vault at `secret/eaglelion/local/docker-stack` (`REDIS_PASSWORD`) |
+| Service             | Address                            | Sign in                                                                       |
+| ------------------- | ---------------------------------- | ----------------------------------------------------------------------------- |
+| Web app             | http://localhost:13000             | your Eaglelion account                                                        |
+| Super Admin         | http://localhost:13001/super-admin | the instance admin                                                            |
+| API                 | http://localhost:18000/api/        |                                                                               |
+| Live (pages editor) | http://localhost:13100/live        |                                                                               |
+| Vault (settings)    | http://127.0.0.1:18200/ui          | Method: Username, user `admin`; password in `infrastructure/vault/.secrets/`  |
+| Jenkins (CI)        | http://127.0.0.1:18080             | user `admin`; password in Vault at `secret/eaglelion/local/jenkins`           |
+| RabbitMQ management | http://localhost:25673             | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
+| MinIO console       | http://localhost:19090             | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
+| PostgreSQL          | localhost:15433                    | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
+| Redis               | localhost:16379                    | password in Vault at `secret/eaglelion/local/docker-stack` (`REDIS_PASSWORD`) |
 
 Every service listens on this machine only (127.0.0.1), none on the network: share the app through the ngrok link.
 Each install has its own random passwords (`setup.sh` generates them), Redis included. To change a setting, edit it in
 the Vault UI and restart `run.sh`.
 
-Jenkins isn't started by `run.sh` (its builds need a lot of memory): start it with
-`python3 infrastructure/jenkins/scripts/start.py` when you want CI to run. See
+`run.sh` starts Jenkins too, in the background (its builds need a lot of memory: `./docs/scripts/run.sh --no-jenkins`
+leaves it off, and `python3 infrastructure/jenkins/scripts/start.py` starts it on its own). See
 [infrastructure/jenkins/README.md](infrastructure/jenkins/README.md).
 
 Moving to a new computer: `./docs/scripts/setup.sh --export` on the old one packs the database, uploads and settings

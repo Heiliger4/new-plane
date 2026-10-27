@@ -45,6 +45,8 @@ export interface IWorkspaceMemberInvitation {
   role: TUserPermissions;
   token: string;
   invite_link: string;
+  // only for whoever passes the invitation's token: whether the invited address already has an account
+  has_account?: boolean;
   workspace: {
     id: string;
     logo_url: string;

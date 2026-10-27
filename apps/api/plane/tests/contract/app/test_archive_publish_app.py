@@ -1,11 +1,22 @@
 """Archiving and publishing a project are for its admins; a published board stays tied to its own project."""
 
+from unittest import mock
 from uuid import uuid4
 
 import pytest
 from rest_framework.test import APIClient
 
-from plane.db.models import DeployBoard, Intake, Project, ProjectMember, User, WorkspaceMember
+from plane.db.models import (
+    DeployBoard,
+    Intake,
+    Issue,
+    IssueVote,
+    Project,
+    ProjectMember,
+    State,
+    User,
+    WorkspaceMember,
+)
 
 
 def person(workspace, project, role):
@@ -125,3 +136,68 @@ class TestPublicIntake:
             f"/api/public/anchor/{board.anchor}/intakes/{own_intake.id}/intake-issues/", body, format="json"
         )
         assert right.status_code == 200, right.data
+
+
+@pytest.mark.contract
+class TestPublicBoardVotes:
+    @pytest.mark.django_db
+    def test_issues_nobody_voted_on_come_with_empty_lists(self, setup, create_user):
+        """The space app adds a vote to the issue's list of votes: null there made every first vote fail."""
+        project = setup["project"]
+        board = DeployBoard.objects.create(
+            entity_name="project", entity_identifier=project.id, project=project, is_votes_enabled=True
+        )
+        todo = State.objects.create(name="Todo", group="unstarted", project=project, default=True)
+        quiet = Issue.objects.create(name="Nobody voted", project=project, state=todo)
+        voted = Issue.objects.create(name="Someone voted", project=project, state=todo)
+        IssueVote.objects.create(issue=voted, actor=create_user, vote=1, project=project, workspace=project.workspace)
+        visitor = APIClient()
+
+        listed = visitor.get(f"/api/public/anchor/{board.anchor}/issues/")
+        assert listed.status_code == 200, listed.data
+        found = {}
+
+        def walk(value):
+            if isinstance(value, list):
+                for item in value:
+                    if isinstance(item, dict) and "vote_items" in item:
+                        found[str(item["id"])] = item
+                    else:
+                        walk(item)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    walk(item)
+
+        walk(listed.json())
+        assert found[str(quiet.id)]["vote_items"] == [] and found[str(quiet.id)]["reaction_items"] == []
+        assert [vote["vote"] for vote in found[str(voted.id)]["vote_items"]] == [1]
+
+        one = visitor.get(f"/api/public/anchor/{board.anchor}/issues/{quiet.id}/")
+        assert one.status_code == 200, one.data
+        assert one.json()["vote_items"] == [] and one.json()["reaction_items"] == []
+
+
+@pytest.mark.contract
+class TestPublicBoardComments:
+    @pytest.mark.django_db
+    def test_a_comment_notifies_the_people_it_mentions(self, setup, create_user):
+        """A comment on a published board goes through the same notifications as one in the app (mentions), without
+        subscribing the visitor to the work item."""
+        project = setup["project"]
+        board = DeployBoard.objects.create(
+            entity_name="project", entity_identifier=project.id, project=project, is_comments_enabled=True
+        )
+        todo = State.objects.create(name="Todo", group="unstarted", project=project, default=True)
+        issue = Issue.objects.create(name="Commented", project=project, state=todo)
+        visitor = APIClient()
+        visitor.force_authenticate(user=create_user)
+        mention = f'<mention-component entity_name="user_mention" entity_identifier="{create_user.id}">'
+        body = {"comment_html": f"<p>{mention}</mention-component></p>"}
+        with mock.patch("plane.space.views.issue.issue_activity.delay") as activity:
+            created = visitor.post(
+                f"/api/public/anchor/{board.anchor}/issues/{issue.id}/comments/", body, format="json"
+            )
+        assert created.status_code == 201, created.data
+        kwargs = activity.call_args.kwargs
+        assert kwargs["type"] == "comment.activity.created"
+        assert kwargs["notification"] is True and kwargs["subscriber"] is False

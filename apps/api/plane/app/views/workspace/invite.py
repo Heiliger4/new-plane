@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 
 # Third party modules
 from rest_framework import status
@@ -261,7 +262,13 @@ class WorkspaceJoinEndpoint(BaseAPIView):
         # that an unauthenticated caller cannot retrieve the acceptance token
         # (GHSA-86mg-259g-pwgg / GHSA-gf48-p6jp-cwc4).
         serializer = WorkSpaceMemberInvitePublicSerializer(workspace_invitation)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        data = serializer.data
+        # Whoever holds the invitation's token (the invited person, from the email) learns whether the address has an
+        # account, to be sent to sign in or to sign up; nobody else does, so the endpoint tells no one else about it
+        token = request.query_params.get("token", "")
+        if token and constant_time_compare(token, workspace_invitation.token):
+            data["has_account"] = User.objects.filter(email__iexact=workspace_invitation.email).exists()
+        return Response(data, status=status.HTTP_200_OK)
 
 
 class UserWorkspaceInvitationsViewSet(BaseViewSet):

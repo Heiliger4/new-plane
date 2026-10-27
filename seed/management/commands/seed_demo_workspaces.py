@@ -7,15 +7,13 @@ workspace owner adds people and projects, product owners file work, engineers mo
 sprints), so the API's validation, permission checks, activity history and side effects all apply and everything can
 be managed in the UI afterwards. Safe to run again: anything that already exists is left as it is.
 
-New demo accounts get a temporary password from Vault (component seed-accounts) and must change it at first sign-in;
-run it through docs/scripts/setup.sh --seed-demo, which generates missing passwords first:
+New demo accounts get a temporary password, written to seed/credentials.md (local only, see seed/lib/credentials.py),
+and must change it at first sign-in:
 
-    ./docs/scripts/setup.sh --seed-demo
-    python manage.py seed_demo_workspaces --list-accounts    # the Vault settings it needs (names only)
+    ./seed/run.sh demo
 """
 
 # Python imports
-import os
 from datetime import datetime, timedelta
 
 # Django imports
@@ -52,8 +50,9 @@ from plane.db.models import (
 )
 from plane.db.models.state import StateGroup
 
-from . import _demo_workspaces_data as data
-from ._demo_performance import DemoPerformanceMixin
+from seed.data import demo_workspaces as data
+from seed.lib.credentials import Credentials
+from seed.lib.demo_performance import DemoPerformanceMixin
 
 FINISHED_GROUPS = (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value)
 MOVED_GROUPS = (StateGroup.STARTED.value, *FINISHED_GROUPS)
@@ -64,11 +63,6 @@ class Command(DemoPerformanceMixin, BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--list-accounts",
-            action="store_true",
-            help="Print the Vault settings (names only) holding the demo accounts' temporary passwords, and stop.",
-        )
-        parser.add_argument(
             "--no-media",
             action="store_true",
             help="Skip profile pictures and award pictures (they need object storage and, for photos, internet).",
@@ -76,12 +70,6 @@ class Command(DemoPerformanceMixin, BaseCommand):
 
     def handle(self, *args, **options):
         workspaces = (data.EAGLELION, data.STAR_PAY)
-        if options["list_accounts"]:
-            for spec in workspaces:
-                for first_name, last_name, *_ in spec["people"]:
-                    self.stdout.write(data.password_setting(data.email(first_name, last_name)))
-            return
-
         self.check_data(workspaces)
         self.owner = User.objects.filter(email=data.OWNER_EMAIL, is_active=True).first()
         if self.owner is None:
@@ -93,12 +81,17 @@ class Command(DemoPerformanceMixin, BaseCommand):
         self.today = today
         self.anchor = today - timedelta(days=today.weekday())
 
+        self.credentials = Credentials()
         seeded = []
-        for spec in workspaces:
-            workspace = self.seed_workspace(spec)
-            for project_spec in spec["projects"]:
-                self.seed_project(workspace, project_spec)
-            seeded.append((workspace, spec))
+        try:
+            for spec in workspaces:
+                workspace = self.seed_workspace(spec)
+                for project_spec in spec["projects"]:
+                    self.seed_project(workspace, project_spec)
+                seeded.append((workspace, spec))
+        finally:
+            # the accounts made so far keep their passwords, even when a later step fails
+            self.credentials.save()
 
         # profile pictures, the Employee of the Month spotlight, ratings and the KPI scores they produce
         if not options["no_media"]:
@@ -172,7 +165,8 @@ class Command(DemoPerformanceMixin, BaseCommand):
         """Call the app's API as `actor`, exactly as the web app does for a signed-in person."""
         client = self.clients.get(actor.id)
         if client is None:
-            client = APIClient(SERVER_NAME="localhost")
+            # the user agent marks what the app logs about these calls as seed data (seed_cleanup removes it)
+            client = APIClient(SERVER_NAME="localhost", HTTP_USER_AGENT=data.SEED_AGENT)
             client.force_authenticate(user=actor)
             self.clients[actor.id] = client
         url = f"/api/{path}"
@@ -271,13 +265,7 @@ class Command(DemoPerformanceMixin, BaseCommand):
         role = WorkspaceRole.objects.get(workspace=workspace, key=role_key)
         team = GlobalTeam.objects.get(workspace=workspace, name__iexact=department)
         if user is None:
-            setting = data.password_setting(address)
-            password = os.environ.get(setting)
-            if not password:
-                raise CommandError(
-                    f"No temporary password for {address} ({setting}). Run docs/scripts/setup.sh --seed-demo, which "
-                    "keeps them in Vault."
-                )
+            password = self.credentials.password(address, f"{first_name} {last_name}", workspace.slug, role.name)
             self.api(
                 self.owner,
                 "post",
@@ -296,12 +284,14 @@ class Command(DemoPerformanceMixin, BaseCommand):
             self.track("Account", True)
         else:
             self.track("Account", False)
+            self.credentials.add_workspace(address, workspace.slug)
             if not WorkspaceMember.objects.filter(workspace=workspace, member=user, is_active=True).exists():
                 self.invite(workspace, user, role.base_role, team, role)
         self.users[data.key(first_name)] = user
 
     def invite(self, workspace, user, role, team=None, named_role=None):
         """An existing account joins through the normal invitation, accepted by the person in the app."""
+        self.credentials.add_workspace(user.email, workspace.slug)
         if WorkspaceMember.objects.filter(workspace=workspace, member=user, is_active=True).exists():
             self.track("Invitation", False)
             return

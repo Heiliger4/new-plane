@@ -35,8 +35,9 @@ docker compose -f infrastructure/docker/compose/test.yml run --rm api-tests pyte
 docker compose -f infrastructure/docker/compose/production.yml up -d     # production / staging
 ```
 
-All stacks keep the project name `plane-custom`, so their containers, networks and data volumes
-(`plane-custom_pgdata`, `plane-custom_uploads`...) are the same wherever the files live.
+All stacks use the project name `eagleup`, so their containers, networks and data volumes
+(`eagleup_pgdata`, `eagleup_uploads`...) are the same wherever the files live. (Before the rename the name was
+`plane-custom`; its old `plane-custom_*` volumes are not used any more and are left alone as a backup.)
 
 ## Adding something new
 

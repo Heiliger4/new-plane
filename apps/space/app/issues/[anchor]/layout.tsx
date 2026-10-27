@@ -11,6 +11,7 @@ import { IssuesNavbarRoot } from "@/components/issues/navbar";
 import { PageNotFound } from "@/components/ui/not-found";
 import { usePublish, usePublishList } from "@/hooks/store/publish";
 import { useIssueFilter } from "@/hooks/store/use-issue-filter";
+import { useMember } from "@/hooks/store/use-member";
 import type { Route } from "./+types/layout";
 
 const DEFAULT_TITLE = "Eaglelion";
@@ -93,6 +94,7 @@ function IssuesLayout(props: Route.ComponentProps) {
   const { fetchPublishSettings } = usePublishList();
   const publishSettings = usePublish(anchor);
   const { updateLayoutOptions } = useIssueFilter();
+  const { fetchMembers } = useMember();
   // fetch publish settings
   const { error } = useSWR(
     anchor ? `PUBLISH_SETTINGS_${anchor}` : null,
@@ -111,6 +113,12 @@ function IssuesLayout(props: Route.ComponentProps) {
         }
       : null
   );
+
+  // the project's members (display name and avatar only): who an @-mention in a comment points to, and who can be
+  // mentioned when writing one
+  useSWR(anchor ? `PUBLISH_MEMBERS_${anchor}` : null, anchor ? () => fetchMembers(anchor) : null, {
+    revalidateOnFocus: false,
+  });
 
   if (!publishSettings && !error) {
     return (

@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VAULT_ADDR = os.environ.get("VAULT_ADDR", "http://127.0.0.1:8200").rstrip("/")
+VAULT_ADDR = os.environ.get("VAULT_ADDR", "http://127.0.0.1:18200").rstrip("/")
 VAULT_DIR = Path(__file__).resolve().parents[1]
 REPO = VAULT_DIR.parents[1]
 # unseal keys and the admin login live here: git-ignored, readable by you only
@@ -36,11 +36,9 @@ ENV_FILES = {
     "space": "apps/space/.env",
     "live": "apps/live/.env",
 }
-# settings kept in Vault only, never in a file (same place: secret/eaglelion/<environment>/<name>)
-VAULT_ONLY = {
-    # the demo accounts' temporary passwords for seed_demo_workspaces (scripts/seed-accounts.py fills it)
-    "seed-accounts",
-}
+# settings kept in Vault only, never in a file (same place: secret/eaglelion/<environment>/<name>). None today: the
+# seed accounts' passwords are in seed/credentials.md, on the machine that seeded them
+VAULT_ONLY = set()
 
 
 class VaultError(Exception):

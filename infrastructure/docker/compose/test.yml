@@ -1,5 +1,5 @@
-# The project name the stack has always had: keeps its containers and data volumes when run from here.
-name: plane-custom
+# The project name: its containers, network and data volumes are eagleup_* wherever the files live.
+name: eagleup
 
 # Docker Compose for running the API pytest suite in a contained environment.
 #
@@ -13,6 +13,7 @@ name: plane-custom
 #   # Run a subset by overriding the command:
 #   docker compose -f infrastructure/docker/compose/test.yml run --rm --build api-tests pytest -m unit
 #   docker compose -f infrastructure/docker/compose/test.yml run --rm api-tests pytest plane/tests/unit -k "test_workspace"
+#   docker compose -f infrastructure/docker/compose/test.yml run --rm api-tests pytest seed/tests   # the seed commands
 #
 #   # Tear down (removes ephemeral volumes and the test network):
 #   docker compose -f infrastructure/docker/compose/test.yml down -v
@@ -108,6 +109,8 @@ services:
         DOCKER_BUILDKIT: 1
         # the image's unprivileged user gets this uid so the bind-mounted code stays writable (CI sets it)
         UID: ${HOST_UID:-1000}
+        # a closer Alpine mirror when the default one is slow (CI sets it; empty keeps the default)
+        APK_MIRROR: ${APK_MIRROR:-}
     networks:
       - test_env
     env_file:
@@ -124,8 +127,16 @@ services:
       # Magic-link tests mock the celery delay but the view first checks that
       # EMAIL_HOST is configured. Set a placeholder so the check passes.
       EMAIL_HOST: test-smtp.invalid
+      # a slow connection to PyPI (the test tools are installed at start): wait longer and retry
+      PIP_DEFAULT_TIMEOUT: ${PIP_DEFAULT_TIMEOUT:-60}
+      PIP_RETRIES: ${PIP_RETRIES:-10}
     volumes:
       - ../../../apps/api:/code
+      # the seed commands and their tests (seed/tests), collected with the rest of the suite
+      - ../../../seed:/code/seed
+      # the API docs and the security tools the Postman collection tests check (next to the API's folder)
+      - ../../../docs/api:/docs/api:ro
+      - ../../../security/tools:/security/tools:ro
     working_dir: /code
     depends_on:
       test-db:

@@ -3,7 +3,7 @@
 # (infrastructure/vault/scripts/start.py). The port is published on 127.0.0.1 only (compose.yml).
 ui            = true
 disable_mlock = true # recommended with Raft storage; the container doesn't swap
-api_addr      = "http://127.0.0.1:8200"
+api_addr      = "http://127.0.0.1:18200" # the published port (compose.yml)
 cluster_addr  = "http://127.0.0.1:8201"
 
 storage "raft" {

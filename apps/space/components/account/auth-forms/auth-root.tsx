@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import { useSearchParams } from "next/navigation";
 // plane imports
-import { AuthService, SitesAuthService } from "@plane/services";
+import { SitesAuthService } from "@plane/services";
 import type { IEmailCheckData } from "@plane/types";
 import { OAuthOptions } from "@plane/ui";
 // helpers
@@ -20,10 +20,11 @@ import { AuthHeader } from "./auth-header";
 import { AuthEmailForm } from "./email";
 import { AuthPasswordForm } from "./password";
 import { AuthUniqueCodeForm } from "./unique-code";
-import { AuthVerifyEmailForm } from "./verify-email";
 
 const authService = new SitesAuthService();
-const accountService = new AuthService();
+
+// Signing in only: nobody creates an account here (admins make them; the server refuses sign-up on this site).
+const authMode = EAuthModes.SIGN_IN;
 
 export const AuthRoot = observer(function AuthRoot() {
   // router params
@@ -32,15 +33,10 @@ export const AuthRoot = observer(function AuthRoot() {
   const error_code = searchParams.get("error_code") || undefined;
   const nextPath = searchParams.get("next_path") || undefined;
   // states
-  const [authMode, setAuthMode] = useState<EAuthModes>(EAuthModes.SIGN_IN);
   const [authStep, setAuthStep] = useState<EAuthSteps>(EAuthSteps.EMAIL);
   const [email, setEmail] = useState(emailParam ? emailParam.toString() : "");
   const [errorInfo, setErrorInfo] = useState<TAuthErrorInfo | undefined>(undefined);
   const [isPasswordAutoset, setIsPasswordAutoset] = useState(true);
-  // signing up: what the server said when the code was sent, and the token a correct code was exchanged for
-  const [signUpNotice, setSignUpNotice] = useState<string | undefined>(undefined);
-  const [resendAfter, setResendAfter] = useState(60);
-  const [verificationToken, setVerificationToken] = useState<string | undefined>(undefined);
   // hooks
   const { config } = useInstance();
 
@@ -49,18 +45,7 @@ export const AuthRoot = observer(function AuthRoot() {
       const errorhandler = authErrorHandler(error_code?.toString() as EAuthenticationErrorCodes);
       if (errorhandler) {
         if (errorhandler.code === EAuthenticationErrorCodes.AUTHENTICATION_FAILED_SIGN_IN) {
-          setAuthMode(EAuthModes.SIGN_IN);
           setAuthStep(EAuthSteps.PASSWORD);
-        }
-        // a failed sign-up starts again from the email (the confirmed-address token was for one try)
-        if (
-          [
-            EAuthenticationErrorCodes.AUTHENTICATION_FAILED_SIGN_UP,
-            EAuthenticationErrorCodes.EMAIL_VERIFICATION_REQUIRED,
-          ].includes(errorhandler.code)
-        ) {
-          setAuthMode(EAuthModes.SIGN_UP);
-          setAuthStep(EAuthSteps.EMAIL);
         }
         if (
           [
@@ -69,17 +54,6 @@ export const AuthRoot = observer(function AuthRoot() {
             EAuthenticationErrorCodes.EMAIL_CODE_ATTEMPT_EXHAUSTED_SIGN_IN,
           ].includes(errorhandler.code)
         ) {
-          setAuthMode(EAuthModes.SIGN_IN);
-          setAuthStep(EAuthSteps.UNIQUE_CODE);
-        }
-        if (
-          [
-            EAuthenticationErrorCodes.INVALID_MAGIC_CODE_SIGN_UP,
-            EAuthenticationErrorCodes.EXPIRED_MAGIC_CODE_SIGN_UP,
-            EAuthenticationErrorCodes.EMAIL_CODE_ATTEMPT_EXHAUSTED_SIGN_UP,
-          ].includes(errorhandler.code)
-        ) {
-          setAuthMode(EAuthModes.SIGN_UP);
           setAuthStep(EAuthSteps.UNIQUE_CODE);
         }
         setErrorInfo(errorhandler);
@@ -90,15 +64,13 @@ export const AuthRoot = observer(function AuthRoot() {
   const isSMTPConfigured = config?.is_smtp_configured || false;
   const isMagicLoginEnabled = config?.is_magic_login_enabled || false;
   const isEmailPasswordEnabled = config?.is_email_password_enabled || false;
-  const oAuthActionText = authMode === EAuthModes.SIGN_UP ? "Sign up" : "Sign in";
-  const { isOAuthEnabled, oAuthOptions } = useOAuthConfig(oAuthActionText);
+  const { isOAuthEnabled, oAuthOptions } = useOAuthConfig("Sign in");
 
-  // submit handler- email step. The answers never tell whether the address has an account: signing in asks for the
-  // password (or a code), signing up first confirms the address with an emailed code.
+  // submit handler- email step. The answer never tells whether the address has an account: signing in asks for the
+  // password (or a code).
   const handleEmailVerification = async (data: IEmailCheckData) => {
     setEmail(data.email);
     setErrorInfo(undefined);
-    setVerificationToken(undefined);
     try {
       const response = await authService.emailCheck(data);
       if (isSMTPConfigured && isMagicLoginEnabled && response.status === "MAGIC_CODE") {
@@ -106,18 +78,13 @@ export const AuthRoot = observer(function AuthRoot() {
         await generateEmailUniqueCode(data.email);
       } else if (!isEmailPasswordEnabled) {
         setErrorInfo(authErrorHandler("5005" as EAuthenticationErrorCodes));
-      } else if (authMode === EAuthModes.SIGN_UP) {
-        const sent = await accountService.sendSignUpCode({ email: data.email });
-        setSignUpNotice(sent.message);
-        setResendAfter(sent.resend_after ?? 60);
-        setAuthStep(EAuthSteps.VERIFY_EMAIL);
       } else {
         setIsPasswordAutoset(false);
         setAuthStep(EAuthSteps.PASSWORD);
       }
     } catch (error) {
       const apiError = error as { error_code?: string | number; code?: string; error?: string } | undefined;
-      // sending the sign-up code answers with a readable message and a named code (e.g. RATE_LIMIT_EXCEEDED)
+      // a named error with a readable message (e.g. RATE_LIMIT_EXCEEDED)
       const named = apiError?.code
         ? EAuthenticationErrorCodes[apiError.code as keyof typeof EAuthenticationErrorCodes]
         : undefined;
@@ -132,14 +99,7 @@ export const AuthRoot = observer(function AuthRoot() {
 
   const backToEmail = () => {
     setEmail("");
-    setVerificationToken(undefined);
     setAuthStep(EAuthSteps.EMAIL);
-  };
-
-  const switchMode = () => {
-    setErrorInfo(undefined);
-    setAuthMode(authMode === EAuthModes.SIGN_IN ? EAuthModes.SIGN_UP : EAuthModes.SIGN_IN);
-    backToEmail();
   };
 
   // generating the unique code
@@ -174,22 +134,9 @@ export const AuthRoot = observer(function AuthRoot() {
             generateEmailUniqueCode={generateEmailUniqueCode}
           />
         )}
-        {authStep === EAuthSteps.VERIFY_EMAIL && (
-          <AuthVerifyEmailForm
-            email={email}
-            notice={signUpNotice}
-            resendAfter={resendAfter}
-            handleEmailClear={backToEmail}
-            onVerified={(token) => {
-              setVerificationToken(token);
-              setAuthStep(EAuthSteps.PASSWORD);
-            }}
-          />
-        )}
         {authStep === EAuthSteps.PASSWORD && (
           <AuthPasswordForm
             mode={authMode}
-            verificationToken={verificationToken}
             isPasswordAutoset={isPasswordAutoset}
             isSMTPConfigured={isSMTPConfigured}
             email={email}
@@ -201,15 +148,7 @@ export const AuthRoot = observer(function AuthRoot() {
             }}
           />
         )}
-        {authStep === EAuthSteps.EMAIL && (
-          <p className="text-center text-13 text-secondary">
-            {authMode === EAuthModes.SIGN_IN ? "New here?" : "Already have an account?"}{" "}
-            <button type="button" className="font-medium text-accent-primary hover:underline" onClick={switchMode}>
-              {authMode === EAuthModes.SIGN_IN ? "Create an account" : "Sign in"}
-            </button>
-          </p>
-        )}
-        <TermsAndConditions isSignUp={authMode === EAuthModes.SIGN_UP} />
+        <TermsAndConditions isSignUp={false} />
       </div>
     </div>
   );

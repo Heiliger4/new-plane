@@ -4,3 +4,6 @@ workflow-aggregator
 pipeline-stage-view
 git
 timestamper
+theme-manager
+dark-theme
+pipeline-graph-view

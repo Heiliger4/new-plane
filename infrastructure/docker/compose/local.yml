@@ -1,7 +1,7 @@
 # Local development services (database, cache, queue, storage, admin tools) for docs/scripts/run.sh.
 # Run from the repo root: docker compose -f infrastructure/docker/compose/local.yml up -d
-# The project name the stack has always had: keeps its containers and data volumes when run from here.
-name: plane-custom
+# The project name: its containers, network and data volumes are eagleup_* wherever the files live.
+name: eagleup
 
 services:
   plane-redis:
@@ -21,7 +21,7 @@ services:
     volumes:
       - redisdata:/data
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:16379:6379"
 
   plane-mq:
     image: rabbitmq:3.13.6-management-alpine
@@ -37,8 +37,8 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST}
     ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:25672:5672"
+      - "127.0.0.1:25673:15672"
 
   plane-minio:
     image: minio/minio
@@ -60,10 +60,10 @@ services:
     environment:
       MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:?set AWS_ACCESS_KEY_ID in Vault (docker-stack)}
       MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:?set AWS_SECRET_ACCESS_KEY in Vault (docker-stack)}
-      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:3000,http://localhost:3001"
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:13000,http://localhost:13001,http://localhost:13002"
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19090:9090"
 
   plane-db:
     image: postgres:15.7-alpine
@@ -78,7 +78,7 @@ services:
     environment:
       PGDATA: /var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:15433:5432"
 
   plane-pgadmin:
     image: dpage/pgadmin4:latest
@@ -90,11 +90,13 @@ services:
       # the login lives in Vault (docker-stack) like the other stack settings; no default password
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?set PGADMIN_DEFAULT_PASSWORD in Vault (docker-stack) or infrastructure/docker/compose/.env}
     ports:
-      - "127.0.0.1:5050:80"
+      - "127.0.0.1:15050:80"
     depends_on:
       - plane-db
     volumes:
       - pgadmin_data:/var/lib/pgadmin
+      # the app's database, listed in pgAdmin the first time it starts (pgadmin/servers.json; the password is asked once)
+      - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
 
   plane-redisinsight:
     image: redis/redisinsight:latest
@@ -102,7 +104,7 @@ services:
     networks:
       - dev_env
     ports:
-      - "127.0.0.1:5540:5540"
+      - "127.0.0.1:15540:5540"
     depends_on:
       - plane-redis
     volumes:
@@ -119,6 +121,8 @@ services:
       - dev_env
     volumes:
       - ../../../apps/api:/code
+      # the development and demo seed commands (seed/README.md)
+      - ../../../seed:/code/seed
     command: ./bin/docker-entrypoint-api-local.sh
     env_file:
       - ${EAGLELION_API_ENV_FILE:-../../../apps/api/.env}
@@ -140,6 +144,8 @@ services:
       - dev_env
     volumes:
       - ../../../apps/api:/code
+      # the development and demo seed commands (seed/README.md)
+      - ../../../seed:/code/seed
     command: ./bin/docker-entrypoint-worker.sh
     env_file:
       - ${EAGLELION_API_ENV_FILE:-../../../apps/api/.env}

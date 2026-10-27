@@ -445,6 +445,40 @@ class TestCalculation:
         assert [row["member_id"] for row in rows] == [str(people["other"].id)]
 
     @pytest.mark.django_db
+    def test_the_award_moves_to_the_month_that_just_ended(
+        self, session_client, workspace, project, team, people, completed_state, create_user
+    ):
+        """Once a month is over its winners are the Employee of the Month and the race is for the new month: on the
+        1st of the next month this month's scores are the award, and the live race is the next month's."""
+        this_month = timezone.now().date().replace(day=1)
+        next_month = (this_month + timedelta(days=32)).replace(day=1)
+        backend = GlobalTeam.objects.create(workspace=workspace, name="Backend")
+        ProjectTeam.objects.filter(pk=team.pk).update(global_team=backend)
+        issue = Issue.objects.create(
+            name="Wallet", project=project, state=completed_state, start_date=this_month, target_date=this_month
+        )
+        IssueAssignee.objects.create(issue=issue, assignee=people["dev1"], project=project)
+        complete(issue, this_month)
+        run, payload = start_run(workspace.id, "manual", this_month, user=create_user)
+        calculate_workspace(run)
+        lock_module.release_lock(workspace.id, payload)
+
+        # while the month runs, its leader is provisional and the race is this month
+        with mock.patch("plane.app.views.kpi_framework.workspace.timezone.localdate", return_value=this_month):
+            running = session_client.get(kpi_url(workspace, "employee-of-the-month/")).data
+        assert running["is_provisional"] is True and running["month"] == this_month.isoformat()
+
+        # the day after it ends: this month is the award, final, and the race is for the next month
+        with mock.patch("plane.app.views.kpi_framework.workspace.timezone.localdate", return_value=next_month):
+            ended = session_client.get(kpi_url(workspace, "employee-of-the-month/")).data
+        assert ended["period_start"] == this_month.isoformat() and ended["is_provisional"] is False
+        assert ended["month"] == next_month.isoformat()
+        winners = {item["global_team"]["name"]: item for item in ended["results"]}
+        assert winners["Backend"]["winner"]["member_id"] == str(people["dev1"].id)
+        # nobody is scored for the new month yet
+        assert winners["Backend"]["leaders"] == []
+
+    @pytest.mark.django_db
     def test_manual_trigger_is_refused_while_locked(self, session_client, workspace, isolated_services):
         lock_module.acquire_lock(workspace.id, "scheduled")
         response = session_client.post(kpi_url(workspace, "calculation/"), {}, format="json")

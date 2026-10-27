@@ -5,7 +5,7 @@ import useSWR from "swr";
 import { AlertTriangle, ArrowRight, Ban, ChevronRight, Crown, Timer, Users } from "lucide-react";
 // plane imports
 import { PriorityIcon, StateGroupIcon } from "@plane/propel/icons";
-import type { IDashboardTeamspace, IDashboardWorkload, IDashboardWorkloadRow } from "@plane/types";
+import type { IDashboardTeamspace, IDashboardWorkload, IDashboardWorkloadRow, IGlobalTeam } from "@plane/types";
 import { CustomSelect } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 // components
@@ -15,6 +15,7 @@ import { useMember } from "@/hooks/store/use-member";
 // services
 import type { TDashboardMemberSprintItem } from "@/services/executive-dashboard.service";
 import { executiveDashboardService } from "@/services/executive-dashboard.service";
+import { ProjectTeamspaceService } from "@/services/project-teamspace.service";
 // local imports
 import {
   CompletionBar,
@@ -123,6 +124,34 @@ const TeamspaceRow = observer(function TeamspaceRow(props: { team: IDashboardTea
 });
 
 /** The teamspaces of one project, each expandable into its lead and members. */
+const projectTeamspaceService = new ProjectTeamspaceService();
+
+/** The workspace's teamspaces (Settings, Teamspaces) that this project hasn't added yet: they have no work here, so
+ * they aren't rows above, but they're listed so a new teamspace doesn't look lost. */
+function NotInProject(props: { workspaceSlug: string; projectId: string; teams: IGlobalTeam[]; hasRows: boolean }) {
+  const { workspaceSlug, projectId, teams, hasRows } = props;
+  if (teams.length === 0) return null;
+  const settingsUrl = `/${workspaceSlug}/settings/projects/${projectId}/features/teamspaces/`;
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-12 text-tertiary",
+        hasRows ? "border-t border-subtle bg-layer-1/40" : "rounded-xl border border-dashed border-subtle"
+      )}
+    >
+      <span>Not in this project yet:</span>
+      {teams.map((team) => (
+        <Pill key={team.id} className="bg-layer-2 text-secondary">
+          {team.name}
+        </Pill>
+      ))}
+      <Link href={settingsUrl} className="ml-auto inline-flex items-center gap-1 text-accent-primary hover:underline">
+        Add to this project <ArrowRight className="h-3 w-3" />
+      </Link>
+    </div>
+  );
+}
+
 export const DashboardProjectTeamspaces = observer(function DashboardProjectTeamspaces(props: {
   workspaceSlug: string;
   projectId: string;
@@ -132,16 +161,24 @@ export const DashboardProjectTeamspaces = observer(function DashboardProjectTeam
   const { data, error, mutate } = useSWR(`DASHBOARD_TEAMSPACES_${workspaceSlug}`, () =>
     executiveDashboardService.getTeamspaces(workspaceSlug)
   );
+  // every teamspace of the workspace, to name the ones this project doesn't have (a failure only hides that line)
+  const { data: globalTeams } = useSWR(`GLOBAL_TEAMS_${workspaceSlug}`, () =>
+    projectTeamspaceService.listGlobalTeams(workspaceSlug)
+  );
 
   if (error) return <ErrorBlock message={errorMessage(error)} onRetry={() => void mutate()} />;
   if (!data) return <LoadingBlock />;
   const teams = data.teamspaces.filter((team) => team.project_id === projectId);
+  const notInProject = (globalTeams?.teams ?? []).filter((team) => !team.project_ids.includes(projectId));
   if (teams.length === 0)
     return (
-      <EmptyBlock
-        title="No teamspaces in this project"
-        description="Teamspaces show here once the project has them and you're a member (not a guest)."
-      />
+      <div className="space-y-3">
+        <EmptyBlock
+          title="No teamspaces in this project"
+          description="Teamspaces show here once the project has them and you're a member (not a guest)."
+        />
+        <NotInProject workspaceSlug={workspaceSlug} projectId={projectId} teams={notInProject} hasRows={false} />
+      </div>
     );
 
   return (
@@ -149,6 +186,7 @@ export const DashboardProjectTeamspaces = observer(function DashboardProjectTeam
       {teams.map((team) => (
         <TeamspaceRow key={team.id} team={team} onOpen={() => onOpen(team.id)} />
       ))}
+      <NotInProject workspaceSlug={workspaceSlug} projectId={projectId} teams={notInProject} hasRows />
     </div>
   );
 });

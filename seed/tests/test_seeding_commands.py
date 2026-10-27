@@ -7,7 +7,6 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from plane.db.management.commands import _profile_pictures as pictures
 from plane.db.models import (
     Cycle,
     FileAsset,
@@ -20,6 +19,8 @@ from plane.db.models import (
     WorkspaceActivityLog,
     WorkspaceMember,
 )
+
+from seed.lib import profile_pictures as pictures
 
 
 def run(name, *args, **options):
@@ -83,7 +84,7 @@ class TestProfilePictures:
             email="own@eaglelionsystems.com", username="own_pic", avatar="https://example.com/me.png"
         )
         with (
-            mock.patch("plane.db.management.commands.seed_profile_pictures.S3Storage", return_value=self.storage()),
+            mock.patch("seed.management.commands.seed_profile_pictures.S3Storage", return_value=self.storage()),
             mock.patch.object(pictures, "download_portrait", return_value=None),
         ):
             out = run("seed_profile_pictures")
@@ -94,7 +95,7 @@ class TestProfilePictures:
         assert uploader.avatar_asset_id is None
         # --all replaces even uploaded pictures; generated ones are recognised and replaced
         with (
-            mock.patch("plane.db.management.commands.seed_profile_pictures.S3Storage", return_value=self.storage()),
+            mock.patch("seed.management.commands.seed_profile_pictures.S3Storage", return_value=self.storage()),
             mock.patch.object(pictures, "download_portrait", return_value=b"\xff\xd8jpeg"),
         ):
             out = run("seed_profile_pictures", all=True)
@@ -105,9 +106,7 @@ class TestProfilePictures:
     @pytest.mark.django_db
     def test_storage_refusals_are_reported(self, create_user):
         with (
-            mock.patch(
-                "plane.db.management.commands.seed_profile_pictures.S3Storage", return_value=self.storage(False)
-            ),
+            mock.patch("seed.management.commands.seed_profile_pictures.S3Storage", return_value=self.storage(False)),
             mock.patch.object(pictures, "download_portrait", return_value=None),
         ):
             out = run("seed_profile_pictures")

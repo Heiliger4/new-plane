@@ -48,7 +48,7 @@ After each batch: run the full suite with coverage, then raise the floor in `inf
   don't run. Don't fake outages everywhere to reach them.
 - Never add `# pragma: no cover`, never disable a scanner, never deselect or weaken a test to pass. A test must fail
   without the change it covers (check it once against the old code).
-- The demo-data generator (`create_dummy_data`, `bgtasks/dummy_data_task.py`) and `export_postman_collection` stay
+- The demo-data generator (`create_dummy_data`, `seed/tasks/dummy_data.py`) and `export_postman_collection` stay
   for now (tested already); they are to be removed before going live (noted in `04-testing.md`).
 
 ### Rules the owner set (always apply)
