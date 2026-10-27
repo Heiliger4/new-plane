@@ -39,14 +39,10 @@ controller:
     enabled: true
     ingressClassName: traefik
     hostName: jenkins.eagleup.localhost   # VPS: jenkins.<domain> or jenkins.<worker-ip>.sslip.io
+  # (markupFormatter plainText and the CSRF crumb issuer are the chart's defaults)
   JCasC:
     defaultConfig: true
     configScripts:
-      welcome: |
-        jenkins:
-          systemMessage: "EagleUp CI: one multistage pipeline (infrastructure/jenkins/Jenkinsfile). qa deploys to QA, main to prod."
-          markupFormatter: plainText
-          crumbIssuer: standard
       appearance: |
         appearance:
           themeManager:

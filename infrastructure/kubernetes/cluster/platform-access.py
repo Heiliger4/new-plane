@@ -25,7 +25,11 @@ spec.loader.exec_module(vb)
 
 
 def kubectl(*args, input=None):
-    return subprocess.run(["kubectl", *args], input=input, capture_output=True, text=True, check=True).stdout
+    result = subprocess.run(["kubectl", *args], input=input, capture_output=True, text=True)
+    if result.returncode:
+        sys.stderr.write(result.stderr)
+        result.check_returncode()
+    return result.stdout
 
 
 def wait_for(description, check, minutes=60):
@@ -94,8 +98,9 @@ def main():
             policy = {
                 "Version": "2012-10-17",
                 "Statement": [
-                    {"Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
-                     "Resource": ["arn:aws:s3:::backups"], "Condition": {"StringLike": {"s3:prefix": [f"{env}/*", f"{env}"]}}},
+                    {"Effect": "Allow", "Action": ["s3:GetBucketLocation"], "Resource": ["arn:aws:s3:::backups"]},
+                    {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::backups"],
+                     "Condition": {"StringLike": {"s3:prefix": [f"{env}/*", f"{env}"]}}},
                     {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
                      "Resource": [f"arn:aws:s3:::backups/{env}/*"]},
                 ],
