@@ -108,6 +108,28 @@ spec:
     syncOptions: ["ServerSideApply=true", "CreateNamespace=true"]
     retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }
 ---
+# The platform's and Jenkins' secrets from Vault (after the Vault Secrets Operator, whose resource types they use)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-secrets
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  project: platform
+  source:
+    repoURL: GITOPS_REPO
+    targetRevision: main
+    path: infrastructure/kubernetes/platform/secrets
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["SkipDryRunOnMissingResource=true"]
+    retry: { limit: 20, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

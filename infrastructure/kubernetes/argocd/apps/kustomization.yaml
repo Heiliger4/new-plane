@@ -12,13 +12,15 @@ replacements:
       # apps with one Git source
       - select: { kind: Application, name: platform-base }
         fieldPaths: ["spec.source.repoURL"]
+      - select: { kind: Application, name: platform-secrets }
+        fieldPaths: ["spec.source.repoURL"]
       - select: { kind: Application, name: qa-environment }
         fieldPaths: ["spec.source.repoURL"]
       - select: { kind: Application, name: prod-environment }
         fieldPaths: ["spec.source.repoURL"]
       # Helm apps: their values file comes from Git
       - select: { kind: Application }
-        reject: [{ name: platform-base }, { name: qa-environment }, { name: prod-environment }]
+        reject: [{ name: platform-base }, { name: platform-secrets }, { name: qa-environment }, { name: prod-environment }]
         fieldPaths: ["spec.sources.[ref=values].repoURL"]
       - select: { kind: ApplicationSet }
         fieldPaths: ["spec.generators.0.git.repoURL", "spec.template.spec.source.repoURL"]
@@ -38,6 +40,8 @@ replacements:
     targets:
       - select: { kind: Application, name: platform-base }
         fieldPaths: ["spec.source.targetRevision"]
+      - select: { kind: Application, name: platform-secrets }
+        fieldPaths: ["spec.source.targetRevision"]
       - select: { kind: Application }
-        reject: [{ name: platform-base }, { name: qa-environment }, { name: prod-environment }]
+        reject: [{ name: platform-base }, { name: platform-secrets }, { name: qa-environment }, { name: prod-environment }]
         fieldPaths: ["spec.sources.[ref=values].targetRevision"]
