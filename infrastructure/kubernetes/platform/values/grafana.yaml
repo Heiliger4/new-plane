@@ -66,6 +66,7 @@ alerting:
         group_wait: 1m
         group_interval: 5m
         repeat_interval: 4h
+  # the chart runs these files through Helm's templating: Grafana's own {{ }} are escaped as {{ "{{" }}
   rules.yaml:
     apiVersion: 1
     groups:
@@ -90,7 +91,7 @@ alerting:
                 datasourceUid: __expr__
                 model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [3] } }] }
             annotations:
-              summary: "{{ $labels.namespace }}/{{ $labels.pod }} restarted more than 3 times in 15 minutes"
+              summary: '{{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.pod {{ "}}" }} restarted more than 3 times in 15 minutes'
           - uid: eagleup-pod-not-ready
             title: A service is not ready
             condition: C
@@ -107,7 +108,7 @@ alerting:
                 datasourceUid: __expr__
                 model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [0] } }] }
             annotations:
-              summary: "{{ $labels.namespace }}/{{ $labels.deployment }} has had unavailable pods for 10 minutes"
+              summary: '{{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.deployment {{ "}}" }} has had unavailable pods for 10 minutes'
           - uid: eagleup-disk-full
             title: A node's disk is over 80% full
             condition: C
@@ -124,7 +125,7 @@ alerting:
                 datasourceUid: __expr__
                 model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [80] } }] }
             annotations:
-              summary: "{{ $labels.instance }} disk is {{ humanize $values.A.Value }}% full"
+              summary: '{{ "{{" }} $labels.instance {{ "}}" }} disk is {{ "{{" }} humanize $values.A.Value {{ "}}" }}% full'
           - uid: eagleup-backup-failed
             title: A backup failed
             condition: C
@@ -141,7 +142,7 @@ alerting:
                 datasourceUid: __expr__
                 model: { type: threshold, expression: A, refId: C, conditions: [{ evaluator: { type: gt, params: [0] } }] }
             annotations:
-              summary: "Backup job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
+              summary: 'Backup job {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.job_name {{ "}}" }} failed'
 dashboardProviders:
   dashboardproviders.yaml:
     apiVersion: 1

@@ -16,6 +16,7 @@ spec:
     path: infrastructure/kubernetes/platform/base
   destination:
     server: https://kubernetes.default.svc
+    namespace: platform
   syncPolicy:
     automated: { prune: false, selfHeal: true }
     syncOptions: ["ServerSideApply=true"]

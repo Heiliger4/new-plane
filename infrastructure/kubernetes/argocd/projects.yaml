@@ -6,6 +6,9 @@ kind: AppProject
 metadata:
   name: platform
   namespace: argocd
+  annotations:
+    # before the apps that use it
+    argocd.argoproj.io/sync-wave: "-20"
 spec:
   description: Shared platform tools
   sourceRepos: ["*"]
@@ -22,6 +25,9 @@ kind: AppProject
 metadata:
   name: qa
   namespace: argocd
+  annotations:
+    # before the apps that use it
+    argocd.argoproj.io/sync-wave: "-20"
 spec:
   description: EagleUp QA
   sourceRepos: ["*"]
@@ -35,6 +41,9 @@ kind: AppProject
 metadata:
   name: prod
   namespace: argocd
+  annotations:
+    # before the apps that use it
+    argocd.argoproj.io/sync-wave: "-20"
 spec:
   description: EagleUp production
   sourceRepos: ["*"]

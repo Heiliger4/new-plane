@@ -7,7 +7,8 @@ metadata:
   namespace: argocd
   finalizers: []
 spec:
-  project: platform
+  # "default": the projects below are created by this very app
+  project: default
   source:
     repoURL: http://172.24.0.1:9418/eagleup.git   # VPS: the GitLab URL (same as settings.yaml)
     targetRevision: main
