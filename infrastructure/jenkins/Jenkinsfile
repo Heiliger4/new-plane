@@ -153,6 +153,8 @@ pipeline {
         APK_MIRROR          = 'https://mirrors.edge.kernel.org/alpine'
         PIP_DEFAULT_TIMEOUT = '120'
         PIP_RETRIES         = '10'
+        // Node's default 250 ms per-address connection attempt is too short on a slow, high-latency link
+        NODE_NET_OPTIONS    = '--network-family-autoselection-attempt-timeout=3000'
     }
 
     stages {
@@ -319,7 +321,7 @@ pipeline {
                         check('Web: format, lint, types, translations', 60) {
                             sh '''
                               docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
-                                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e NODE_OPTIONS=--max-old-space-size=4096 \
+                                -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e NODE_OPTIONS="--max-old-space-size=4096 $NODE_NET_OPTIONS" \
                                 -e TURBO_TELEMETRY_DISABLED=1 -v "$CACHE/corepack:/corepack" -v "$CACHE/pnpm:/pnpm-store" \
                                 -v "$WORKSPACE:/w" -w /w "$NODE" sh -c '
                                   mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin pnpm && export PATH=/tmp/bin:$PATH &&
@@ -443,6 +445,8 @@ pipeline {
                                             def tagBranch = "${imageBase}:${prefix}${env.TARGET_ENV}"
 
                                             echo "[${serviceName}] Starting docker build..."
+                                            // a dropped download fails one step; the next attempt reuses every finished layer
+                                            retry(3) {
                                             sh """
                                                 docker build --progress=plain \
                                                     -f ${spec.dockerfile} \
@@ -450,10 +454,12 @@ pipeline {
                                                     --build-arg APK_MIRROR="${env.APK_MIRROR}" \
                                                     --build-arg PIP_DEFAULT_TIMEOUT="${env.PIP_DEFAULT_TIMEOUT}" \
                                                     --build-arg PIP_RETRIES="${env.PIP_RETRIES}" \
+                                                    --build-arg NODE_OPTIONS="${env.NODE_NET_OPTIONS}" \
                                                     -t "${tagFull}" \
                                                     -t "${tagBranch}" \
                                                     ${spec.context}
                                             """
+                                            }
 
                                             echo "[${serviceName}] Running smoke test..."
                                             sh """

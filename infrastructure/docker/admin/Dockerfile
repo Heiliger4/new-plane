@@ -1,5 +1,9 @@
 FROM node:22-alpine AS base
 
+# Extra Node.js options for the build (CI passes a longer connection timeout for slow networks; empty by default)
+ARG NODE_OPTIONS=""
+ENV NODE_OPTIONS=$NODE_OPTIONS
+
 WORKDIR /app
 
 ENV TURBO_TELEMETRY_DISABLED=1

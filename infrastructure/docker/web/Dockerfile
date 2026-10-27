@@ -1,6 +1,10 @@
 # syntax=docker/dockerfile:1.7
 FROM node:22-alpine AS base
 
+# Extra Node.js options for the build (CI passes a longer connection timeout for slow networks; empty by default)
+ARG NODE_OPTIONS=""
+ENV NODE_OPTIONS=$NODE_OPTIONS
+
 # Setup pnpm package manager with corepack and configure global bin directory for caching
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PNPM_HOME/bin:$PATH"

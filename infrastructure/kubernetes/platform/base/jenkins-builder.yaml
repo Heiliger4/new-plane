@@ -30,10 +30,18 @@ spec:
       nodeSelector:
         eagleup.io/node-role: worker
       enableServiceLinks: false
+      # the builder only talks to the internet (registries, package mirrors), never to cluster services: public
+      # resolvers directly, so its many lookups don't queue behind the cluster DNS on a slow link
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: ["1.1.1.1", "8.8.8.8"]
+        options:
+          - { name: timeout, value: "5" }
+          - { name: attempts, value: "3" }
       containers:
         - name: docker
           image: docker:29.9.1-dind
-          args: ["--host=tcp://0.0.0.0:2375", "--host=unix:///var/run/docker.sock"]
+          args: ["--host=tcp://0.0.0.0:2375", "--host=unix:///var/run/docker.sock", "--dns=1.1.1.1", "--dns=8.8.8.8"]
           env:
             # plain TCP inside the cluster, guarded by the NetworkPolicy below (no TLS certificates to hand around)
             - { name: DOCKER_TLS_CERTDIR, value: "" }
