@@ -294,8 +294,9 @@ pipeline {
                             def pytestArgs = env.IS_PROD == 'true' ?
                                 '-q -p no:cacheprovider --create-db --deselect plane/tests/contract/app/test_postman_collection_app.py --cov=plane --cov=seed --cov-report=term:skip-covered --cov-fail-under=94' :
                                 '-q -p no:cacheprovider --create-db -m "unit or smoke"'
-                            // one isolated test stack per build, so two builds never share a database
-                            env.COMPOSE_PROJECT_NAME = "eagleup-ci-" + env.BUILD_TAG.toLowerCase().replaceAll('[^a-z0-9]', '-')
+                            // one test stack per branch (builds of a branch never overlap), so qa and main never share a
+                            // database, and the test image built for a branch is reused by its next build
+                            env.COMPOSE_PROJECT_NAME = "eagleup-ci-" + env.BRANCH_NAME.toLowerCase().replaceAll('[^a-z0-9]', '-')
                             try {
                                 sh """
                                     # the example settings only (no secrets): the test stack is isolated and thrown away
