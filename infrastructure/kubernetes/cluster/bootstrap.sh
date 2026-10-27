@@ -69,8 +69,8 @@ if [ "$MODE" = local ]; then
 fi
 
 say "the master also runs the platform tools"
-for node in $(kubectl get nodes -l node-role.kubernetes.io/control-plane -o name); do
-  kubectl taint "$node" node-role.kubernetes.io/control-plane:NoSchedule- 2>/dev/null || true
+for node in $(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[*].metadata.name}'); do
+  kubectl taint nodes "$node" node-role.kubernetes.io/control-plane:NoSchedule- 2>/dev/null || true
 done
 kubectl get nodes -L eagleup.io/node-role
 

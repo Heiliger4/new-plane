@@ -146,6 +146,8 @@ def main():
         state = v.health()
         if not state.get("initialized"):
             init = v.request("PUT", "sys/init", {"secret_shares": 5, "secret_threshold": 3})
+            # the same field names as the laptop's Vault setup (the CLI's) so vaultlib's helpers read both
+            init["unseal_keys_b64"] = init["keys_base64"]
             init["threshold"] = 3
             v.write_private(init_file, json.dumps(init, indent=2))
             print(f"Vault initialised; unseal keys and root token saved to {init_file}")
