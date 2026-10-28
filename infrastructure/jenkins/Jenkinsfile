@@ -169,9 +169,11 @@ pipeline {
                     env.GIT_FULL_SHA  = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                     env.GIT_SHORT_SHA = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
 
-                    // Jenkins' own image-tag commits ([skip ci]) deploy nothing new: don't build them again
-                    def lastMessage = sh(script: 'git log -1 --format=%s', returnStdout: true).trim()
-                    if (lastMessage.contains('[skip ci]')) {
+                    // Jenkins' own image-tag commits deploy nothing new: a build they trigger stops here. (A build someone
+                    // starts by hand always runs.)
+                    def lastAuthor = sh(script: 'git log -1 --format=%ae', returnStdout: true).trim()
+                    def startedByHand = !currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').isEmpty()
+                    if (lastAuthor == env.GIT_AUTHOR_EMAIL && !startedByHand) {
                         currentBuild.result = 'NOT_BUILT'
                         currentBuild.description = 'image-tag commit, nothing to build'
                         env.SKIP_ALL = 'true'
