@@ -32,14 +32,14 @@ def SERVICES = [
     'live' : [dockerfile: 'infrastructure/docker/live/Dockerfile', context: '.',
               paths: ['apps/live/', 'infrastructure/docker/live/'] + FRONTEND_SHARED,
               deploys: ['live'], smoke: 'node --version && test -e apps/live'],
-    // off by default; build it with SERVICE_TARGET=custom, CUSTOM_SERVICES=telegram-bot-api
+    // the self-hosted Telegram Bot API server (built from source: the first build takes a while)
     'telegram-bot-api': [dockerfile: 'infrastructure/docker/telegram-bot-api/Dockerfile',
               context: 'infrastructure/docker/telegram-bot-api',
               paths: ['infrastructure/docker/telegram-bot-api/'],
-              deploys: ['telegram-bot-api'], smoke: 'telegram-bot-api --version', manual: true],
+              deploys: ['telegram-bot-api'], smoke: 'telegram-bot-api --version'],
 ]
 // Complete list of the services "all" builds
-def ALL_SERVICES = ['api', 'web', 'admin', 'space', 'live']
+def ALL_SERVICES = ['api', 'web', 'admin', 'space', 'live', 'telegram-bot-api']
 
 // A check that may take at most `minutes`. It fails on its own when it hangs, and the next checks still run, so one
 // build shows every problem (as in the previous Jenkinsfile).
@@ -87,7 +87,7 @@ pipeline {
         choice(
             name: 'SERVICE_TARGET',
             choices: ['changed', 'all', 'custom'],
-            description: 'Which services to build and deploy. "changed" builds only the services whose files changed since the last successful build; "all" builds api, web, admin, space and live.'
+            description: 'Which services to build and deploy. "changed" builds only the services whose files changed since the last successful build; "all" builds api, web, admin, space, live and telegram-bot-api.'
         )
         string(
             name: 'CUSTOM_SERVICES',

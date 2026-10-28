@@ -1,6 +1,9 @@
-# EagleUp telegram-bot-api: the self-hosted Telegram Bot API server, only for networks that block api.telegram.org.
-# Off by default (replicas: 0). To use it: set replicas to 1 in the overlay, put TELEGRAM_API_ID and TELEGRAM_API_HASH
-# in Vault (secret/eagleup/<env>/app), and set TELEGRAM_API_BASE_URL=http://telegram-bot-api:8081 in eagleup-config.
+# EagleUp telegram-bot-api: the self-hosted Telegram Bot API server, for networks that block api.telegram.org.
+# Built and pushed by the pipeline like the other images. It starts once it has its Telegram app credentials:
+#   1. create an app at https://my.telegram.org (API development tools) to get an api_id and api_hash
+#   2. put TELEGRAM_API_ID and TELEGRAM_API_HASH in Vault (secret/eagleup/<env>/app)
+#   3. set replicas to 1 below (or in the overlay), and TELEGRAM_API_BASE_URL=http://telegram-bot-api:8081 in the
+#      environment's eagleup-config so the api and workers send through it
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

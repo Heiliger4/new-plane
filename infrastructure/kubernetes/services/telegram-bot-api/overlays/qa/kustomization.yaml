@@ -8,7 +8,7 @@ labels:
       app.kubernetes.io/instance: qa
     includeSelectors: false
 images:
-  # no image yet: it is built only when this service is switched on (SERVICE_TARGET=custom, telegram-bot-api)
+  # Jenkins updates newTag after a successful build (stage "Update ArgoCD Manifests")
   - name: eagleup-telegram-bot-api
     newName: docker.io/santos44/eagleup
     newTag: telegram-bot-api-qa-none
