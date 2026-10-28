@@ -11,7 +11,7 @@ images:
   # Jenkins updates newTag after a successful build (stage "Update ArgoCD Manifests")
   - name: eagleup-telegram-bot-api
     newName: docker.io/santos44/eagleup
-    newTag: telegram-bot-api-prod-none
+    newTag: telegram-bot-api-prod-b635a453
 patches:
   # on: its Telegram app credentials are in Vault (TELEGRAM_API_ID, TELEGRAM_API_HASH)
   - target:
