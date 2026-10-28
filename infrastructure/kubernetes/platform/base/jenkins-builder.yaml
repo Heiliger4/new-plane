@@ -26,6 +26,8 @@ spec:
       labels:
         app.kubernetes.io/name: builder
         app.kubernetes.io/part-of: eagleup-platform
+    # the Docker daemon runs as root (Docker-in-Docker); see the header and the privileged line below
+    # nosemgrep: yaml.kubernetes.security.run-as-non-root.run-as-non-root
     spec:
       nodeSelector:
         eagleup.io/node-role: worker
@@ -41,8 +43,8 @@ spec:
             - { name: docker, containerPort: 2375 }
           # Docker-in-Docker can't run otherwise; contained by the jenkins namespace, the worker node and the
           # NetworkPolicy below (see the header). Rootless BuildKit is the stricter replacement (guide.md).
-          # nosemgrep: yaml.kubernetes.security.privileged-container.privileged-container, yaml.kubernetes.security.allow-privilege-escalation.allow-privilege-escalation, yaml.kubernetes.security.run-as-non-root.run-as-non-root
           securityContext:
+            # nosemgrep: yaml.kubernetes.security.privileged-container.privileged-container, yaml.kubernetes.security.allow-privilege-escalation.allow-privilege-escalation
             privileged: true
           readinessProbe:
             exec: { command: ["docker", "info"] }
