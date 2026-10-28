@@ -42,12 +42,15 @@ def SERVICES = [
 def ALL_SERVICES = ['api', 'web', 'admin', 'space', 'live', 'telegram-bot-api']
 
 // A check that may take at most `minutes`. It fails on its own when it hangs, and the next checks still run, so one
-// build shows every problem (as in the previous Jenkinsfile).
-def check(String name, int minutes, Closure body) {
+// build shows every problem (as in the previous Jenkinsfile). Checks that download their tools or data (scanners,
+// package audits) get `attempts` > 1: a dropped download is retried instead of failing the build.
+def check(String name, int minutes, int attempts = 1, Closure body) {
     stage(name) {
         catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-            timeout(time: minutes, unit: 'MINUTES') {
-                body()
+            retry(attempts) {
+                timeout(time: minutes, unit: 'MINUTES') {
+                    body()
+                }
             }
         }
     }
@@ -286,7 +289,7 @@ pipeline {
                     }
 
                     if (env.CHANGED_API == 'true' || env.IS_PROD == 'true') {
-                        check('API lint (Ruff)', 20) {
+                        check('API lint (Ruff)', 20, 3) {
                             sh '''
                               docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip-cache -e PIP_DEFAULT_TIMEOUT -e PIP_RETRIES \
                                 -v "$CACHE/pip:/pip-cache" -v "$WORKSPACE:/w" -w /w "$PYTHON" sh -c '
@@ -350,7 +353,7 @@ pipeline {
             }
             steps {
                 script {
-                    check('Code scanning (Semgrep)', 30) {
+                    check('Code scanning (Semgrep)', 30, 3) {
                         sh '''
                           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SEMGREP_SEND_METRICS=off \
                             -v "$WORKSPACE:/src" -w /src "$SEMGREP" sh -c '
@@ -364,7 +367,7 @@ pipeline {
                     }
 
                     if (env.CHANGED_FRONTEND == 'true' || env.IS_PROD == 'true') {
-                        check('JS dependencies (pnpm audit)', 30) {
+                        check('JS dependencies (pnpm audit)', 30, 3) {
                             sh '''
                               docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/corepack \
                                 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -v "$CACHE/corepack:/corepack" \
@@ -374,7 +377,7 @@ pipeline {
                     }
 
                     if (env.CHANGED_API == 'true' || env.IS_PROD == 'true') {
-                        check(env.IS_PROD == 'true' ? 'Python dependencies and SAST (pip-audit, Bandit)' : 'Python dependencies (pip-audit)', 45) {
+                        check(env.IS_PROD == 'true' ? 'Python dependencies and SAST (pip-audit, Bandit)' : 'Python dependencies (pip-audit)', 45, 3) {
                             def bandit = env.IS_PROD == 'true' ?
                                 '&& bandit -r apps/api/plane -x apps/api/plane/tests,apps/api/plane/db/migrations --severity-level high -q' : ''
                             sh """
@@ -389,7 +392,7 @@ pipeline {
                     }
 
                     if (env.IS_PROD == 'true') {
-                        check('Dependencies and Dockerfiles (Trivy), SBOM', 45) {
+                        check('Dependencies and Dockerfiles (Trivy), SBOM', 45, 3) {
                             sh '''
                               docker run --rm --user "$(id -u):$(id -g)" -v "$WORKSPACE:/repo" -v "$CACHE/trivy:/cache" "$TRIVY" \
                                 fs /repo --cache-dir /cache --timeout 30m --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
