@@ -7,6 +7,10 @@ admin:
   existingSecret: grafana-admin
   userKey: admin-user
   passwordKey: admin-password
+# the volume is made group-writable for Grafana by fsGroup (chart default 472); the root "chown" init container is
+# not needed, and fails on local-path volumes
+initChownData:
+  enabled: false
 persistence:
   enabled: true
   size: 2Gi
