@@ -636,6 +636,13 @@ pipeline {
                 script {
                     def services = env.SERVICES_LIST.split(' ').collect { it.trim() }.findAll { it }
                     def apps = services.collectMany { SERVICES[it].deploys }.collect { "${env.TARGET_ENV}-${it}" }
+                    // the tag each app should end up running
+                    def appTags = [:]
+                    for (svc in services) {
+                        for (dep in SERVICES[svc].deploys) {
+                            appTags["${env.TARGET_ENV}-${dep}"] = env.IMAGE_REPO_PER_SERVICE == 'true' ? env.IMAGE_TAG : "${svc}-${env.IMAGE_TAG}"
+                        }
+                    }
                     withCredentials([string(credentialsId: env.ARGOCD_TOKEN_ID, variable: 'ARGOCD_TOKEN')]) {
                         timeout(time: 30, unit: 'MINUTES') {
                             for (app in apps) {
@@ -648,8 +655,11 @@ pipeline {
                                     def revision = status.sync?.revision ?: ''
                                     def sync = status.sync?.status ?: 'unknown'
                                     def health = status.health?.status ?: 'unknown'
-                                    echo "[${app}] revision ${revision.take(8)}, ${sync}, ${health}"
-                                    return revision == env.GITOPS_COMMIT && sync == 'Synced' && health == 'Healthy'
+                                    // running this build's image (a later commit on the branch may already be synced)
+                                    def images = (status.summary?.images ?: []).join(' ')
+                                    def deployed = images.contains(":${appTags[app]}")
+                                    echo "[${app}] revision ${revision.take(8)}, ${sync}, ${health}, ${deployed ? 'new image' : 'old image'}"
+                                    return deployed && sync == 'Synced' && health == 'Healthy'
                                 }
                             }
                         }

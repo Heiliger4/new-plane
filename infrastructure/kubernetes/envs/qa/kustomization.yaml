@@ -40,10 +40,10 @@ patches:
         value: 6Gi
       - op: replace
         path: /spec/hard/limits.cpu
-        value: "12"
+        value: "24"
       - op: replace
         path: /spec/hard/limits.memory
-        value: 12Gi
+        value: 16Gi
   - target:
       kind: ConfigMap
       name: eagleup-config
