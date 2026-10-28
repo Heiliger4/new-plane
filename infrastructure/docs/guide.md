@@ -29,18 +29,18 @@ and restore it. Everything lives in `infrastructure/` in the eagleup repository.
           Docker Hub (santos44/eagleup, private) ◄── images ──► the nodes
 ```
 
-| Piece                | Where                               | Role                                                                                      |
-| -------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------- |
-| GitLab               | outside                             | code, merge requests, the `qa` and `main` branches (on the laptop: `local-git-server.py`) |
-| Jenkins              | namespace `jenkins`                 | runs `infrastructure/jenkins/Jenkinsfile` per branch; builds, tests, pushes, commits tags |
-| Docker builder       | namespace `jenkins`                 | one Docker daemon with a persistent cache; the build pods use it                          |
-| Docker Hub           | outside                             | `santos44/eagleup`, one private repository, tag `<service>-<env>-<sha>`                   |
-| Argo CD              | namespace `argocd`                  | deploys whatever Git says; the only thing that changes `qa` and `prod`                    |
-| Vault + operator     | namespace `platform`                | every secret; each namespace reads only its own                                           |
-| Traefik              | namespace `platform`, on the worker | the routes and TLS, on the worker's ports 80/443                                          |
-| MinIO                | namespace `platform`                | backups (bucket `backups`)                                                                |
-| Prometheus + Grafana | namespace `platform`                | numbers, dashboard, alerts (shown in Grafana; Telegram once a bot token is set)           |
-| QA / prod            | namespaces `qa`, `prod`             | the 14 services each, with their own data                                                 |
+| Piece                | Where                               | Role                                                                                                   |
+| -------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| GitLab               | outside                             | code, merge requests, the `qa` and `main` branches; Argo CD and Jenkins use a project token from Vault |
+| Jenkins              | namespace `jenkins`                 | runs `infrastructure/jenkins/Jenkinsfile` per branch; builds, tests, pushes, commits tags              |
+| Docker builder       | namespace `jenkins`                 | one Docker daemon with a persistent cache; the build pods use it                                       |
+| Docker Hub           | outside                             | `santos44/eagleup`, one private repository, tag `<service>-<env>-<sha>`                                |
+| Argo CD              | namespace `argocd`                  | deploys whatever Git says; the only thing that changes `qa` and `prod`                                 |
+| Vault + operator     | namespace `platform`                | every secret; each namespace reads only its own                                                        |
+| Traefik              | namespace `platform`, on the worker | the routes and TLS, on the worker's ports 80/443                                                       |
+| MinIO                | namespace `platform`                | backups (bucket `backups`)                                                                             |
+| Prometheus + Grafana | namespace `platform`                | numbers, dashboard, alerts (shown in Grafana; Telegram once a bot token is set)                        |
+| QA / prod            | namespaces `qa`, `prod`             | the 14 services each, with their own data                                                              |
 
 Five namespaces. Jenkins has its own because it runs build pods from merge-request code, and anything that can start
 pods in a namespace can read the secrets there.
@@ -112,15 +112,16 @@ The first build of a branch builds everything. **Build with Parameters** offers 
 ## 4. Daily commands (laptop)
 
 ```bash
-# start everything (cluster, local Git server, Argo CD, Vault unseal); safe to repeat
-infrastructure/kubernetes/cluster/bootstrap.sh local
+# start everything (cluster, Argo CD, Vault, the platform); safe to repeat
+GITLAB_TOKEN=<read token, first time only> infrastructure/kubernetes/cluster/bootstrap.sh local
 
 # after a reboot: the kind nodes restart with Docker; Vault comes back sealed
-python3 infrastructure/kubernetes/cluster/local-git-server.py &        # if it isn't running
 python3 infrastructure/kubernetes/cluster/vault-bootstrap.py --unseal
 
-# publish your branch as qa (what a merged MR does on GitLab)
-git -c http.postBuffer=1073741824 push http://172.24.0.1:9418/eagleup.git HEAD:qa
+# start a pipeline run by hand, see it, approve a prod release
+infrastructure/kubernetes/cluster/jenkins-run.sh qa "SERVICE_TARGET=changed&RUN_TESTS=true"
+infrastructure/kubernetes/cluster/jenkins-run.sh qa status
+infrastructure/kubernetes/cluster/jenkins-run.sh main approve
 
 # see everything
 kubectl -n argocd get applications
@@ -254,7 +255,7 @@ Logs: `kubectl -n <env> logs deploy/<service>` or Argo CD → the app → the po
 | Jenkins won't start: `ConfiguratorConflictException`         | `kubectl -n jenkins logs jenkins-0`            | a configuration file removed from the Helm values is still on Jenkins' volume (`/var/jenkins_home/casc_configs`): delete it there |
 | Image pulls never finish, `DeadlineExceeded` (slow internet) | `kubectl describe pod …`                       | the node gives up on slow downloads: `cluster/preload-images.sh` pulls with Docker on the laptop and copies the images in         |
 
----
+## | StatefulSet pod stays on an old, broken image | `kubectl -n <env> get sts <name> -o jsonpath='{.spec.template.spec.containers[0].image}'` vs the pod | Kubernetes doesn't replace a StatefulSet pod that never became ready: `kubectl -n <env> delete pod <name>-0` |
 
 ## 12. Telegram Bot API server
 
@@ -275,3 +276,18 @@ https://my.telegram.org) in Vault, `secret/eagleup/<env>/app`; the bot token its
 | Rootless BuildKit instead of the privileged Docker builder | stricter; needs the checks to stop using `docker run`              | `platform/base/jenkins-builder.yaml`                                                                                    |
 | Rotate the Docker Hub token and the Telegram api_hash      | they were shared in chat                                           | Docker Hub, my.telegram.org, then `vault-set.py`                                                                        |
 | Grafana Helm chart moved                                   | `grafana/grafana` chart is marked deprecated upstream              | `argocd/apps/platform.yaml`                                                                                             |
+
+---
+
+## 14. Verified on the laptop cluster (2026-10-28)
+
+| Test                                       | Result                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| QA pipeline, all light checks on (run #33) | green: Gitleaks, Ruff, 855 backend tests, web format/lint/types/translations, Semgrep 0 findings, pnpm/pip audits; 6 images built, Trivy-scanned, pushed; QA tags committed to GitLab; Argo CD synced; smoke 200 on `/`, `/spaces/`, `/super-admin/`, `/live/health`, `/api/instances/` |
+| Prod pipeline, full suite                  | 2,066 backend tests passed with the coverage floor; full scans                                                                                                                                                                                                                          |
+| Release order                              | each new api version: pre-release backup → migrations → rolling update, old pods serving until new ones are ready                                                                                                                                                                       |
+| Rollback                                   | `git revert` of QA's release commit: Argo CD put the previous images back within minutes, site kept answering; re-applied the same way                                                                                                                                                  |
+| Restore                                    | changed data in QA, restored the pre-release dump from MinIO with the commands in §7: data back, app healthy                                                                                                                                                                            |
+| Vault isolation                            | QA's service account signing in as `eagleup-prod`: "namespace not authorized"                                                                                                                                                                                                           |
+| Backups                                    | nightly CronJob and pre-release hook both write to the platform MinIO (`backups/qa/...`)                                                                                                                                                                                                |
+| Monitoring                                 | Grafana up with the EagleUp overview dashboard and 4 alert rules; Prometheus scraping                                                                                                                                                                                                   |

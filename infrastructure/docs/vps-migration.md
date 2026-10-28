@@ -11,20 +11,20 @@ the machine you manage the cluster from (your laptop, with `kubectl`, `helm`, `g
 
 ## 1. What changes, and where
 
-| What              | Laptop value                               | VPS value                                               | File                                                                      |
-| ----------------- | ------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------- |
-| The cluster       | `kind create cluster`                      | kubeadm on 2 VPS (section 3)                            | `cluster/kubeadm/*.sh`                                                    |
-| Git (Argo CD)     | `http://172.24.0.1:9418/eagleup.git`       | `https://gitlab.com/pauloskidus48/eagleup.git`          | `kubernetes/argocd/apps/settings.yaml` and `kubernetes/argocd/root.yaml`  |
-| Git (Jenkins)     | same                                       | same GitLab URL                                         | `kubernetes/platform/values/jenkins.yaml` (`GITOPS_REPO`)                 |
-| Git credentials   | none                                       | a GitLab token (Jenkins pushes tags, Argo CD reads)     | Vault `secret/eagleup/ci/git` + an Argo CD repository secret (section 6)  |
-| QA hostname       | `qa.eagleup.localhost`                     | `qa.<worker-ip-with-dashes>.sslip.io` or `qa.<domain>`  | `kubernetes/envs/qa/kustomization.yaml`, `QA_HOST` in the Jenkinsfile     |
-| Prod hostname     | `eagleup.localhost`                        | `<worker-ip-with-dashes>.sslip.io` or `<domain>`        | `kubernetes/envs/prod/kustomization.yaml`, `PROD_HOST` in the Jenkinsfile |
-| Tool hostnames    | `argocd/jenkins/grafana.eagleup.localhost` | `argocd.…`, `jenkins.…`, `grafana.…`                    | `platform/values/argocd.yaml`, `jenkins.yaml`, `grafana.yaml`             |
-| URLs in the app   | `http://…`                                 | `https://…`                                             | `kubernetes/envs/*/kustomization.yaml` (the ConfigMap patch)              |
-| TLS               | none (plain HTTP on the laptop)            | Let's Encrypt in Traefik                                | `platform/values/traefik.yaml` (uncomment), `envs/*` (section 7)          |
-| Storage           | kind's built-in local-path                 | local-path-provisioner, installed by `bootstrap.sh vps` | -                                                                         |
-| Images            | built on the laptop and loaded into kind   | pulled from Docker Hub (`santos44/eagleup`)             | -                                                                         |
-| Vault unseal keys | file on the laptop                         | 3 of 5 keys with 3 different people, file deleted       | section 5                                                                 |
+| What              | Laptop value                                             | VPS value                                                | File                                                                      |
+| ----------------- | -------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| The cluster       | `kind create cluster`                                    | kubeadm on 2 VPS (section 3)                             | `cluster/kubeadm/*.sh`                                                    |
+| Git (Argo CD)     | `https://gitlab.com/pauloskidus48/eagleup.git` (already) | the same                                                 | `kubernetes/argocd/apps/settings.yaml` and `kubernetes/argocd/root.yaml`  |
+| Git (Jenkins)     | same                                                     | same GitLab URL                                          | `kubernetes/platform/values/jenkins.yaml` (`GITOPS_REPO`)                 |
+| Git credentials   | project token `eagleup-ci` in Vault                      | the same token (or a new one) in the new cluster's Vault | Vault `secret/eagleup/ci/git`; `GITLAB_TOKEN=` for the first bootstrap    |
+| QA hostname       | `qa.eagleup.localhost`                                   | `qa.<worker-ip-with-dashes>.sslip.io` or `qa.<domain>`   | `kubernetes/envs/qa/kustomization.yaml`, `QA_HOST` in the Jenkinsfile     |
+| Prod hostname     | `eagleup.localhost`                                      | `<worker-ip-with-dashes>.sslip.io` or `<domain>`         | `kubernetes/envs/prod/kustomization.yaml`, `PROD_HOST` in the Jenkinsfile |
+| Tool hostnames    | `argocd/jenkins/grafana.eagleup.localhost`               | `argocd.…`, `jenkins.…`, `grafana.…`                     | `platform/values/argocd.yaml`, `jenkins.yaml`, `grafana.yaml`             |
+| URLs in the app   | `http://…`                                               | `https://…`                                              | `kubernetes/envs/*/kustomization.yaml` (the ConfigMap patch)              |
+| TLS               | none (plain HTTP on the laptop)                          | Let's Encrypt in Traefik                                 | `platform/values/traefik.yaml` (uncomment), `envs/*` (section 7)          |
+| Storage           | kind's built-in local-path                               | local-path-provisioner, installed by `bootstrap.sh vps`  | -                                                                         |
+| Images            | built on the laptop and loaded into kind                 | pulled from Docker Hub (`santos44/eagleup`)              | -                                                                         |
+| Vault unseal keys | file on the laptop                                       | 3 of 5 keys with 3 different people, file deleted        | section 5                                                                 |
 
 `sslip.io` turns a name like `qa.203-0-113-11.sslip.io` into the IP `203.0.113.11`, so the VPS gets real names
 and Let's Encrypt certificates before there is a domain. Moving to a real domain later is the hostname rows above.
@@ -100,9 +100,7 @@ WORKER_IP=203-0-113-11                      # the worker's IP with dashes
 REPO=https://gitlab.com/pauloskidus48/eagleup.git
 K=infrastructure/kubernetes
 
-sed -i "s#repoURL: .*#repoURL: $REPO#" $K/argocd/apps/settings.yaml $K/argocd/root.yaml
-sed -i "s#value: http://172.24.0.1:9418/eagleup.git#value: $REPO#" $K/platform/values/jenkins.yaml
-
+# (the repository URL already points at GitLab: argocd/apps/settings.yaml, argocd/root.yaml, platform/values/jenkins.yaml)
 sed -i "s#qa.eagleup.localhost#qa.$WORKER_IP.sslip.io#g; s#http://#https://#g" $K/envs/qa/kustomization.yaml
 sed -i "s#eagleup.localhost#$WORKER_IP.sslip.io#g; s#http://#https://#g" $K/envs/prod/kustomization.yaml
 sed -i "s#eagleup.localhost#$WORKER_IP.sslip.io#g" $K/platform/values/argocd.yaml $K/platform/values/jenkins.yaml \
@@ -117,16 +115,18 @@ Review the diff (only URLs and hostnames should change), commit, push to `qa` an
 ## 5. Bootstrap the platform
 
 ```bash
-# [admin] kubectl pointed at the VPS cluster (KUBECONFIG above)
-infrastructure/kubernetes/cluster/bootstrap.sh vps
+# [admin] kubectl pointed at the VPS cluster (KUBECONFIG above); the GitLab project token eagleup-ci
+# (read_repository + write_repository) lets Argo CD read the private repository for the very first sync
+GITLAB_TOKEN=<token> infrastructure/kubernetes/cluster/bootstrap.sh vps
 ```
 
 It installs local-path-provisioner and Argo CD, hands Argo CD the root Application (which then installs Traefik,
 Vault, the Vault operator, MinIO, Jenkins, Prometheus, Grafana, QA and prod from GitLab), initialises and configures
 Vault, and gives Jenkins its read-only Argo CD token.
 
-Argo CD needs read access to the private GitLab repository **before** it can install anything (section 6, step 1);
-run that step while `bootstrap.sh` waits for Vault.
+As soon as Vault is up, store the same token (and the Docker Hub token) in it, so the cluster keeps them from then on
+(section 6, step 1). From then on Argo CD and Jenkins read them from Vault; the bootstrap-only secret
+(`argocd/eagleup-repo-bootstrap`) can be deleted.
 
 **Vault keys.** `vault-bootstrap.py` saved the 5 unseal keys and the root token to
 `infrastructure/vault/.secrets/cluster-<context>-init.json` on your laptop. On the VPS day:
@@ -144,38 +144,29 @@ the file still exists). Pods that already have their secrets keep running; new p
 
 ## 6. GitLab access, webhooks and branch protection
 
-1. **Argo CD reads GitLab** (read token):
+1. **The tokens in Vault** (Argo CD reads with it, Jenkins pushes the image-tag commits with it):
 
    ```bash
-   kubectl -n argocd create secret generic eagleup-repo \
-     --from-literal=type=git --from-literal=url=https://gitlab.com/pauloskidus48/eagleup.git \
-     --from-literal=username=argocd --from-literal=password=<read_repository token>
-   kubectl -n argocd label secret eagleup-repo argocd.argoproj.io/secret-type=repository
+   python3 infrastructure/kubernetes/cluster/vault-set.py eagleup/ci/git GIT_USERNAME=eagleup-ci GIT_TOKEN=<GitLab token>
+   python3 infrastructure/kubernetes/cluster/vault-set.py eagleup/ci/dockerhub DOCKERHUB_USERNAME=santos44 DOCKERHUB_TOKEN=<new Docker Hub token>
+   python3 infrastructure/kubernetes/cluster/vault-set.py eagleup/qa/app eagleup/prod/app TELEGRAM_API_ID=<id> TELEGRAM_API_HASH=<hash>
    ```
 
-2. **Jenkins pushes the image-tag commits** (write token, in Vault):
+   The Vault Secrets Operator delivers them (to Argo CD as `argocd/eagleup-repo`, to Jenkins as credentials) within 5
+   minutes.
 
-   ```bash
-   kubectl -n platform port-forward svc/vault 8200:8200 &
-   export VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=<root token>
-   vault kv put secret/eagleup/ci/git GIT_USERNAME=jenkins GIT_TOKEN=<write_repository token>
-   vault kv put secret/eagleup/ci/dockerhub DOCKERHUB_USERNAME=santos44 DOCKERHUB_TOKEN=<new Docker Hub token>
-   ```
-
-   The Vault Secrets Operator delivers them to Jenkins within 5 minutes.
-
-3. **Webhooks**, so builds and syncs start at once instead of waiting for the 2-minute scan:
+2. **Webhooks**, so builds and syncs start at once instead of waiting for the 2-minute scan:
    - GitLab → Settings → Webhooks → `https://jenkins.<worker-ip>.sslip.io/project/eagleup` (push events) for Jenkins
      (gitlab-plugin), or keep the scan.
    - GitLab → Settings → Webhooks → `https://argocd.<worker-ip>.sslip.io/api/webhook` (push events) for Argo CD.
 
-4. **Protected branches** (GitLab → Settings → Repository → Protected branches):
+3. **Protected branches** (GitLab → Settings → Repository → Protected branches):
    - `qa`: merge allowed for Developers, push allowed for no one except the Jenkins user (its tag commits).
    - `main`: merge allowed for Maintainers (the release approvers), push allowed for no one except the Jenkins user.
    - Merge request approvals: at least 1 for `qa`, the release approvers for `main`.
    - Neither branch can be deleted (protected branches can't).
 
-5. **Release approvers in Jenkins**: set `RELEASE_APPROVERS` in the Jenkinsfile to their Jenkins user IDs.
+4. **Release approvers in Jenkins**: set `RELEASE_APPROVERS` in the Jenkinsfile to their Jenkins user IDs.
 
 ---
 
@@ -238,7 +229,7 @@ kubectl -n qa create token eagleup-vault --audience vault > /tmp/t && \
 
 ## 10. After the move
 
-- Retire the laptop cluster: `kind delete cluster --name eagleup` and stop `local-git-server.py`.
+- Retire the laptop cluster: `kind delete cluster --name eagleup`.
 - Rotate the Docker Hub token that was shared in chat.
 - Copy the `backups` bucket off the VPS regularly (any S3-compatible storage or another machine), e.g. a cron on
   another machine: `mc mirror vps-minio/backups offsite/eagleup-backups`.
