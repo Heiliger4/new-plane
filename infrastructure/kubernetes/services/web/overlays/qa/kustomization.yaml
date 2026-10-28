@@ -12,4 +12,4 @@ images:
   # Jenkins updates newTag after a successful build (stage "Update ArgoCD Manifests")
   - name: eagleup-web
     newName: docker.io/santos44/eagleup
-    newTag: web-qa-b27612d3
+    newTag: web-qa-2c3a28f5
