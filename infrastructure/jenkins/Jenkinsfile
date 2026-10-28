@@ -18,7 +18,7 @@ def FRONTEND_SHARED = ['packages/', 'patches/', 'package.json', 'pnpm-lock.yaml'
 def SERVICES = [
     'api'  : [dockerfile: 'apps/api/Dockerfile.api', context: 'apps/api',
               paths: ['apps/api/', 'seed/'],
-              deploys: ['api', 'worker', 'beat-worker', 'migrator'],
+              deploys: ['api', 'worker', 'beat-worker'],
               smoke: 'python -c "import django, celery, gunicorn" && test -x bin/docker-entrypoint-api.sh'],
     'web'  : [dockerfile: 'infrastructure/docker/web/Dockerfile', context: '.',
               paths: ['apps/web/', 'infrastructure/docker/web/'] + FRONTEND_SHARED,

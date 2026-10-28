@@ -1,6 +1,7 @@
-# EagleUp migrator: runs the database migrations once per release. An Argo CD hook, so it is recreated on every sync
-# of this app (a Job's image can't be changed in place) and only one runs at a time. The api, worker and beat-worker
-# wait for it (wait_for_migrations) before they start, and the database is backed up first (backup-hook.yaml).
+# EagleUp migrator: runs the database migrations once per release, as part of the api app. An Argo CD PreSync hook:
+# whenever a new api image is synced, Argo CD first backs the database up (pre-release-backup.yaml, wave 0), then runs
+# this Job (wave 1), and only then rolls out the new api pods. The worker and beat-worker wait for the migrations too
+# (wait_for_migrations). A failed backup or migration stops the release; the old pods keep serving.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -10,7 +11,8 @@ metadata:
     app.kubernetes.io/part-of: eagleup
     app.kubernetes.io/component: migration
   annotations:
-    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "1"
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 2
