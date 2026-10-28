@@ -30,6 +30,8 @@ data:
   SPACE_BASE_PATH: /spaces
   APP_BASE_PATH: ""
   LIVE_BASE_PATH: /live
+  # Telegram goes through the environment's own Bot API server (services/telegram-bot-api), not api.telegram.org
+  TELEGRAM_API_BASE_URL: http://telegram-bot-api:8081
   # live talks to the api inside the namespace
   API_BASE_URL: http://api:8000
   # where backups go (the platform MinIO); its login is in eagleup-secrets

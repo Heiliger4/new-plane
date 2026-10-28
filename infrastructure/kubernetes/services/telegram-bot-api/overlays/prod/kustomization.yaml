@@ -12,3 +12,12 @@ images:
   - name: eagleup-telegram-bot-api
     newName: docker.io/santos44/eagleup
     newTag: telegram-bot-api-prod-none
+patches:
+  # on: its Telegram app credentials are in Vault (TELEGRAM_API_ID, TELEGRAM_API_HASH)
+  - target:
+      kind: StatefulSet
+      name: telegram-bot-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
