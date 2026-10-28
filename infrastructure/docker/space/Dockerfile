@@ -97,9 +97,9 @@ ENV NODE_ENV=production
 # Remove go from Alpine APK database; not needed at runtime and carries stdlib CVEs
 RUN apk del go 2>/dev/null || true
 
-# Remove vulnerable picomatch bundled inside npm (CVE-2026-33671)
-# npx only needs picomatch when installing packages, not when running a locally-installed binary
-RUN rm -rf /usr/local/lib/node_modules/npm/node_modules/picomatch
+# npm (and npx) aren't used at runtime: remove them, and the vulnerabilities their bundled packages carry
+# (pacote, sigstore, brace-expansion, ip-address, picomatch, ...)
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 COPY --from=installer /app/apps/space/build ./apps/space/build
 COPY --from=installer /app/apps/space/node_modules ./apps/space/node_modules
@@ -121,7 +121,8 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/spaces/ >/dev/null || exit 1
 
-CMD ["npx", "react-router-serve", "./build/server/index.js"]
+# the server started directly (npx is gone)
+CMD ["node", "./node_modules/@react-router/serve/bin.js", "./build/server/index.js"]
 
 # Which commit this image was built from (CI passes it), so a running image can be traced back to its source
 ARG REVISION=unknown

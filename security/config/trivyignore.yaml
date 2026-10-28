@@ -13,6 +13,41 @@ vulnerabilities:
       registered in pnpm-workspace.yaml patchedDependencies) to refuse __proto__/constructor/prototype keys in
       mergeAttributes, which is the upstream fix. Trivy only sees the version number. Drop this when the editor moves to
       Tiptap 3.30.4+.
+  - id: CVE-2026-111181
+    expired_at: 2026-11-11
+    statement: >-
+      Temporary (2 weeks): body-parser 1.20.6 (fixed in 1.20.9), in the space/live images' node_modules. Found by the image scan that the
+      Kubernetes pipeline added on 2026-10-28; it was already there before. Upgrade the dependency, then remove this.
+  - id: CVE-2026-114141
+    expired_at: 2026-11-11
+    statement: >-
+      Temporary (2 weeks): toml 4.3.0 (fixed in 5.0.1), in the space/live images' node_modules. Found by the image scan that the
+      Kubernetes pipeline added on 2026-10-28; it was already there before. Upgrade the dependency, then remove this.
+  - id: CVE-2026-114142
+    expired_at: 2026-11-11
+    statement: >-
+      Temporary (2 weeks): toml 4.3.0 (fixed in 5.0.1), in the space/live images' node_modules. Found by the image scan that the
+      Kubernetes pipeline added on 2026-10-28; it was already there before. Upgrade the dependency, then remove this.
+  - id: CVE-2026-114143
+    expired_at: 2026-11-11
+    statement: >-
+      Temporary (2 weeks): toml 4.3.0 (fixed in 5.0.1), in the space/live images' node_modules. Found by the image scan that the
+      Kubernetes pipeline added on 2026-10-28; it was already there before. Upgrade the dependency, then remove this.
+  - id: CVE-2026-114144
+    expired_at: 2026-11-11
+    statement: >-
+      Temporary (2 weeks): toml 4.3.0 (fixed in 5.0.1), in the space/live images' node_modules. Found by the image scan that the
+      Kubernetes pipeline added on 2026-10-28; it was already there before. Upgrade the dependency, then remove this.
+  - id: CVE-2026-76844
+    expired_at: 2026-11-11
+    statement: >-
+      Temporary (2 weeks): webpack-dev-middleware 7.4.5 (fixed in 7.4.6), a build-time tool copied into the image, in the space/live images' node_modules. Found by the image scan that the
+      Kubernetes pipeline added on 2026-10-28; it was already there before. Upgrade the dependency, then remove this.
+  - id: CVE-2023-54404
+    expired_at: 2026-11-11
+    statement: >-
+      Temporary (2 weeks): zod 3.25.76 (fixed in 4.6.6, a major upgrade), in the space/live images' node_modules. Found by the image scan that the
+      Kubernetes pipeline added on 2026-10-28; it was already there before. Upgrade the dependency, then remove this.
 misconfigurations:
   - id: DS-0002
     paths: ["infrastructure/docker/proxy/Dockerfile.ce"]

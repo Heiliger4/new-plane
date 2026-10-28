@@ -28,7 +28,7 @@ def SERVICES = [
               deploys: ['admin'], smoke: 'nginx -t'],
     'space': [dockerfile: 'infrastructure/docker/space/Dockerfile', context: '.',
               paths: ['apps/space/', 'infrastructure/docker/space/'] + FRONTEND_SHARED,
-              deploys: ['space'], smoke: 'node --version && test -f build/server/index.js'],
+              deploys: ['space'], smoke: 'node --version && test -f build/server/index.js && test -f node_modules/@react-router/serve/bin.js'],
     'live' : [dockerfile: 'infrastructure/docker/live/Dockerfile', context: '.',
               paths: ['apps/live/', 'infrastructure/docker/live/'] + FRONTEND_SHARED,
               deploys: ['live'], smoke: 'node --version && test -e apps/live'],
