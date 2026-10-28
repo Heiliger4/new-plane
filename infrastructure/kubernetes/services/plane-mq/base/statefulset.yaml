@@ -27,6 +27,13 @@ spec:
       nodeSelector:
         eagleup.io/node-role: worker
       enableServiceLinks: false
+      # the image's rabbitmq user, never root; the volume is group-writable for it (fsGroup)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
       # RabbitMQ names its data after the host name: a fixed one keeps the same data across restarts
       hostname: plane-mq
       containers:
@@ -54,6 +61,9 @@ spec:
               port: main
             periodSeconds: 30
             failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
           volumeMounts:
             - name: data
               mountPath: /var/lib/rabbitmq

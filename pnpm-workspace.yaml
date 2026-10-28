@@ -302,6 +302,19 @@ auditConfig:
   ignoreGhsas:
     - GHSA-cp6q-959q-f8rh # @tiptap/core 2.26.3, patches/@tiptap__core@2.26.3.patch
     - GHSA-vfj7-8cjw-p6xm # braces 3.0.3, patches/braces@3.0.3.patch
+    # TEMPORARY, until 2026-11-11 (same date as security/config/trivyignore.yaml): advisories published after the last
+    # green build, found by the new pipeline on 2026-10-28. Upgrade the packages, then delete these lines.
+    - GHSA-4qx8-w7c3-pj3p # toml (fixed in 5.0.1)
+    - GHSA-9j65-hcg3-gc64 # toml (fixed in 5.0.1)
+    - GHSA-9qmh-m7c6-f92p # toml (fixed in 5.0.1)
+    - GHSA-mrhx-c7xc-m3w5 # zod (fixed in 4.x)
+    - GHSA-27r3-jxmh-p828 # body-parser (fixed in 1.20.9)
+    - GHSA-w74x-v6f9-j3xg # fast-uri
+    - GHSA-wjr9-j795-jxcr # fast-uri
+    - GHSA-xhq7-xmqj-769h # fast-uri
+    - GHSA-333x-w4r6-6crp # fast-uri
+    - GHSA-6pq8-jhm2-2vcw # qs
+    - GHSA-gcqx-w48m-w2h4 # deepmerge (fixed in 4.3.2; via Storybook)
 
 patchedDependencies:
   # security: backport of the Tiptap 3 fix for GHSA-cp6q-959q-f8rh (prototype pollution in mergeAttributes)

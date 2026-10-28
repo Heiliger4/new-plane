@@ -28,7 +28,11 @@ spec:
         eagleup.io/node-role: worker
       enableServiceLinks: false
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
         fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: plane-minio
           image: minio/minio:RELEASE.2026-08-04T00-00-00Z
@@ -46,8 +50,7 @@ spec:
             limits: { cpu: "1", memory: 1Gi }
           securityContext:
             allowPrivilegeEscalation: false
-            runAsUser: 1000
-            runAsGroup: 1000
+            capabilities: { drop: ["ALL"] }
           readinessProbe:
             httpGet:
               path: /minio/health/live

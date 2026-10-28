@@ -28,6 +28,13 @@ spec:
       imagePullSecrets:
         - name: dockerhub-pull
       enableServiceLinks: false
+      # the image's botapi user (uid 100, gid 101)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: telegram-bot-api
           image: eagleup-telegram-bot-api

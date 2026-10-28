@@ -27,6 +27,13 @@ spec:
       nodeSelector:
         eagleup.io/node-role: worker
       enableServiceLinks: false
+      # the image's postgres user, never root; the volume is group-writable for it (fsGroup)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: plane-db
           image: postgres:15.7-alpine
@@ -55,6 +62,9 @@ spec:
               command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
             periodSeconds: 30
             failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data

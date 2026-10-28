@@ -39,6 +39,9 @@ spec:
             - { name: DOCKER_TLS_CERTDIR, value: "" }
           ports:
             - { name: docker, containerPort: 2375 }
+          # Docker-in-Docker can't run otherwise; contained by the jenkins namespace, the worker node and the
+          # NetworkPolicy below (see the header). Rootless BuildKit is the stricter replacement (guide.md).
+          # nosemgrep: yaml.kubernetes.security.privileged-container.privileged-container, yaml.kubernetes.security.allow-privilege-escalation.allow-privilege-escalation, yaml.kubernetes.security.run-as-non-root.run-as-non-root
           securityContext:
             privileged: true
           readinessProbe:

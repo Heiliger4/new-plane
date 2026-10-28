@@ -60,6 +60,8 @@ def argocd_token():
             req.add_header("Content-Type", "application/json")
             if token:
                 req.add_header("Authorization", f"Bearer {token}")
+            # the address is our own port-forward to Argo CD, never taken from a request
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
             with urllib.request.urlopen(req, timeout=30) as response:
                 return json.loads(response.read() or b"{}")
 

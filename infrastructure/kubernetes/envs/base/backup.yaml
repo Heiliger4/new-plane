@@ -60,6 +60,10 @@ spec:
           nodeSelector:
             eagleup.io/node-role: worker
           enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            fsGroup: 1000
+            seccompProfile: { type: RuntimeDefault }
           volumes:
             - name: dump
               emptyDir: {}
@@ -71,6 +75,11 @@ spec:
             - name: dump
               image: postgres:15.7-alpine
               command: ["/scripts/backup.sh", "dump"]
+              securityContext:
+                runAsUser: 70
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }
               envFrom:
                 - secretRef:
                     name: eagleup-secrets
@@ -81,6 +90,11 @@ spec:
             - name: upload
               image: minio/minio:RELEASE.2026-08-04T00-00-00Z
               command: ["/scripts/backup.sh", "upload"]
+              securityContext:
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }
               envFrom:
                 - secretRef:
                     name: eagleup-secrets
