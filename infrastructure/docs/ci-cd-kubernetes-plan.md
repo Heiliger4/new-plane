@@ -6,6 +6,20 @@ Implementation starts when KP gives the okay and the Docker Hub access; commits 
 
 ---
 
+## Implemented (2026-10-28): what differs from the plan below
+
+The plan was built as written, with these changes found during the build. `guide.md` describes the result.
+
+| Plan                                  | Built                                                                                                  | Why                                                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| One Docker Hub repository per service | one private repository `santos44/eagleup`, tag `<service>-<env>-<sha>`                                 | the free plan allows one private repository; switch with `IMAGE_REPO_PER_SERVICE` in the Jenkinsfile |
+| BuildKit agent pods                   | a Docker-in-Docker builder (privileged, alone in `jenkins`, network-policied) shared by the build pods | the existing checks run `docker run` and Docker Compose; rootless BuildKit stays a follow-up         |
+| `migrator` as its own app             | backup and migration are PreSync hooks of the `api` app                                                | an Argo CD app made only of hooks never syncs                                                        |
+| Proxy (Caddy) container               | Traefik Ingress rules and middlewares                                                                  | as agreed: routing and TLS at the Ingress                                                            |
+| Grafana alerts to Telegram            | alerts shown in Grafana until a bot token is in Vault                                                  | Grafana refuses to start with an empty Telegram contact point                                        |
+| Pipelines block on any finding        | same, with dated, documented exceptions for 11 npm advisories and 7 image CVEs (until 2026-11-11)      | they predate this work; upgrading them is an app change (guide.md §13)                               |
+| Laptop Git stand-in                   | GitLab from the start of the real runs                                                                 | KP allowed GitLab; `local-git-server.py` stays only for offline use                                  |
+
 ## 0. Decisions
 
 | Topic                   | Decision                                                                                                                                   |

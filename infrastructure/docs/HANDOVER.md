@@ -26,6 +26,23 @@ Read this first, then `ci-cd-kubernetes-plan.md` (the agreed design) and `guide.
 - Docker Hub: one **private** repo `santos44/eagleup`, tags `<service>-<env>-<sha8>` (free plan = 1 private repo;
   KP allowed public, I kept private and told him).
 
+## Update 2026-10-28 ~09:00 (supersedes the "In progress" and "Left to do" lists below where they differ)
+
+- **GitLab is live**: Argo CD (all apps) and Jenkins read `https://gitlab.com/pauloskidus48/eagleup.git` with the
+  project token `eagleup-ci` from Vault (`secret/eagleup/ci/git`, KP put it there). The local Git server is stopped.
+  GitLab `qa` and `main` were fast-forwarded to the work. Work locally on `feature/k8s-cicd`, push to GitLab `qa`
+  (`git fetch origin qa && git rebase origin/qa` first: Jenkins pushes tag commits), promote by fast-forwarding `main`.
+- **QA run #33: first fully green run** (all checks, 6 images, tags, Argo CD, smoke 200s).
+- **Prod run `main` #10** passed the full suite (2,066 tests) but failed on a PyPI timeout + Trivy DS-0002 (fixed);
+  **`main` #11** is the real prod run: watch `jenkins-run.sh main status|log`; approve with `jenkins-run.sh main approve`
+  (KP approved me doing it). Then check `kubectl -n prod get pods` and http://eagleup.localhost. If
+  `telegram-bot-api-0` sits on an old image: `kubectl -n prod delete pod telegram-bot-api-0`.
+- **Tests done**: rollback (git revert of a release commit), restore (pre-release dump from MinIO), Vault isolation,
+  Grafana (dashboard + 4 alert rules). Results are in guide.md §14.
+- **Left**: finish the prod run; then push the local doc/bootstrap commits to GitLab `qa` (and `main` after a green qa);
+  `node infrastructure/docs/build-pdf.mjs` and commit the PDFs; final report to KP; KP should rotate the Docker Hub
+  token, the GitLab token and the Telegram api_hash (all three were in chat).
+
 ## Done ✓
 
 | Area           | State                                                                                                                                                                                                                                                                                   |
