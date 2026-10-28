@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # The QA environment: namespace "qa", reachable at http://qa.eagleup.localhost.
 # On the VPS: change HOSTNAME below (and the URLs in the ConfigMap patch) to the real name, and add the TLS
-# component (see infrastructure/docs/vps-migration.md).
+# component (see docs/documentation/ci-cd/vps-migration.md).
 namespace: qa
 resources:
   - namespace.yaml

@@ -286,7 +286,7 @@ the `argocd` CLI, `kustomize`, `kubeconform`. `kubectl` is already there.
 7. The Jenkinsfile; a full `qa` run: detect, test, build, push to Docker Hub, commit tags, Argo CD deploys, smoke.
 8. Merge `qa` into `main` locally; a full prod run including the approval and backup; PROD up and healthy.
 9. Grafana dashboards and alerts; backup and restore test; a rollback test.
-10. `guide.md` and `vps-migration.md`, both also as **PDF**, in `infrastructure/docs/`; local commits.
+10. `guide.md` and `vps-migration.md`, both also as **PDF**, in `docs/documentation/ci-cd/`; local commits.
 
 The full run will take many hours (first image builds alone are long on this laptop). If something blocks me while
 you're away, I note it, work around it where I safely can, keep going with the rest, and leave a clear status for

@@ -5,7 +5,7 @@
 // in infrastructure/kubernetes/services/<service>/overlays/<env> on the same branch; Argo CD deploys them.
 // Jenkins never deploys to Kubernetes itself.
 //
-// Differences from the company template, and why: infrastructure/docs/ci-cd-kubernetes-plan.md, section 1.
+// Differences from the company template, and why: docs/documentation/ci-cd/ci-cd-kubernetes-plan.md, section 1.
 
 def ALLOWED_BRANCHES = ['qa', 'main']
 // branch → environment (namespace and image tag prefix)

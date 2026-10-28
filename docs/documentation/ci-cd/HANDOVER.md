@@ -48,7 +48,7 @@ Remaining for KP: the follow-ups in guide.md §13, rotating the three tokens sha
 - **Tests done**: rollback (git revert of a release commit), restore (pre-release dump from MinIO), Vault isolation,
   Grafana (dashboard + 4 alert rules). Results are in guide.md §14.
 - **Left**: finish the prod run; then push the local doc/bootstrap commits to GitLab `qa` (and `main` after a green qa);
-  `node infrastructure/docs/build-pdf.mjs` and commit the PDFs; final report to KP; KP should rotate the Docker Hub
+  `node docs/documentation/ci-cd/build-pdf.mjs` and commit the PDFs; final report to KP; KP should rotate the Docker Hub
   token, the GitLab token and the Telegram api_hash (all three were in chat).
 
 ## Done ✓
@@ -106,7 +106,7 @@ Remaining for KP: the follow-ups in guide.md §13, rotating the three tokens sha
 6. **Final docs:** update `guide.md` (results of the tests above, GitLab in place of the local server),
    `vps-migration.md` (no "local Git server" step if removed), `ci-cd-kubernetes-plan.md` (deviations: Docker Hub single
    repo, migrator inside api app, Docker-in-Docker builder, pnpm/trivy exceptions); then
-   `node infrastructure/docs/build-pdf.mjs` and commit the PDFs.
+   `node docs/documentation/ci-cd/build-pdf.mjs` and commit the PDFs.
 7. **Report to KP:** what was built, the links, the follow-ups (guide.md §13), and that he should rotate the Docker Hub
    token and the Telegram api_hash (both were in chat). Ask whether to push `feature/k8s-cicd` / merge to GitLab `main`.
 

@@ -152,6 +152,8 @@ print('USERS=' + ', '.join(people))
     echo "  Saved to docs/scripts/LOCAL-ACCESS.md (readable by you only, git-ignored)."
     echo ""
   '
+  # the Kubernetes cluster's logins (QA, prod, Argo CD, Jenkins, Grafana), if the kind cluster is there
+  "$PROJECT_ROOT/infrastructure/kubernetes/cluster/cluster-logins.sh" >>"$ACCESS_FILE"
 }
 
 # every service of both copies on this PC (eagleup and plane-custom), numbered, with logins and status

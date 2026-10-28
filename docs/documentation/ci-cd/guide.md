@@ -1,7 +1,7 @@
 # EagleUp CI/CD, GitOps and Kubernetes: the guide
 
 What was built, how a change travels from a developer's laptop to production, and how to run, release, roll back
-and restore it. Everything lives in `infrastructure/` in the eagleup repository. For moving it to the 2 VPS, see
+and restore it. Everything lives in `infrastructure/` in the eagleup repository; these documents are in `docs/documentation/ci-cd/`. For moving it to the 2 VPS, see
 `vps-migration.md`; for the decisions behind it, `ci-cd-kubernetes-plan.md`.
 
 ---
@@ -51,7 +51,6 @@ pods in a namespace can read the secrets there.
 
 ```
 infrastructure/
-├── docs/                 this guide, the VPS guide, the plan (and their PDFs)
 ├── jenkins/
 │   ├── Jenkinsfile       the one multistage pipeline (company format)
 │   ├── agent-pod.yaml    the pod each run gets

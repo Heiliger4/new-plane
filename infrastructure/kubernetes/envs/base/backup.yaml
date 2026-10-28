@@ -1,6 +1,6 @@
 # Nightly backups of this environment's database and uploaded files to the platform MinIO (bucket "backups",
 # folder <namespace>/). The migrator app runs the same script before every release (pre-release backup).
-# Restore: infrastructure/docs/guide.md, "Restore a backup".
+# Restore: docs/documentation/ci-cd/guide.md, "Restore a backup".
 apiVersion: v1
 kind: ConfigMap
 metadata:

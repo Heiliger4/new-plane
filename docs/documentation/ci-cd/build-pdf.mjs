@@ -1,5 +1,5 @@
 // Turns the Markdown guides in this folder into PDFs (guide.pdf, vps-migration.pdf, ci-cd-kubernetes-plan.pdf).
-//   node infrastructure/docs/build-pdf.mjs
+//   node docs/documentation/ci-cd/build-pdf.mjs
 // Uses markdown-it from the repository's node_modules and a headless Chrome/Chromium to print.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const repo = join(here, "..", "..");
+const repo = join(here, "..", "..", "..");
 const pnpmDir = join(repo, "node_modules", ".pnpm");
 const mdItDir = readdirSync(pnpmDir)
   .filter((d) => d.startsWith("markdown-it@"))
@@ -67,5 +67,5 @@ for (const name of ["guide", "vps-migration", "ci-cd-kubernetes-plan"]) {
     { stdio: "ignore" }
   );
   execFileSync("rm", ["-f", html]);
-  console.log(`wrote infrastructure/docs/${name}.pdf`);
+  console.log(`wrote docs/documentation/ci-cd/${name}.pdf`);
 }
