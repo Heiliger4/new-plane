@@ -31,8 +31,9 @@ spec:
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 100
-        runAsGroup: 101
+        # the api image's "plane" user (uid 101, gid 102), owner of /code
+        runAsUser: 101
+        runAsGroup: 102
         seccompProfile:
           type: RuntimeDefault
       containers:
