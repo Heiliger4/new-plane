@@ -43,8 +43,9 @@ spec:
             - { name: docker, containerPort: 2375 }
           # Docker-in-Docker can't run otherwise; contained by the jenkins namespace, the worker node and the
           # NetworkPolicy below (see the header). Rootless BuildKit is the stricter replacement (guide.md).
+          # nosemgrep: yaml.kubernetes.security.allow-privilege-escalation.allow-privilege-escalation
           securityContext:
-            # nosemgrep: yaml.kubernetes.security.privileged-container.privileged-container, yaml.kubernetes.security.allow-privilege-escalation.allow-privilege-escalation
+            # nosemgrep: yaml.kubernetes.security.privileged-container.privileged-container
             privileged: true
           readinessProbe:
             exec: { command: ["docker", "info"] }
