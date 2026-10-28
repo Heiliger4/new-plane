@@ -31,7 +31,7 @@ controller:
   containerEnv:
     # where the code is: the local Git server on the laptop, GitLab on the VPS (same value as argocd/apps/settings.yaml)
     - name: GITOPS_REPO
-      value: http://172.24.0.1:9418/eagleup.git
+      value: https://gitlab.com/pauloskidus48/eagleup.git
   sidecars:
     # configuration changes arrive with a restart of the pod (Argo CD rolls it), so no reload sidecar to download
     configAutoReload:

@@ -10,7 +10,7 @@ spec:
   # "default": the projects below are created by this very app
   project: default
   source:
-    repoURL: http://172.24.0.1:9418/eagleup.git   # VPS: the GitLab URL (same as settings.yaml)
+    repoURL: https://gitlab.com/pauloskidus48/eagleup.git   # same as apps/settings.yaml
     targetRevision: main
     path: infrastructure/kubernetes/argocd
   destination:

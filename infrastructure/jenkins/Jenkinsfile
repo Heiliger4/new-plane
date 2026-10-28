@@ -658,7 +658,7 @@ pipeline {
                                     def sync = status.sync?.status ?: 'unknown'
                                     def health = status.health?.status ?: 'unknown'
                                     // running this build's image (a later commit on the branch may already be synced)
-                                    def images = (status.summary?.images ?: []).join(' ')
+                                    def images = "${status.summary?.images ?: []}"
                                     def deployed = images.contains(":${appTags[app]}")
                                     echo "[${app}] revision ${revision.take(8)}, ${sync}, ${health}, ${deployed ? 'new image' : 'old image'}"
                                     return deployed && sync == 'Synced' && health == 'Healthy'
