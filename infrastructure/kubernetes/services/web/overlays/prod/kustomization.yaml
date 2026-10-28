@@ -12,7 +12,7 @@ images:
   # Jenkins updates newTag after a successful build (stage "Update ArgoCD Manifests")
   - name: eagleup-web
     newName: docker.io/santos44/eagleup
-    newTag: web-prod-b27612d3
+    newTag: web-prod-b635a453
 
 patches:
   # prod runs more than one copy, so a rolling update or a pod restart never takes it offline

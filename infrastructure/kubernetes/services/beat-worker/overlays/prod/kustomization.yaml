@@ -12,4 +12,4 @@ images:
   # Jenkins updates newTag after a successful build (stage "Update ArgoCD Manifests")
   - name: eagleup-api
     newName: docker.io/santos44/eagleup
-    newTag: api-prod-b27612d3
+    newTag: api-prod-b635a453
