@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Bring EagleUp's platform up on a cluster, from nothing to "Argo CD deploys everything from Git". Safe to re-run.
 #
-#   infrastructure/kubernetes/cluster/bootstrap.sh local   # the laptop: kind cluster + local Git server
-#   infrastructure/kubernetes/cluster/bootstrap.sh vps     # the VPS cluster made with cluster/kubeadm/ (kubectl
+#   GITLAB_TOKEN=<token> infrastructure/kubernetes/cluster/bootstrap.sh local   # the laptop: kind cluster
+#   GITLAB_TOKEN=<token> infrastructure/kubernetes/cluster/bootstrap.sh vps   # the VPS cluster from cluster/kubeadm/ (kubectl
 #                                                           # pointed at it); Git is GitLab
 #
 # Steps:
-#   1. (local) create the kind cluster, start the local Git server, publish the qa and main branches to it, and load
-#      images this laptop already has into the nodes (saves downloads on a slow connection)
+#   1. (local) create the kind cluster and load images this laptop already has into the nodes (saves downloads on a
+#      slow connection); the local Git server only if settings.yaml points at it instead of GitLab
 #   2. let the control plane ("master") run the platform tools, as on the 2-VPS cluster
 #   3. (vps) install local-path-provisioner, the storage behind the "local-retain" volumes
 #   4. install Argo CD with Helm, then hand it the root Application: from then on Argo CD installs and manages
@@ -39,19 +39,22 @@ if [ "$MODE" = local ]; then
   kind get clusters | grep -qx eagleup || kind create cluster --config $K/cluster/kind-config.yaml
   kubectl config use-context kind-eagleup >/dev/null
 
-  say "local Git server (stands in for GitLab)"
-  if ! curl -fsS -m 3 "${REPO_URL}/info/refs?service=git-upload-pack" >/dev/null 2>&1; then
-    nohup python3 $K/cluster/local-git-server.py > "${XDG_STATE_HOME:-$HOME/.local/state}/eagleup-git-server.log" 2>&1 &
-    for _ in $(seq 30); do
-      curl -fsS -m 3 "${REPO_URL}/info/refs?service=git-upload-pack" >/dev/null 2>&1 && break
-      sleep 1
+  # Git: Argo CD and Jenkins read GitLab (argocd/apps/settings.yaml). Only when settings.yaml points at the local
+  # stand-in (cluster/local-git-server.py, for working fully offline) is that server started and filled here.
+  if echo "$REPO_URL" | grep -q '^http://172\.'; then
+    say "local Git server (stand-in for GitLab)"
+    if ! curl -fsS -m 3 "${REPO_URL}/info/refs?service=git-upload-pack" >/dev/null 2>&1; then
+      nohup python3 $K/cluster/local-git-server.py > "${XDG_STATE_HOME:-$HOME/.local/state}/eagleup-git-server.log" 2>&1 &
+      for _ in $(seq 30); do
+        curl -fsS -m 3 "${REPO_URL}/info/refs?service=git-upload-pack" >/dev/null 2>&1 && break
+        sleep 1
+      done
+    fi
+    for branch in qa main; do
+      git ls-remote --exit-code "$REPO_URL" "refs/heads/$branch" >/dev/null 2>&1 \
+        || git -c http.postBuffer=1073741824 push "$REPO_URL" "HEAD:refs/heads/$branch"
     done
   fi
-  # publish the branches the environments deploy from (the first time; later Jenkins and you push to them)
-  for branch in qa main; do
-    git ls-remote --exit-code "$REPO_URL" "refs/heads/$branch" >/dev/null 2>&1 \
-      || git -c http.postBuffer=1073741824 push "$REPO_URL" "HEAD:refs/heads/$branch"
-  done
 
   say "load images this laptop already has into the nodes"
   for image in \
@@ -84,9 +87,21 @@ helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
 helm upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" --namespace argocd --create-namespace \
   -f $K/platform/values/argocd.yaml --wait --timeout 30m
 
+say "Git credentials for Argo CD (the first sync)"
+# Argo CD must read the private GitLab repository before it can install Vault, which later serves the token for good
+# (argocd/eagleup-repo). So the first time, the token comes from the environment: GITLAB_TOKEN=<read token>.
+if ! echo "$REPO_URL" | grep -q '^http://172\.' && ! kubectl -n argocd get secret eagleup-repo >/dev/null 2>&1; then
+  : "${GITLAB_TOKEN:?set GITLAB_TOKEN to a GitLab token that can read the repository (first bootstrap only)}"
+  kubectl -n argocd create secret generic eagleup-repo-bootstrap --from-literal=type=git --from-literal=url="$REPO_URL" \
+    --from-literal=username=eagleup-ci --from-literal=password="$GITLAB_TOKEN" --dry-run=client -o yaml \
+    | kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml | kubectl apply -f -
+fi
+
 say "root Application (Argo CD takes over from here)"
 sed "s#repoURL: .*#repoURL: ${REPO_URL}#" $K/argocd/root.yaml | kubectl apply -f -
-# GitLab is private: Argo CD needs a read token for it (vps-migration.md, "Argo CD and GitLab")
+# GitLab is private: Argo CD reads it with the token in Vault (secret/eagleup/ci/git, synced into argocd/eagleup-repo
+# by platform-secrets). The very first sync needs that token in Vault before Argo CD can read anything: on a new
+# cluster, run vault-bootstrap.py and vault-set.py eagleup/ci/git ... as soon as Vault is up (see vps-migration.md).
 
 say "waiting for Vault (Argo CD installs it)"
 until kubectl -n platform get pod vault-0 >/dev/null 2>&1; do sleep 10; done
