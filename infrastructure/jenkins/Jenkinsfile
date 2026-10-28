@@ -449,6 +449,8 @@ pipeline {
                                             echo "[${serviceName}] Starting docker build..."
                                             // a dropped download fails one step; the next attempt reuses every finished layer
                                             retry(3) {
+                                            // a download that hangs (no error, no progress) ends the attempt instead of the whole night
+                                            timeout(time: 75, unit: 'MINUTES') {
                                             sh """
                                                 docker build --progress=plain \
                                                     -f ${spec.dockerfile} \
@@ -463,6 +465,7 @@ pipeline {
                                                     -t "${tagBranch}" \
                                                     ${spec.context}
                                             """
+                                            }
                                             }
 
                                             echo "[${serviceName}] Running smoke test..."
