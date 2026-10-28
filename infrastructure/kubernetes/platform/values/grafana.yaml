@@ -27,8 +27,8 @@ grafana.ini:
     check_for_updates: false
   users:
     allow_sign_up: false
-# Telegram alerts: put TELEGRAM_ALERT_BOT_TOKEN and TELEGRAM_ALERT_CHAT_ID in Vault
-# (secret/eagleup/platform/grafana); until then alerts show in Grafana only.
+# For Telegram alerts: TELEGRAM_ALERT_BOT_TOKEN and TELEGRAM_ALERT_CHAT_ID in Vault (secret/eagleup/platform/grafana)
+# reach Grafana as environment variables; then add the Telegram contact point (see policies.yaml below).
 envValueFrom:
   TELEGRAM_ALERT_BOT_TOKEN:
     secretKeyRef: { name: grafana-admin, key: TELEGRAM_ALERT_BOT_TOKEN, optional: true }
@@ -45,23 +45,13 @@ datasources:
         url: http://prometheus-server.platform.svc
         isDefault: true
 alerting:
-  contactpoints.yaml:
-    apiVersion: 1
-    contactPoints:
-      - orgId: 1
-        name: telegram
-        receivers:
-          - uid: telegram
-            type: telegram
-            settings:
-              bottoken: $TELEGRAM_ALERT_BOT_TOKEN
-              chatid: $TELEGRAM_ALERT_CHAT_ID
-              parse_mode: HTML
   policies.yaml:
     apiVersion: 1
     policies:
       - orgId: 1
-        receiver: telegram
+        # alerts show in Grafana; to also send them to Telegram, add a Telegram contact point (bot token and chat
+        # id from Vault, secret/eagleup/platform/grafana) and set it as the receiver here (guide.md, Monitoring)
+        receiver: grafana-default-email
         group_by: ["alertname", "namespace"]
         group_wait: 1m
         group_interval: 5m
