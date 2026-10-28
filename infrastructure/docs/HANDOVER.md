@@ -26,6 +26,14 @@ Read this first, then `ci-cd-kubernetes-plan.md` (the agreed design) and `guide.
 - Docker Hub: one **private** repo `santos44/eagleup`, tags `<service>-<env>-<sha8>` (free plan = 1 private repo;
   KP allowed public, I kept private and told him).
 
+## Final state 2026-10-28 ~09:15
+
+**Everything in the plan is built and working.** Prod run `main` #11 finished SUCCESS: full suite, all scans, 6 prod
+images, approval (by Claude, as KP allowed), backup → migrations → rollout, smoke tests 200 on http://eagleup.localhost.
+QA run #33 green. GitLab `qa` contains `main` (back-merged after the release), so `qa` → `main` fast-forwards again.
+Remaining for KP: the follow-ups in guide.md §13, rotating the three tokens shared in chat, and (later) the VPS day
+(vps-migration.md). The keep-awake service can be stopped: `systemctl --user stop eagleup-keep-awake`.
+
 ## Update 2026-10-28 ~09:00 (supersedes the "In progress" and "Left to do" lists below where they differ)
 
 - **GitLab is live**: Argo CD (all apps) and Jenkins read `https://gitlab.com/pauloskidus48/eagleup.git` with the
