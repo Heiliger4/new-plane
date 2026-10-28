@@ -6,6 +6,8 @@ ARG BASE=jenkins/jenkins:2.580.1-lts-jdk21@sha256:a660310e39ade10631f774bacd5219
 FROM ${BASE}
 COPY --chown=jenkins:jenkins plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+# the official image already runs as "jenkins"; said again so it can't change silently
+USER jenkins
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="eagleup-jenkins-controller" \
       org.opencontainers.image.source="https://gitlab.com/pauloskidus48/eagleup" \
