@@ -39,7 +39,7 @@ and restore it. Everything lives in `infrastructure/` in the eagleup repository.
 | Vault + operator     | namespace `platform`                | every secret; each namespace reads only its own                                           |
 | Traefik              | namespace `platform`, on the worker | the routes and TLS, on the worker's ports 80/443                                          |
 | MinIO                | namespace `platform`                | backups (bucket `backups`)                                                                |
-| Prometheus + Grafana | namespace `platform`                | numbers, dashboard, alerts to Telegram                                                    |
+| Prometheus + Grafana | namespace `platform`                | numbers, dashboard, alerts (shown in Grafana; Telegram once a bot token is set)           |
 | QA / prod            | namespaces `qa`, `prod`             | the 14 services each, with their own data                                                 |
 
 Five namespaces. Jenkins has its own because it runs build pods from merge-request code, and anything that can start
@@ -96,13 +96,13 @@ merge `main` back into `qa`.
 
 ### Which services a change rebuilds
 
-| Changed                                                                 | Rebuilt                 | Redeployed                         |
-| ----------------------------------------------------------------------- | ----------------------- | ---------------------------------- |
-| `apps/api/`, `seed/`                                                    | api image               | api, worker, beat-worker, migrator |
-| `apps/web/`, `apps/admin/`, `apps/space/`, `apps/live/`                 | that app                | that app                           |
-| `packages/`, `patches/`, `package.json`, `pnpm-lock.yaml`, `turbo.json` | web, admin, space, live | the same                           |
-| `infrastructure/docker/<service>/`                                      | that service            | that service                       |
-| anything else                                                           | nothing                 | nothing                            |
+| Changed                                                                 | Rebuilt                 | Redeployed                                                    |
+| ----------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------- |
+| `apps/api/`, `seed/`                                                    | api image               | api (with its backup and migration jobs), worker, beat-worker |
+| `apps/web/`, `apps/admin/`, `apps/space/`, `apps/live/`                 | that app                | that app                                                      |
+| `packages/`, `patches/`, `package.json`, `pnpm-lock.yaml`, `turbo.json` | web, admin, space, live | the same                                                      |
+| `infrastructure/docker/<service>/`                                      | that service            | that service                                                  |
+| anything else                                                           | nothing                 | nothing                                                       |
 
 The first build of a branch builds everything. **Build with Parameters** offers `SERVICE_TARGET`
 (`changed`/`all`/`custom`), `CUSTOM_SERVICES`, `RUN_TESTS` (only `qa` can skip) and `UPDATE_ARGOCD`.
@@ -149,7 +149,13 @@ kubectl -n qa get pods
 | `secret/eagleup/platform/*` | Grafana admin, platform MinIO root                                                       | namespace `platform` |
 | `secret/eagleup/ci/*`       | Docker Hub, Git push token, Argo CD read-only token, Jenkins admin                       | namespace `jenkins`  |
 
-`vault-bootstrap.py` created them with random values. To change one: edit it in Vault; the operator updates the
+`vault-bootstrap.py` created them with random values. To add or change keys, keeping the rest:
+
+```bash
+python3 infrastructure/kubernetes/cluster/vault-set.py eagleup/qa/app eagleup/prod/app KEY=value
+```
+
+(Run it yourself: Claude's safety rules don't let it write secrets into Vault.) To change one: edit it in Vault; the operator updates the
 Kubernetes Secret within a minute and restarts the api, worker, beat-worker and live. Changing a database, Redis,
 RabbitMQ or MinIO password also needs the change in that service (they read their password only when first created):
 change it there first, then in Vault.
@@ -172,7 +178,8 @@ change it there first, then in Vault.
 ## 7. Backups and restore
 
 - **Nightly** at 01:30 (Addis Ababa): `nightly-backup` CronJob in `qa` and `prod`.
-- **Before every release:** the `migrator` app's PreSync hook backs up before migrating; a failed backup stops the
+- **Before every release:** when a new api version syncs, Argo CD first runs `pre-release-backup`, then the `migrator`
+  job (both PreSync hooks of the api app), and only then rolls out the new pods; a failed backup stops the
   release.
 - Each backup is the database dump (`db.dump`, pg_dump custom format) and a copy of the uploads bucket, in the
   platform MinIO: `backups/<env>/<nightly|pre-release>/<timestamp>/`.
@@ -246,3 +253,25 @@ Logs: `kubectl -n <env> logs deploy/<service>` or Argo CD → the app → the po
 | `api` not ready after a release                              | `kubectl -n prod logs deploy/api`              | it waits for migrations: `kubectl -n prod logs job/migrator`                                                                      |
 | Jenkins won't start: `ConfiguratorConflictException`         | `kubectl -n jenkins logs jenkins-0`            | a configuration file removed from the Helm values is still on Jenkins' volume (`/var/jenkins_home/casc_configs`): delete it there |
 | Image pulls never finish, `DeadlineExceeded` (slow internet) | `kubectl describe pod …`                       | the node gives up on slow downloads: `cluster/preload-images.sh` pulls with Docker on the laptop and copies the images in         |
+
+---
+
+## 12. Telegram Bot API server
+
+Each environment runs its own `telegram-bot-api` (a StatefulSet with a volume), built by the pipeline like the other
+images. The api and workers send through it (`TELEGRAM_API_BASE_URL=http://telegram-bot-api:8081` in
+`envs/base/config.yaml`). It needs the Telegram app's `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (from
+https://my.telegram.org) in Vault, `secret/eagleup/<env>/app`; the bot token itself stays in the app's settings.
+
+---
+
+## 13. Open items (follow-ups)
+
+| Item                                                       | Why                                                                | Where                                                                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| Upgrade toml, zod, body-parser, fast-uri, qs, deepmerge    | 11 advisories (5 high) found on 2026-10-28; accepted temporarily   | delete the exceptions in `pnpm-workspace.yaml` (auditConfig) and `security/config/trivyignore.yaml` (expire 2026-11-11) |
+| Prune dev dependencies from the space/live runtime images  | they copy the whole monorepo `node_modules`                        | `infrastructure/docker/space                                                                                            | live/Dockerfile` |
+| Grafana alerts to Telegram                                 | needs a bot token and chat id in `secret/eagleup/platform/grafana` | `platform/values/grafana.yaml`                                                                                          |
+| Rootless BuildKit instead of the privileged Docker builder | stricter; needs the checks to stop using `docker run`              | `platform/base/jenkins-builder.yaml`                                                                                    |
+| Rotate the Docker Hub token and the Telegram api_hash      | they were shared in chat                                           | Docker Hub, my.telegram.org, then `vault-set.py`                                                                        |
+| Grafana Helm chart moved                                   | `grafana/grafana` chart is marked deprecated upstream              | `argocd/apps/platform.yaml`                                                                                             |

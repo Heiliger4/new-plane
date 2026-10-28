@@ -15,6 +15,7 @@ What it does:
        eagleup-prod (namespace prod)     → secret/eagleup/prod/* + the Docker Hub pull login
        platform     (namespace platform) → secret/eagleup/platform/*
        ci           (namespace jenkins)  → secret/eagleup/ci/*
+       argocd       (namespace argocd)   → secret/eagleup/ci/git (to read the Git repository)
   5. creates every secret the cluster needs, with fresh random passwords, if it doesn't exist yet. Existing secrets
      are never overwritten. The Docker Hub token is copied from the laptop's Vault (secret/eagleup/ci/dockerhub) or
      asked for.
@@ -106,6 +107,8 @@ def policies():
         "eagleup-prod": read("eagleup/prod/*", "eagleup/ci/dockerhub"),
         "platform": read("eagleup/platform/*"),
         "ci": read("eagleup/ci/*"),
+        # Argo CD: only the Git login, to read the repository
+        "argocd": read("eagleup/ci/git"),
     }
 
 
@@ -114,6 +117,7 @@ ROLES = {  # role → (namespace, policy)
     "eagleup-prod": ("prod", "eagleup-prod"),
     "platform": ("platform", "platform"),
     "ci": ("jenkins", "ci"),
+    "argocd": ("argocd", "argocd"),
 }
 
 

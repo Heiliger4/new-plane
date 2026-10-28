@@ -9,6 +9,10 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
+  # if a service folder disappears (or a branch is briefly missing it), its Application goes but what it deployed
+  # stays running: removing a service from an environment is a deliberate, manual step
+  syncPolicy:
+    preserveResourcesOnDeletion: true
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
@@ -51,6 +55,10 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
+  # if a service folder disappears (or a branch is briefly missing it), its Application goes but what it deployed
+  # stays running: removing a service from an environment is a deliberate, manual step
+  syncPolicy:
+    preserveResourcesOnDeletion: true
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
