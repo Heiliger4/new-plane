@@ -1,25 +1,5 @@
 # Argo CD projects: what each group of apps may deploy, and where.
-#   platform: the shared tools (namespaces platform, jenkins, argocd) and cluster-wide pieces they need
 #   qa / prod: the EagleUp services, each only into its own namespace, from the eagleup repository only
-apiVersion: argoproj.io/v1alpha1
-kind: AppProject
-metadata:
-  name: platform
-  namespace: argocd
-  annotations:
-    # before the apps that use it
-    argocd.argoproj.io/sync-wave: "-20"
-spec:
-  description: Shared platform tools
-  sourceRepos: ["*"]
-  destinations:
-    - { server: https://kubernetes.default.svc, namespace: platform }
-    - { server: https://kubernetes.default.svc, namespace: jenkins }
-    - { server: https://kubernetes.default.svc, namespace: argocd }
-    - { server: https://kubernetes.default.svc, namespace: kube-system }
-  clusterResourceWhitelist:
-    - { group: "*", kind: "*" }
----
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:

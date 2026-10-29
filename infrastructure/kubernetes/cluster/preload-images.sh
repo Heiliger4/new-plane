@@ -2,7 +2,7 @@
 # For a slow internet connection: download every image the platform and the environments need with Docker on this
 # machine (resumable, retried), then copy them into the kind nodes, so the nodes never pull them themselves (their
 # pulls time out on a slow link and start over). The list comes from the Helm charts at the versions and values
-# Argo CD uses, plus the third-party images in the service manifests. Safe to re-run: present images are skipped.
+# in platform/charts.conf, plus the third-party images in the service manifests. Safe to re-run: present images are skipped.
 #
 #   infrastructure/kubernetes/cluster/preload-images.sh            # pull + load everything
 #   infrastructure/kubernetes/cluster/preload-images.sh --list     # only print the list
@@ -15,17 +15,9 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 images() {
-  # every Helm app in argocd/apps/platform.yaml: repoURL, chart, version, values file
-  python3 - "$K/argocd/apps/platform.yaml" <<'EOF' | while read -r repo chart version values; do
-import sys, re
-docs = open(sys.argv[1]).read().split("\n---\n")
-for d in docs:
-    m = re.search(r"- repoURL: (\S+)\n\s+chart: (\S+)\n\s+targetRevision: (\S+)", d)
-    v = re.search(r'valueFiles: \["\$values/([^"]+)"\]', d)
-    if m and v:
-        print(m.group(1), m.group(2), m.group(3), v.group(1))
-EOF
-    helm template x "$chart" --repo "$repo" --version "$version" -f "$values" 2>/dev/null \
+  # every Helm chart in platform/charts.conf, with its values file
+  grep -v -E '^\s*(#|$)' $K/platform/charts.conf | while read -r release namespace repo chart version; do
+    helm template x "$chart" --repo "$repo" --version "$version" -f "$K/platform/values/$release.yaml" 2>/dev/null \
       | grep -E '^\s+image:' | grep -v -E 'bats|test' | sed -E 's/.*image: *"?([^" ]+)"?.*/\1/'
   done
   # third-party images in our own manifests (the app images come from the pipeline)

@@ -120,9 +120,10 @@ Review the diff (only URLs and hostnames should change), commit, push to `qa` an
 GITLAB_TOKEN=<token> infrastructure/kubernetes/cluster/bootstrap.sh vps
 ```
 
-It installs local-path-provisioner and Argo CD, hands Argo CD the root Application (which then installs Traefik,
-Vault, the Vault operator, MinIO, Jenkins, Prometheus, Grafana, QA and prod from GitLab), initialises and configures
-Vault, and gives Jenkins its read-only Argo CD token.
+It installs local-path-provisioner, then the platform with `cluster/platform-apply.sh` (Argo CD, Traefik, Vault, the
+Vault operator, MinIO), initialises and configures Vault, applies the rest of the platform (Jenkins, Prometheus,
+Grafana) and the qa and prod environments, hands Argo CD the root Application (which deploys the services from
+GitLab), and gives Jenkins its read-only Argo CD token.
 
 As soon as Vault is up, store the same token (and the Docker Hub token) in it, so the cluster keeps them from then on
 (section 6, step 1). From then on Argo CD and Jenkins read them from Vault; the bootstrap-only secret

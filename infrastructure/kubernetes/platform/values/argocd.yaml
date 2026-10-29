@@ -1,4 +1,4 @@
-# Argo CD (chart argo/argo-cd). Installed by hand once (cluster/bootstrap.sh), then it manages itself (apps/platform.yaml).
+# Argo CD (chart argo/argo-cd). A Helm release, installed and upgraded by cluster/platform-apply.sh (version: platform/charts.conf).
 global:
   domain: argocd.eagleup.localhost   # VPS: argocd.<domain> or argocd.<worker-ip>.sslip.io
   nodeSelector:

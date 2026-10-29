@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring EagleUp's platform up on a cluster, from nothing to "Argo CD deploys everything from Git". Safe to re-run.
+# Bring EagleUp up on a cluster, from nothing to "Argo CD deploys the services from Git". Safe to re-run.
 #
 #   GITLAB_TOKEN=<token> infrastructure/kubernetes/cluster/bootstrap.sh local   # the laptop: kind cluster
 #   GITLAB_TOKEN=<token> infrastructure/kubernetes/cluster/bootstrap.sh vps   # the VPS cluster from cluster/kubeadm/ (kubectl
@@ -10,16 +10,16 @@
 #      slow connection); the local Git server only if settings.yaml points at it instead of GitLab
 #   2. let the control plane ("master") run the platform tools, as on the 2-VPS cluster
 #   3. (vps) install local-path-provisioner, the storage behind the "local-retain" volumes
-#   4. install Argo CD with Helm, then hand it the root Application: from then on Argo CD installs and manages
-#      everything else (Traefik, Vault, Jenkins, Grafana, Prometheus, QA, prod) from Git
+#   4. install the platform with cluster/platform-apply.sh: our manifests, Argo CD, Traefik, Vault and its operator
 #   5. initialise, unseal and configure Vault (cluster/vault-bootstrap.py)
-#   6. give Jenkins its read-only Argo CD token and the MinIO backup users their access
+#   6. the rest of the platform (its secrets, Jenkins, Prometheus, Grafana) and the qa and prod environments
+#   7. hand Argo CD the root Application: from then on it deploys the services from Git
+#   8. give Jenkins its read-only Argo CD token and the MinIO backup users their access
 set -euo pipefail
 MODE=${1:-local}
 cd "$(dirname "$0")/../../.."
 REPO_ROOT=$PWD
 K=infrastructure/kubernetes
-ARGOCD_CHART_VERSION=$(sed -n '/chart: argo-cd/,/targetRevision/s/.*targetRevision: //p' $K/argocd/apps/platform.yaml)
 REPO_URL=$(sed -n 's/^  repoURL: //p' $K/argocd/apps/settings.yaml)
 
 say() { printf '\n==> %s\n' "$*"; }
@@ -82,14 +82,11 @@ if [ "$MODE" = vps ]; then
   kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.32/deploy/local-path-storage.yaml
 fi
 
-say "Argo CD ${ARGOCD_CHART_VERSION}"
-helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
-helm upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" --namespace argocd --create-namespace \
-  -f $K/platform/values/argocd.yaml --wait --timeout 30m
+$K/cluster/platform-apply.sh base argocd traefik vault vault-secrets-operator
 
 say "Git credentials for Argo CD (the first sync)"
-# Argo CD must read the private GitLab repository before it can install Vault, which later serves the token for good
-# (argocd/eagleup-repo). So the first time, the token comes from the environment: GITLAB_TOKEN=<read token>.
+# Argo CD must read the private GitLab repository before Vault serves the token for good (argocd/eagleup-repo, from
+# platform/secrets). So the first time, the token comes from the environment: GITLAB_TOKEN=<read token>.
 if ! echo "$REPO_URL" | grep -q '^http://172\.' && ! kubectl -n argocd get secret eagleup-repo >/dev/null 2>&1; then
   : "${GITLAB_TOKEN:?set GITLAB_TOKEN to a GitLab token that can read the repository (first bootstrap only)}"
   kubectl -n argocd create secret generic eagleup-repo-bootstrap --from-literal=type=git --from-literal=url="$REPO_URL" \
@@ -97,16 +94,19 @@ if ! echo "$REPO_URL" | grep -q '^http://172\.' && ! kubectl -n argocd get secre
     | kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml | kubectl apply -f -
 fi
 
-say "root Application (Argo CD takes over from here)"
-sed "s#repoURL: .*#repoURL: ${REPO_URL}#" $K/argocd/root.yaml | kubectl apply -f -
-# GitLab is private: Argo CD reads it with the token in Vault (secret/eagleup/ci/git, synced into argocd/eagleup-repo
-# by platform-secrets). The very first sync needs that token in Vault before Argo CD can read anything: on a new
-# cluster, run vault-bootstrap.py and vault-set.py eagleup/ci/git ... as soon as Vault is up (see vps-migration.md).
-
-say "waiting for Vault (Argo CD installs it)"
+say "waiting for Vault"
 until kubectl -n platform get pod vault-0 >/dev/null 2>&1; do sleep 10; done
 kubectl -n platform wait --for=jsonpath='{.status.phase}'=Running pod/vault-0 --timeout=60m
 python3 $K/cluster/vault-bootstrap.py
+
+# needs Vault: the secrets come from it, and the environments read theirs through the operator
+$K/cluster/platform-apply.sh secrets jenkins prometheus grafana qa prod
+
+say "root Application (Argo CD deploys the services from here)"
+sed "s#repoURL: .*#repoURL: ${REPO_URL}#" $K/argocd/root.yaml | kubectl apply -f -
+# GitLab is private: Argo CD reads it with the token in Vault (secret/eagleup/ci/git, synced into argocd/eagleup-repo
+# by platform/secrets). On a new cluster, run vault-set.py eagleup/ci/git ... as soon as Vault is up (see
+# vps-migration.md).
 
 say "Jenkins' read-only Argo CD token"
 python3 $K/cluster/platform-access.py

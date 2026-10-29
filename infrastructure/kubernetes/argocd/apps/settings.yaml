@@ -1,4 +1,4 @@
-# THE ONE PLACE that says where the GitOps source is. Every Argo CD Application and ApplicationSet under apps/ takes
+# THE ONE PLACE that says where the GitOps source is. The ApplicationSets under apps/ take
 # its repository URL and branches from here (kustomize replacements in kustomization.yaml).
 #   laptop (kind): the local Git server (cluster/local-git-server.py) on the kind network's gateway
 #   VPS:           https://gitlab.com/pauloskidus48/eagleup.git (and a repository credential, see the VPS guide)
@@ -13,5 +13,3 @@ data:
   # the branch each environment deploys from
   qaBranch: qa
   prodBranch: main
-  # the platform (Traefik, Vault, Jenkins, ...) follows the prod branch
-  platformBranch: main

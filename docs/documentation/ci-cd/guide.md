@@ -35,7 +35,7 @@ and restore it. Everything lives in `infrastructure/` in the eagleup repository;
 | Jenkins              | namespace `jenkins`                 | runs `infrastructure/jenkins/Jenkinsfile` per branch; builds, tests, pushes, commits tags              |
 | Docker builder       | namespace `jenkins`                 | one Docker daemon with a persistent cache; the build pods use it                                       |
 | Docker Hub           | outside                             | `santos44/eagleup`, one private repository, tag `<service>-<env>-<sha>`                                |
-| Argo CD              | namespace `argocd`                  | deploys whatever Git says; the only thing that changes `qa` and `prod`                                 |
+| Argo CD              | namespace `argocd`                  | deploys the services from Git (`services/*/overlays`); nothing else                                    |
 | Vault + operator     | namespace `platform`                | every secret; each namespace reads only its own                                                        |
 | Traefik              | namespace `platform`, on the worker | the routes and TLS, on the worker's ports 80/443                                                       |
 | MinIO                | namespace `platform`                | backups (bucket `backups`)                                                                             |
@@ -57,10 +57,11 @@ infrastructure/
 │   ├── controller/       Jenkins image with its plugins (pinned)
 │   └── agent/            build agent image (git, Docker CLI, kubectl)
 ├── kubernetes/
-│   ├── cluster/          kind config, kubeadm scripts, bootstrap.sh, vault-bootstrap.py, platform-access.py,
-│   │                     local-git-server.py
-│   ├── argocd/           root app, projects, apps/ (platform apps, environments, ApplicationSets, settings.yaml)
-│   ├── platform/         base/ (namespaces, storage class, MinIO, builder, Vault access) and values/ (Helm values)
+│   ├── cluster/          kind config, kubeadm scripts, bootstrap.sh, platform-apply.sh, vault-bootstrap.py,
+│   │                     platform-access.py, local-git-server.py
+│   ├── argocd/           root app, projects, apps/ (the service ApplicationSets, settings.yaml)
+│   ├── platform/         base/ (namespaces, storage class, MinIO, builder), secrets/ (Vault access), charts.conf
+│   │                     (Helm charts and versions) and values/ (Helm values)
 │   ├── envs/             base/ + qa/ + prod/: Vault secrets, config, network policies, quotas, Ingress, backups
 │   └── services/         <service>/base and <service>/overlays/{qa,prod}: the company layout
 ├── docker/               Dockerfiles and the Docker Compose stacks (local development, unchanged)
@@ -137,6 +138,21 @@ kubectl -n qa get pods
 | Vault   | `kubectl -n platform port-forward svc/vault 8200` → http://127.0.0.1:8200 | root token in `infrastructure/vault/.secrets/cluster-kind-eagleup-init.json`                                    |
 
 `*.localhost` names resolve to the laptop in every browser.
+
+### The platform and the environments (not Argo CD)
+
+Argo CD shows and deploys only the services (`qa-<service>`, `prod-<service>`). The platform tools and the two
+environments are applied by hand with `cluster/platform-apply.sh`, from the files on disk:
+
+| Change                                                         | Then run                                          |
+| -------------------------------------------------------------- | ------------------------------------------------- |
+| `platform/values/<tool>.yaml`, or its version in `charts.conf` | `cluster/platform-apply.sh <tool>` (e.g. traefik) |
+| `platform/base/`, `platform/secrets/`                          | `cluster/platform-apply.sh base` / `secrets`      |
+| `envs/base/` or `envs/qa/` (on the `qa` branch)                | `cluster/platform-apply.sh qa`                    |
+| `envs/base/` or `envs/prod/` (on `main`)                       | `cluster/platform-apply.sh prod`                  |
+
+`--diff` in front of the parts shows what would change without applying it. Nothing is deleted: a resource removed
+from Git is deleted by hand.
 
 ---
 
@@ -220,7 +236,7 @@ Logs: `kubectl -n <env> logs deploy/<service>` or Argo CD → the app → the po
 ## 9. Security in short
 
 - Secrets only in Vault; nothing secret in Git, images or logs. Jenkins' tokens reach it from Vault.
-- Jenkins can't touch `qa` or `prod`: it has no Kubernetes rights there. Only Argo CD deploys, from Git.
+- Jenkins can't touch `qa` or `prod`: it has no Kubernetes rights there. Only Argo CD deploys the services, from Git; the environments are applied by an admin (`platform-apply.sh`).
 - Argo CD projects keep QA apps in `qa` and prod apps in `prod`. Prod never deletes resources on its own.
 - Network policies: nothing reaches a QA or prod pod except its own namespace, Traefik and Prometheus; QA and prod
   can't reach each other. The builder answers only build pods. MinIO only backup jobs.
@@ -237,7 +253,7 @@ Logs: `kubectl -n <env> logs deploy/<service>` or Argo CD → the app → the po
 2. `infrastructure/kubernetes/services/<name>/base` (Deployment, Service, kustomization) and `overlays/qa`,
    `overlays/prod` with an `images:` entry `eagleup-<name>`. The ApplicationSets pick it up by themselves.
 3. An entry in `SERVICES` and `ALL_SERVICES` in the Jenkinsfile.
-4. A route in `envs/base/ingress.yaml` if it is reached from outside.
+4. A route in `envs/base/ingress.yaml` if it is reached from outside, then `cluster/platform-apply.sh qa` (and `prod`).
 
 ---
 
@@ -274,7 +290,7 @@ https://my.telegram.org) in Vault, `secret/eagleup/<env>/app`; the bot token its
 | Grafana alerts to Telegram                                 | needs a bot token and chat id in `secret/eagleup/platform/grafana` | `platform/values/grafana.yaml`                                                                                          |
 | Rootless BuildKit instead of the privileged Docker builder | stricter; needs the checks to stop using `docker run`              | `platform/base/jenkins-builder.yaml`                                                                                    |
 | Rotate the Docker Hub token and the Telegram api_hash      | they were shared in chat                                           | Docker Hub, my.telegram.org, then `vault-set.py`                                                                        |
-| Grafana Helm chart moved                                   | `grafana/grafana` chart is marked deprecated upstream              | `argocd/apps/platform.yaml`                                                                                             |
+| Grafana Helm chart moved                                   | `grafana/grafana` chart is marked deprecated upstream              | `platform/charts.conf`                                                                                                  |
 
 ---
 

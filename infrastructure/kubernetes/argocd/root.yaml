@@ -1,5 +1,5 @@
-# The only Application applied by hand (once, by cluster/bootstrap.sh). It deploys everything in apps/: the platform
-# tools, the two environments and the ApplicationSets that create one Application per service per environment.
+# The only Application applied by hand (once, by cluster/bootstrap.sh). It deploys the Argo CD projects and the
+# ApplicationSets that create one Application per service per environment. Nothing else is managed by Argo CD.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
