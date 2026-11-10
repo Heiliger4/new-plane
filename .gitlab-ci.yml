@@ -38,6 +38,8 @@ variables:
 .api-changes:
   rules:
     - changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/api/**/*
         - seed/**/*
         - apps/api/Dockerfile.api
@@ -46,6 +48,8 @@ variables:
 .live-changes:
   rules:
     - changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/live/**/*
         - infrastructure/docker/live/**/*
         - packages/**/*
@@ -86,6 +90,8 @@ build-api:
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "main"'
       changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/api/**/*
         - seed/**/*
   script:
@@ -125,6 +131,8 @@ build-live:
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "main"'
       changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/live/**/*
         - infrastructure/docker/live/**/*
         - packages/**/*
@@ -192,12 +200,16 @@ deploy-api:
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/api/**/*
         - seed/**/*
       variables:
         TARGET_ENV: qa
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/api/**/*
         - seed/**/*
       when: manual
@@ -216,6 +228,8 @@ deploy-live:
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/live/**/*
         - infrastructure/docker/live/**/*
         - packages/**/*
@@ -229,6 +243,8 @@ deploy-live:
         TARGET_ENV: qa
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
+        - .gitlab/**/*
+        - .gitlab-ci.yml
         - apps/live/**/*
         - infrastructure/docker/live/**/*
         - packages/**/*
