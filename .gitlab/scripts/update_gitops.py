@@ -95,20 +95,21 @@ def main() -> None:
         )
 
         gitops_path = pathlib.Path(
-            "services", f"eaglelion-{service}", "overlays", environment, "kustomization.yaml"
+            "services", f"eaglelion-{service}", "overlays", environment, "dev-patch.yaml"
         )
         manifest = gitops_dir / gitops_path
         content = manifest.read_text()
         pattern = re.compile(
-            rf"(- name: eaglelion-{re.escape(service)}\s*\n"
-            rf"\s*newName: )[^\n]*(\n\s*newTag: )[^\n]+"
+            rf"(^\s*-\s*name:\s*{re.escape(service)}\s*\n"
+            rf"\s*image:\s*)[^\n]+$",
+            re.MULTILINE,
         )
         updated, replacements = pattern.subn(
-            rf"\g<1>{registry}/{repository}\g<2>{image_tag}", content
+            rf"\g<1>{registry}/{repository}:{image_tag}", content
         )
         if replacements != 1:
             raise SystemExit(
-                f"Expected one eaglelion-{service} image in {gitops_path}, found {replacements}"
+                f"Expected one {service} container image in {gitops_path}, found {replacements}"
             )
         if updated == content:
             print(f"{service} image tag already matches; nothing to commit.")
