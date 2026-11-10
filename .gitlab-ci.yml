@@ -104,7 +104,7 @@ build-api:
       printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
       if [ "$CI_COMMIT_BRANCH" = "qa" ]; then TARGET_ENV=qa; else TARGET_ENV=prod; fi
       IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:api-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
-      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-api"
+      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-api-${TARGET_ENV}"
       docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
       docker buildx inspect --bootstrap
       docker buildx build \
@@ -152,7 +152,7 @@ build-live:
       printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
       if [ "$CI_COMMIT_BRANCH" = "qa" ]; then TARGET_ENV=qa; else TARGET_ENV=prod; fi
       IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:live-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
-      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-live"
+      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-live-${TARGET_ENV}"
       docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
       docker buildx inspect --bootstrap
       docker buildx build \
