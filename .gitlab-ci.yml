@@ -75,7 +75,6 @@ build-api:
       printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
       IMAGE_REPOSITORY="${CONTAINER_RELEASE_IMAGE_DEV%:*}"
       IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:dev-${CI_COMMIT_SHORT_SHA}"
-      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-dev"
       REGISTRY_HOST="${DOCKER_REGISTRY#https://}"
       REGISTRY_HOST="${REGISTRY_HOST#http://}"
       REGISTRY_HOST="${REGISTRY_HOST%/}"
@@ -96,8 +95,6 @@ build-api:
         --build-arg APK_MIRROR="${APK_MIRROR:-}" \
         --build-arg PIP_DEFAULT_TIMEOUT="${PIP_DEFAULT_TIMEOUT:-120}" \
         --build-arg PIP_RETRIES="${PIP_RETRIES:-10}" \
-        --cache-from "type=registry,ref=${CACHE_IMAGE}" \
-        --cache-to "type=registry,ref=${CACHE_IMAGE},mode=max" \
         --tag "$IMAGE" \
         --load \
         apps/api
@@ -139,7 +136,6 @@ build-live:
       printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
       IMAGE_REPOSITORY="${CONTAINER_RELEASE_IMAGE_DEV%:*}"
       IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:dev-${CI_COMMIT_SHORT_SHA}"
-      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-dev"
       REGISTRY_HOST="${DOCKER_REGISTRY#https://}"
       REGISTRY_HOST="${REGISTRY_HOST#http://}"
       REGISTRY_HOST="${REGISTRY_HOST%/}"
@@ -160,8 +156,6 @@ build-live:
         --build-arg NODE_OPTIONS="${NODE_OPTIONS:-}" \
         --build-arg PNPM_NETWORK_CONCURRENCY="${PNPM_NETWORK_CONCURRENCY:-8}" \
         --build-arg PNPM_FETCH_RETRIES="${PNPM_FETCH_RETRIES:-5}" \
-        --cache-from "type=registry,ref=${CACHE_IMAGE}" \
-        --cache-to "type=registry,ref=${CACHE_IMAGE},mode=max" \
         --tag "$IMAGE" \
         --load \
         .
