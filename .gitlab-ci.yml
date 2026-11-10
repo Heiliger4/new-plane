@@ -51,8 +51,7 @@ test-live:
   script:
     - corepack enable
     - pnpm install --frozen-lockfile
-    - pnpm --filter live check:types
-    - pnpm --filter live test
+    - pnpm exec turbo run check:types test --filter=live
 
 build-api:
   extends:
