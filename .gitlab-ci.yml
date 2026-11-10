@@ -8,32 +8,15 @@ default:
     - postman
 
 variables:
-  DOCKER_HOST: tcp://docker:2376
-  DOCKER_TLS_CERTDIR: /certs
-  DOCKER_TLS_VERIFY: "1"
-  DOCKER_CERT_PATH: "$DOCKER_TLS_CERTDIR/client"
   IMAGE_REPOSITORY: santos44/eagleup
   DOCKER_BUILDKIT: "1"
   BUILDKIT_PROGRESS: plain
 
 .docker-job:
-  image: docker:27-cli
-  services:
-    - name: docker:27-dind
-      alias: docker
+  image: docker:27
   before_script:
-    - |
-      set -eu
-      for attempt in $(seq 1 30); do
-        if docker info >/dev/null 2>&1; then
-          break
-        fi
-        if [ "$attempt" -eq 30 ]; then
-          echo "Docker daemon did not become ready" >&2
-          exit 1
-        fi
-        sleep 2
-      done
+    - docker info
+    - docker buildx version
 
 .api-changes:
   rules:
@@ -65,6 +48,8 @@ test-api:
     - .docker-job
     - .api-changes
   stage: test
+  variables:
+    COMPOSE_PROJECT_NAME: "eagleup-ci-$CI_PIPELINE_ID-$CI_JOB_ID"
   script:
     - export EAGLELION_API_ENV_FILE="$CI_PROJECT_DIR/apps/api/.env.example"
     - docker compose -f infrastructure/docker/compose/test.yml run --rm --build api-tests pytest -m "unit or smoke"
@@ -88,7 +73,7 @@ build-api:
     - .api-changes
   stage: build
   rules:
-    - if: '$CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
         - .gitlab/**/*
         - .gitlab-ci.yml
@@ -122,6 +107,8 @@ build-api:
       docker run --rm --entrypoint sh "$IMAGE" -c \
         'python -c "import django, celery, gunicorn" && test -x bin/docker-entrypoint-api.sh'
       docker push "$IMAGE"
+  after_script:
+    - docker buildx rm "builder-${CI_JOB_ID}" || true
 
 build-live:
   extends:
@@ -129,7 +116,7 @@ build-live:
     - .live-changes
   stage: build
   rules:
-    - if: '$CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
         - .gitlab/**/*
         - .gitlab-ci.yml
@@ -170,24 +157,20 @@ build-live:
       docker run --rm --entrypoint sh "$IMAGE" -c \
         'node --version && test -f apps/live/dist/start.mjs'
       docker push "$IMAGE"
+  after_script:
+    - docker buildx rm "builder-${CI_JOB_ID}" || true
 
 .update-gitops:
   image: python:3.12-alpine
   stage: deploy
-  resource_group: "gitops-$CI_COMMIT_REF_SLUG"
+  resource_group: "gitops-eaglelion-dev"
   before_script:
     - apk add --no-cache git
     - |
       if [ -z "${GITOPS_PUSH_TOKEN:-}" ]; then
-        echo "Set the GITOPS_PUSH_TOKEN GitLab CI variable with write_repository access" >&2
+        echo "Set GITOPS_PUSH_TOKEN to a token with write_repository access to elst-postman-argocd" >&2
         exit 1
       fi
-    - git config user.name "GitLab CI"
-    - git config user.email "gitlab-ci@users.noreply.gitlab.com"
-    - git remote set-url origin "https://oauth2:${GITOPS_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-    - git fetch origin "$CI_COMMIT_BRANCH"
-    - git checkout -B "$CI_COMMIT_BRANCH" "origin/$CI_COMMIT_BRANCH"
-    - git merge-base --is-ancestor "$CI_COMMIT_SHA" "origin/$CI_COMMIT_BRANCH"
 
 deploy-api:
   extends: .update-gitops
@@ -205,17 +188,7 @@ deploy-api:
         - apps/api/**/*
         - seed/**/*
       variables:
-        TARGET_ENV: qa
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        - .gitlab/**/*
-        - .gitlab-ci.yml
-        - apps/api/**/*
-        - seed/**/*
-      when: manual
-      allow_failure: false
-      variables:
-        TARGET_ENV: prod
+        TARGET_ENV: dev
 
 deploy-live:
   extends: .update-gitops
@@ -240,21 +213,4 @@ deploy-live:
         - turbo.json
         - .npmrc
       variables:
-        TARGET_ENV: qa
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        - .gitlab/**/*
-        - .gitlab-ci.yml
-        - apps/live/**/*
-        - infrastructure/docker/live/**/*
-        - packages/**/*
-        - patches/**/*
-        - package.json
-        - pnpm-lock.yaml
-        - pnpm-workspace.yaml
-        - turbo.json
-        - .npmrc
-      when: manual
-      allow_failure: false
-      variables:
-        TARGET_ENV: prod
+        TARGET_ENV: dev

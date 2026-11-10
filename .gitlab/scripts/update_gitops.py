@@ -2,10 +2,15 @@ import os
 import pathlib
 import re
 import subprocess
+import tempfile
 
 
-def run(*command: str) -> str:
-    return subprocess.check_output(command, text=True).strip()
+GITOPS_REPOSITORY_URL = "https://gitlab.com/Gech21/elst-postman-argocd.git"
+GITOPS_BRANCH = "main"
+
+
+def run(*command: str, cwd: pathlib.Path | None = None) -> str:
+    return subprocess.check_output(command, cwd=cwd, text=True).strip()
 
 
 def relevant_to_service(path: str, service: str) -> bool:
@@ -22,31 +27,79 @@ def relevant_to_service(path: str, service: str) -> bool:
     }
 
 
+def clone_gitops_repository(directory: pathlib.Path) -> pathlib.Path:
+    askpass = directory / "git-askpass"
+    askpass.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  *Username*) printf "%s\\n" "oauth2" ;;\n'
+        '  *Password*) printf "%s\\n" "$GITOPS_PUSH_TOKEN" ;;\n'
+        '  *) exit 1 ;;\n'
+        "esac\n"
+    )
+    askpass.chmod(0o700)
+
+    git_env = os.environ.copy()
+    git_env.update({"GIT_ASKPASS": str(askpass), "GIT_TERMINAL_PROMPT": "0"})
+    target = directory / "argocd"
+    subprocess.run(
+        [
+            "git",
+            "clone",
+            "--branch",
+            GITOPS_BRANCH,
+            "--single-branch",
+            GITOPS_REPOSITORY_URL,
+            str(target),
+        ],
+        check=True,
+        env=git_env,
+    )
+    return target
+
+
 def main() -> None:
     branch = os.environ["CI_COMMIT_BRANCH"]
     source_commit = os.environ["CI_COMMIT_SHA"]
     environment = os.environ["TARGET_ENV"]
     service = os.environ["SERVICE"]
-    registry = os.environ["DOCKER_REGISTRY"].rstrip("/")
+    registry = os.environ["DOCKER_REGISTRY"].removeprefix("https://").removeprefix("http://").rstrip("/")
     repository = os.environ["IMAGE_REPOSITORY"].strip("/")
-    image_tag = f"{service}-{environment}-{os.environ['CI_COMMIT_SHORT_SHA']}"
+    image_tag = f"{service}-qa-{os.environ['CI_COMMIT_SHORT_SHA']}"
+
+    subprocess.run(["git", "fetch", "origin", branch], check=True)
+    if subprocess.run(
+        ["git", "merge-base", "--is-ancestor", source_commit, f"origin/{branch}"]
+    ).returncode != 0:
+        print(f"Skipping stale {service} image; its commit is no longer on {branch}.")
+        return
 
     later_changes = run(
-        "git", "diff", "--name-only", f"{source_commit}..origin/{branch}"
+        "git",
+        "diff",
+        "--name-only",
+        f"{source_commit}..origin/{branch}",
     ).splitlines()
     if any(relevant_to_service(path, service) for path in later_changes):
         print(f"Skipping stale {service} image; newer {service} source changes are on {branch}.")
         return
 
-    workloads = ("api", "worker", "beat-worker") if service == "api" else (service,)
-    changed_paths = []
-    for workload in workloads:
-        path = pathlib.Path(
-            "infrastructure/kubernetes/services"
-        ) / workload / "overlays" / environment / "kustomization.yaml"
-        content = path.read_text()
+    with tempfile.TemporaryDirectory(prefix="eaglelion-gitops-") as temp_dir:
+        gitops_dir = clone_gitops_repository(pathlib.Path(temp_dir))
+        subprocess.run(["git", "config", "user.name", "GitLab CI"], cwd=gitops_dir, check=True)
+        subprocess.run(
+            ["git", "config", "user.email", "gitlab-ci@users.noreply.gitlab.com"],
+            cwd=gitops_dir,
+            check=True,
+        )
+
+        gitops_path = pathlib.Path(
+            "services", f"eaglelion-{service}", "overlays", environment, "kustomization.yaml"
+        )
+        manifest = gitops_dir / gitops_path
+        content = manifest.read_text()
         pattern = re.compile(
-            rf"(- name: eagleup-{re.escape(service)}\s*\n"
+            rf"(- name: eaglelion-{re.escape(service)}\s*\n"
             rf"\s*newName: )[^\n]*(\n\s*newTag: )[^\n]+"
         )
         updated, replacements = pattern.subn(
@@ -54,31 +107,29 @@ def main() -> None:
         )
         if replacements != 1:
             raise SystemExit(
-                f"Expected one eagleup-{service} image in {path}, found {replacements}"
+                f"Expected one eaglelion-{service} image in {gitops_path}, found {replacements}"
             )
-        if updated != content:
-            path.write_text(updated)
-            changed_paths.append(str(path))
+        if updated == content:
+            print(f"{service} image tag already matches; nothing to commit.")
+            return
 
-    if not changed_paths:
-        print("Image tags already match; nothing to commit.")
-        return
-
-    subprocess.run(["git", "add", *changed_paths], check=True)
-    if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
-        print("Image tags already match; nothing to commit.")
-        return
-
-    subprocess.run(
-        [
-            "git",
-            "commit",
-            "-m",
-            f"ci({environment}): deploy {service} at {os.environ['CI_COMMIT_SHORT_SHA']} [skip ci]",
-        ],
-        check=True,
-    )
-    subprocess.run(["git", "push", "origin", f"HEAD:{branch}"], check=True)
+        manifest.write_text(updated)
+        subprocess.run(["git", "add", str(gitops_path)], cwd=gitops_dir, check=True)
+        subprocess.run(
+            [
+                "git",
+                "commit",
+                "-m",
+                f"ci(dev): deploy eaglelion-{service} at {image_tag} [skip ci]",
+            ],
+            cwd=gitops_dir,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "push", "origin", f"HEAD:{GITOPS_BRANCH}"],
+            cwd=gitops_dir,
+            check=True,
+        )
 
 
 if __name__ == "__main__":
