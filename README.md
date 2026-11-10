@@ -1,87 +1,93 @@
-# Eaglelion
+# EagleLion-Project-Tracker
 
-Eaglelion System Group's workspace: projects, sprints, KPIs and insights for every team, in one place.
 
-## What's inside
 
-- **Work items, sprints, modules, views and pages** for day-to-day project work, with a live collaborative editor.
-- **Teamspaces** that group people into teams, with a per-teamspace switch for who can create work items.
-- **KPI framework**: versioned KPI templates with weighted dimensions, lead and director ratings, and points.
-- **Executive Dashboard and Analytics**, shown to the roles that are allowed to see them.
-- **Griffin**, the AI assistant for decision-ready answers with charts, plus an admin-only knowledge base.
-- **Roles & permissions**: Admin, C-Suite, Director, Member, Guest and custom roles with feature permissions.
-- **Security**: per-workspace two-factor sign-in with an authenticator app, and a six-month workspace activity log.
+## Getting started
 
-## Repository layout
+To make it easy for you to get started with GitLab, here's a list of recommended next steps.
 
-| Folder            | What lives there                                                                                                                                                                                                            |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/`           | The applications: `web`, `admin` (Super Admin), `space`, `live` and `api` (Django)                                                                                                                                          |
-| `packages/`       | Shared frontend libraries (types, constants, UI, editor, services, i18n...)                                                                                                                                                 |
-| `infrastructure/` | Everything to build, run and deploy: Docker images and Compose stacks, Vault (settings and secrets), Jenkins (CI), and room for Kubernetes, Terraform and monitoring                                                        |
-| `security/`       | Security audits and reports, scanner configuration (gitleaks, Trivy), security guides and tools                                                                                                                             |
-| `docs/`           | Product guide and workflows, feature specifications, how-to guides, the API (Postman) collection, and `scripts/`: day-to-day commands (`setup.sh` once per machine, `run.sh` to run and stop the stack, `qa/` smoke checks) |
-| `patches/`        | Patches applied to third-party packages by pnpm                                                                                                                                                                             |
+Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
 
-Each of `infrastructure/`, `security/`, `docs/` and `docs/scripts/` has a README describing its layout and conventions.
+## Add your files
 
-## Run it locally
+* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
+* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
 
-Requirements: Docker, Node.js 22 with pnpm, and Python 3.12 with venv.
-
-The settings and secrets live in [HashiCorp Vault](infrastructure/vault/README.md), not in `.env` files: every part of
-the app starts with its settings read from Vault.
-
-Two scripts do everything:
-
-```bash
-./docs/scripts/setup.sh        # once per PC (safe to run again): installs what's missing (Docker, Node.js + pnpm, uv for
-                               # Python 3.12), puts the settings in Vault, installs the dependencies, prepares the database
-./docs/scripts/run.sh          # every day: Vault, the database, API, background jobs, Telegram bot, live server, web,
-                               # Super Admin, pgAdmin, RedisInsight; prints every service's login (again: run.sh logins)
-./docs/scripts/stop.sh         # stops everything it started (app processes, containers, Vault, Jenkins)
+```
+cd existing_repo
+git remote add origin https://gitlab.com/bersufekadgetachew/eaglelion-project-tracker.git
+git branch -M main
+git push -uf origin main
 ```
 
-On a new database, open Super Admin once it runs to set up the instance. With `run.sh` running, `./seed/run.sh demo`
-(or `pnpm seed demo`) adds the demo workspaces and `./seed/run.sh all` every seed; their sign-in details go to
-`seed/credentials.md` (local only). `./seed/cleanup.sh --delete` removes all of it before production (`seed/README.md`).
+## Integrate with your tools
 
-| Service             | Address                            | Sign in                                                                       |
-| ------------------- | ---------------------------------- | ----------------------------------------------------------------------------- |
-| Web app             | http://localhost:13000             | your Eaglelion account                                                        |
-| Super Admin         | http://localhost:13001/super-admin | the instance admin                                                            |
-| API                 | http://localhost:18000/api/        |                                                                               |
-| Live (pages editor) | http://localhost:13100/live        |                                                                               |
-| Vault (settings)    | http://127.0.0.1:18200/ui          | Method: Username, user `admin`; password in `infrastructure/vault/.secrets/`  |
-| Jenkins (CI)        | http://127.0.0.1:18080             | user `admin`; password in Vault at `secret/eaglelion/local/jenkins`           |
-| RabbitMQ management | http://localhost:25673             | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
-| MinIO console       | http://localhost:19090             | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
-| PostgreSQL          | localhost:15433                    | credentials in Vault at `secret/eaglelion/local/docker-stack`                 |
-| Redis               | localhost:16379                    | password in Vault at `secret/eaglelion/local/docker-stack` (`REDIS_PASSWORD`) |
+* [Set up project integrations](https://gitlab.com/bersufekadgetachew/eaglelion-project-tracker/-/settings/integrations)
 
-Every service listens on this machine only (127.0.0.1), none on the network: share the app through the ngrok link.
-Each install has its own random passwords (`setup.sh` generates them), Redis included. To change a setting, edit it in
-the Vault UI and restart `run.sh`.
+## Collaborate with your team
 
-`run.sh` starts Jenkins too, in the background (its builds need a lot of memory: `./docs/scripts/run.sh --no-jenkins`
-leaves it off, and `python3 infrastructure/jenkins/scripts/start.py` starts it on its own). See
-[infrastructure/jenkins/README.md](infrastructure/jenkins/README.md).
+* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
+* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
+* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
+* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
+* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
 
-Moving to a new computer: `./docs/scripts/setup.sh --export` on the old one packs the database, uploads and settings
-into `plane-backup/`; copy that folder into the project on the new one and run `./docs/scripts/setup.sh` there.
+## Test and Deploy
 
-## Checks and tests
+Use the built-in continuous integration in GitLab.
 
-```bash
-pnpm check                 # format, lint and types for the frontend
-```
+* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
+* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
+* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
+* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
+* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
 
-The backend tests run in Docker; see [apps/api/tests/RUNNING_TESTS.md](apps/api/tests/RUNNING_TESTS.md).
+***
 
-CI is Jenkins: every commit on `main` runs [infrastructure/jenkins/Jenkinsfile](infrastructure/jenkins/Jenkinsfile)
-(secret, code, dependency and image scanning, lint, format, types, translations and the security tests).
+# Editing this README
 
-## Built with
+When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
 
-React Router, MobX and Vite on the frontend; Django, Django REST Framework, Celery, PostgreSQL, Redis, RabbitMQ and
-MinIO on the backend.
+## Suggestions for a good README
+
+Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+
+## Name
+Choose a self-explaining name for your project.
+
+## Description
+Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+
+## Badges
+On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+
+## Visuals
+Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+
+## Installation
+Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+
+## Usage
+Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+
+## Support
+Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+
+## Roadmap
+If you have ideas for releases in the future, it is a good idea to list them in the README.
+
+## Contributing
+State if you are open to contributions and what your requirements are for accepting them.
+
+For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+
+You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+
+## Authors and acknowledgment
+Show your appreciation to those who have contributed to the project.
+
+## License
+For open source projects, say how it is licensed.
+
+## Project status
+If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.

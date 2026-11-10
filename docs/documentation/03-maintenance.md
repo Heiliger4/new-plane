@@ -1,7 +1,7 @@
 # 3. Maintenance
 
 Setup, settings, day-to-day operations, deployment and rollback, and known issues. The repository's
-[README](../../README.md) has the same setup steps in short.
+[README](../../README-eagleup.md) has the same setup steps in short.
 
 ## 3.1 Setup
 
