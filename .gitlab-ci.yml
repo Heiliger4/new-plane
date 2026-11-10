@@ -1,0 +1,299 @@
+stages:
+  - test
+  - build
+  - deploy
+
+default:
+  tags:
+    - postman
+
+variables:
+  DOCKER_HOST: tcp://docker:2376
+  DOCKER_TLS_CERTDIR: /certs
+  DOCKER_TLS_VERIFY: "1"
+  DOCKER_CERT_PATH: "$DOCKER_TLS_CERTDIR/client"
+  IMAGE_REPOSITORY: santos44/eagleup
+  DOCKER_BUILDKIT: "1"
+  BUILDKIT_PROGRESS: plain
+
+.docker-job:
+  image: docker:27-cli
+  services:
+    - name: docker:27-dind
+      alias: docker
+  before_script:
+    - |
+      set -eu
+      for attempt in $(seq 1 30); do
+        if docker info >/dev/null 2>&1; then
+          break
+        fi
+        if [ "$attempt" -eq 30 ]; then
+          echo "Docker daemon did not become ready" >&2
+          exit 1
+        fi
+        sleep 2
+      done
+
+.api-changes:
+  rules:
+    - changes:
+        - apps/api/**/*
+        - seed/**/*
+        - apps/api/Dockerfile.api
+        - infrastructure/docker/compose/test.yml
+
+.live-changes:
+  rules:
+    - changes:
+        - apps/live/**/*
+        - infrastructure/docker/live/**/*
+        - packages/**/*
+        - patches/**/*
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - .npmrc
+
+test-api:
+  extends:
+    - .docker-job
+    - .api-changes
+  stage: test
+  script:
+    - export EAGLELION_API_ENV_FILE="$CI_PROJECT_DIR/apps/api/.env.example"
+    - docker compose -f infrastructure/docker/compose/test.yml run --rm --build api-tests pytest -m "unit or smoke"
+  after_script:
+    - export EAGLELION_API_ENV_FILE="$CI_PROJECT_DIR/apps/api/.env.example"
+    - docker compose -f infrastructure/docker/compose/test.yml down -v || true
+
+test-live:
+  image: node:22.18.0-bookworm
+  extends: .live-changes
+  stage: test
+  script:
+    - corepack enable
+    - pnpm install --frozen-lockfile
+    - pnpm --filter live check:types
+    - pnpm --filter live test
+
+build-api:
+  extends:
+    - .docker-job
+    - .api-changes
+  stage: build
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "main"'
+      changes:
+        - apps/api/**/*
+        - seed/**/*
+  script:
+    - |
+      set -eu
+      if [ -z "${DOCKER_REGISTRY:-}" ] || [ -z "${DOCKER_USER_NAME:-}" ] || [ -z "${DOCKER_PASSWORD:-}" ]; then
+        echo "Set the DOCKER_REGISTRY, DOCKER_USER_NAME, and DOCKER_PASSWORD GitLab CI variables" >&2
+        exit 1
+      fi
+      printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
+      if [ "$CI_COMMIT_BRANCH" = "qa" ]; then TARGET_ENV=qa; else TARGET_ENV=prod; fi
+      IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:api-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
+      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-api"
+      docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
+      docker buildx inspect --bootstrap
+      docker buildx build \
+        --platform linux/amd64 \
+        --file apps/api/Dockerfile.api \
+        --build-arg REVISION="$CI_COMMIT_SHA" \
+        --build-arg APK_MIRROR="${APK_MIRROR:-}" \
+        --build-arg PIP_DEFAULT_TIMEOUT="${PIP_DEFAULT_TIMEOUT:-120}" \
+        --build-arg PIP_RETRIES="${PIP_RETRIES:-10}" \
+        --cache-from "type=registry,ref=${CACHE_IMAGE}" \
+        --cache-to "type=registry,ref=${CACHE_IMAGE},mode=max" \
+        --tag "$IMAGE" \
+        --load \
+        apps/api
+      docker run --rm --entrypoint sh "$IMAGE" -c \
+        'python -c "import django, celery, gunicorn" && test -x bin/docker-entrypoint-api.sh'
+      docker push "$IMAGE"
+
+build-live:
+  extends:
+    - .docker-job
+    - .live-changes
+  stage: build
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "main"'
+      changes:
+        - apps/live/**/*
+        - infrastructure/docker/live/**/*
+        - packages/**/*
+        - patches/**/*
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - .npmrc
+  script:
+    - |
+      set -eu
+      if [ -z "${DOCKER_REGISTRY:-}" ] || [ -z "${DOCKER_USER_NAME:-}" ] || [ -z "${DOCKER_PASSWORD:-}" ]; then
+        echo "Set the DOCKER_REGISTRY, DOCKER_USER_NAME, and DOCKER_PASSWORD GitLab CI variables" >&2
+        exit 1
+      fi
+      printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
+      if [ "$CI_COMMIT_BRANCH" = "qa" ]; then TARGET_ENV=qa; else TARGET_ENV=prod; fi
+      IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:live-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
+      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-live"
+      docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
+      docker buildx inspect --bootstrap
+      docker buildx build \
+        --platform linux/amd64 \
+        --file infrastructure/docker/live/Dockerfile \
+        --build-arg REVISION="$CI_COMMIT_SHA" \
+        --build-arg NODE_OPTIONS="${NODE_OPTIONS:-}" \
+        --build-arg PNPM_NETWORK_CONCURRENCY="${PNPM_NETWORK_CONCURRENCY:-8}" \
+        --build-arg PNPM_FETCH_RETRIES="${PNPM_FETCH_RETRIES:-5}" \
+        --cache-from "type=registry,ref=${CACHE_IMAGE}" \
+        --cache-to "type=registry,ref=${CACHE_IMAGE},mode=max" \
+        --tag "$IMAGE" \
+        --load \
+        .
+      docker run --rm --entrypoint sh "$IMAGE" -c \
+        'node --version && test -f apps/live/dist/start.mjs'
+      docker push "$IMAGE"
+
+.update-gitops:
+  image: python:3.12-alpine
+  stage: deploy
+  resource_group: "gitops-$CI_COMMIT_REF_SLUG"
+  before_script:
+    - apk add --no-cache git
+    - |
+      if [ -z "${GITOPS_PUSH_TOKEN:-}" ]; then
+        echo "Set the GITOPS_PUSH_TOKEN GitLab CI variable with write_repository access" >&2
+        exit 1
+      fi
+    - git config user.name "GitLab CI"
+    - git config user.email "gitlab-ci@users.noreply.gitlab.com"
+    - git remote set-url origin "https://oauth2:${GITOPS_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin "$CI_COMMIT_BRANCH"
+    - git checkout -B "$CI_COMMIT_BRANCH" "origin/$CI_COMMIT_BRANCH"
+    - git merge-base --is-ancestor "$CI_COMMIT_SHA" "origin/$CI_COMMIT_BRANCH"
+    - export IMAGE_TAG="${SERVICE}-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
+  script:
+    - |
+      set -eu
+      python - "$CI_COMMIT_SHA" "$CI_COMMIT_BRANCH" "$TARGET_ENV" "$SERVICE" "$IMAGE_TAG" "$DOCKER_REGISTRY" "$IMAGE_REPOSITORY" <<'PY'
+      import pathlib
+      import re
+      import subprocess
+      import sys
+
+      source_commit, branch, environment, service, image_tag, registry, repository = sys.argv[1:]
+      later_changes = subprocess.check_output(
+          ["git", "diff", "--name-only", f"{source_commit}..origin/{branch}"],
+          text=True,
+      ).splitlines()
+      if service == "api":
+          is_relevant = lambda path: path.startswith(("apps/api/", "seed/"))
+      else:
+          is_relevant = lambda path: (
+              path.startswith(("apps/live/", "infrastructure/docker/live/", "packages/", "patches/"))
+              or path in {
+                  "package.json",
+                  "pnpm-lock.yaml",
+                  "pnpm-workspace.yaml",
+                  "turbo.json",
+                  ".npmrc",
+              }
+          )
+      if any(is_relevant(path) for path in later_changes):
+          print(f"Skipping stale {service} image; newer {service} source changes are on {branch}.")
+          raise SystemExit(0)
+
+      workloads = ["api", "worker", "beat-worker"] if service == "api" else [service]
+      for workload in workloads:
+          path = pathlib.Path(
+              "infrastructure/kubernetes/services"
+          ) / workload / "overlays" / environment / "kustomization.yaml"
+          content = path.read_text()
+          pattern = re.compile(
+              rf"(- name: eagleup-{re.escape(service)}\s*\n"
+              rf"\s*newName: )[^\n]*(\n\s*newTag: )[^\n]+"
+          )
+          updated, replacements = pattern.subn(
+              rf"\g<1>{registry}/{repository}\g<2>{image_tag}", content
+          )
+          if replacements != 1:
+              raise SystemExit(
+                  f"Expected one eagleup-{service} image in {path}, found {replacements}"
+              )
+          path.write_text(updated)
+      PY
+    - git add "infrastructure/kubernetes/services"
+    - |
+      if git diff --cached --quiet; then
+        echo "Image tags already match; nothing to commit."
+        exit 0
+      fi
+    - git commit -m "ci($TARGET_ENV): deploy $SERVICE at $CI_COMMIT_SHORT_SHA [skip ci]"
+    - git push origin "HEAD:$CI_COMMIT_BRANCH"
+
+deploy-api:
+  extends: .update-gitops
+  needs:
+    - build-api
+  variables:
+    SERVICE: api
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "qa"'
+      changes:
+        - apps/api/**/*
+        - seed/**/*
+      variables:
+        TARGET_ENV: qa
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - apps/api/**/*
+        - seed/**/*
+      when: manual
+      allow_failure: false
+      variables:
+        TARGET_ENV: prod
+
+deploy-live:
+  extends: .update-gitops
+  needs:
+    - build-live
+  variables:
+    SERVICE: live
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "qa"'
+      changes:
+        - apps/live/**/*
+        - infrastructure/docker/live/**/*
+        - packages/**/*
+        - patches/**/*
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - .npmrc
+      variables:
+        TARGET_ENV: qa
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - apps/live/**/*
+        - infrastructure/docker/live/**/*
+        - packages/**/*
+        - patches/**/*
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - .npmrc
+      when: manual
+      allow_failure: false
+      variables:
+        TARGET_ENV: prod
