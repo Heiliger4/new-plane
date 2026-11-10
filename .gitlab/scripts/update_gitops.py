@@ -64,8 +64,9 @@ def main() -> None:
     environment = os.environ["TARGET_ENV"]
     service = os.environ["SERVICE"]
     registry = os.environ["DOCKER_REGISTRY"].removeprefix("https://").removeprefix("http://").rstrip("/")
-    repository = os.environ["IMAGE_REPOSITORY"].strip("/")
-    image_tag = f"{service}-qa-{os.environ['CI_COMMIT_SHORT_SHA']}"
+    release_image = os.environ["CONTAINER_RELEASE_IMAGE_DEV"].strip("/")
+    repository, _ = release_image.rsplit(":", 1)
+    image_tag = f"dev-{os.environ['CI_COMMIT_SHORT_SHA']}"
 
     subprocess.run(["git", "fetch", "origin", branch], check=True)
     if subprocess.run(

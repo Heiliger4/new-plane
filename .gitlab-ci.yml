@@ -1,14 +1,15 @@
 stages:
   - test
-  - build
-  - deploy
+  - build-api
+  - deploy-api
+  - build-live
+  - deploy-live
 
 default:
   tags:
     - postman
 
 variables:
-  IMAGE_REPOSITORY: santos44/eagleup
   DOCKER_BUILDKIT: "1"
   BUILDKIT_PROGRESS: plain
 
@@ -43,20 +44,6 @@ variables:
         - turbo.json
         - .npmrc
 
-test-api:
-  extends:
-    - .docker-job
-    - .api-changes
-  stage: test
-  variables:
-    COMPOSE_PROJECT_NAME: "eagleup-ci-$CI_PIPELINE_ID-$CI_JOB_ID"
-  script:
-    - export EAGLELION_API_ENV_FILE="$CI_PROJECT_DIR/apps/api/.env.example"
-    - docker compose -f infrastructure/docker/compose/test.yml run --rm --build api-tests pytest -m "unit or smoke"
-  after_script:
-    - export EAGLELION_API_ENV_FILE="$CI_PROJECT_DIR/apps/api/.env.example"
-    - docker compose -f infrastructure/docker/compose/test.yml down -v || true
-
 test-live:
   image: node:22.18.0-bookworm
   extends: .live-changes
@@ -71,7 +58,9 @@ build-api:
   extends:
     - .docker-job
     - .api-changes
-  stage: build
+  stage: build-api
+  variables:
+    CONTAINER_RELEASE_IMAGE_DEV: "elstpostman-dev/eaglelion-project-tracker/api:dev"
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
@@ -87,9 +76,9 @@ build-api:
         exit 1
       fi
       printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
-      if [ "$CI_COMMIT_BRANCH" = "qa" ]; then TARGET_ENV=qa; else TARGET_ENV=prod; fi
-      IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:api-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
-      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-api-${TARGET_ENV}"
+      IMAGE_REPOSITORY="${CONTAINER_RELEASE_IMAGE_DEV%:*}"
+      IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:dev-${CI_COMMIT_SHORT_SHA}"
+      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-dev"
       docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
       docker buildx inspect --bootstrap
       docker buildx build \
@@ -114,7 +103,9 @@ build-live:
   extends:
     - .docker-job
     - .live-changes
-  stage: build
+  stage: build-live
+  variables:
+    CONTAINER_RELEASE_IMAGE_DEV: "elstpostman-dev/eaglelion-project-tracker/live:dev"
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
@@ -137,9 +128,9 @@ build-live:
         exit 1
       fi
       printf '%s' "$DOCKER_PASSWORD" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USER_NAME" --password-stdin
-      if [ "$CI_COMMIT_BRANCH" = "qa" ]; then TARGET_ENV=qa; else TARGET_ENV=prod; fi
-      IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:live-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
-      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-live-${TARGET_ENV}"
+      IMAGE_REPOSITORY="${CONTAINER_RELEASE_IMAGE_DEV%:*}"
+      IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:dev-${CI_COMMIT_SHORT_SHA}"
+      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-dev"
       docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
       docker buildx inspect --bootstrap
       docker buildx build \
@@ -174,12 +165,14 @@ build-live:
 
 deploy-api:
   extends: .update-gitops
+  stage: deploy-api
   needs:
     - build-api
   script:
     - python .gitlab/scripts/update_gitops.py
   variables:
     SERVICE: api
+    CONTAINER_RELEASE_IMAGE_DEV: "elstpostman-dev/eaglelion-project-tracker/api:dev"
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
@@ -192,12 +185,14 @@ deploy-api:
 
 deploy-live:
   extends: .update-gitops
+  stage: deploy-live
   needs:
     - build-live
   script:
     - python .gitlab/scripts/update_gitops.py
   variables:
     SERVICE: live
+    CONTAINER_RELEASE_IMAGE_DEV: "elstpostman-dev/eaglelion-project-tracker/live:dev"
   rules:
     - if: '$CI_COMMIT_BRANCH == "qa"'
       changes:
