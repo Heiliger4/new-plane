@@ -180,70 +180,13 @@ build-live:
     - git fetch origin "$CI_COMMIT_BRANCH"
     - git checkout -B "$CI_COMMIT_BRANCH" "origin/$CI_COMMIT_BRANCH"
     - git merge-base --is-ancestor "$CI_COMMIT_SHA" "origin/$CI_COMMIT_BRANCH"
-    - export IMAGE_TAG="${SERVICE}-${TARGET_ENV}-${CI_COMMIT_SHORT_SHA}"
-  script:
-    - |
-      set -eu
-      python - "$CI_COMMIT_SHA" "$CI_COMMIT_BRANCH" "$TARGET_ENV" "$SERVICE" "$IMAGE_TAG" "$DOCKER_REGISTRY" "$IMAGE_REPOSITORY" <<'PY'
-      import pathlib
-      import re
-      import subprocess
-      import sys
-
-      source_commit, branch, environment, service, image_tag, registry, repository = sys.argv[1:]
-      later_changes = subprocess.check_output(
-          ["git", "diff", "--name-only", f"{source_commit}..origin/{branch}"],
-          text=True,
-      ).splitlines()
-      if service == "api":
-          is_relevant = lambda path: path.startswith(("apps/api/", "seed/"))
-      else:
-          is_relevant = lambda path: (
-              path.startswith(("apps/live/", "infrastructure/docker/live/", "packages/", "patches/"))
-              or path in {
-                  "package.json",
-                  "pnpm-lock.yaml",
-                  "pnpm-workspace.yaml",
-                  "turbo.json",
-                  ".npmrc",
-              }
-          )
-      if any(is_relevant(path) for path in later_changes):
-          print(f"Skipping stale {service} image; newer {service} source changes are on {branch}.")
-          raise SystemExit(0)
-
-      workloads = ["api", "worker", "beat-worker"] if service == "api" else [service]
-      for workload in workloads:
-          path = pathlib.Path(
-              "infrastructure/kubernetes/services"
-          ) / workload / "overlays" / environment / "kustomization.yaml"
-          content = path.read_text()
-          pattern = re.compile(
-              rf"(- name: eagleup-{re.escape(service)}\s*\n"
-              rf"\s*newName: )[^\n]*(\n\s*newTag: )[^\n]+"
-          )
-          updated, replacements = pattern.subn(
-              rf"\g<1>{registry}/{repository}\g<2>{image_tag}", content
-          )
-          if replacements != 1:
-              raise SystemExit(
-                  f"Expected one eagleup-{service} image in {path}, found {replacements}"
-              )
-          path.write_text(updated)
-      PY
-    - git add "infrastructure/kubernetes/services"
-    - |
-      if git diff --cached --quiet; then
-        echo "Image tags already match; nothing to commit."
-        exit 0
-      fi
-    - git commit -m "ci($TARGET_ENV): deploy $SERVICE at $CI_COMMIT_SHORT_SHA [skip ci]"
-    - git push origin "HEAD:$CI_COMMIT_BRANCH"
 
 deploy-api:
   extends: .update-gitops
   needs:
     - build-api
+  script:
+    - python .gitlab/scripts/update_gitops.py
   variables:
     SERVICE: api
   rules:
@@ -266,6 +209,8 @@ deploy-live:
   extends: .update-gitops
   needs:
     - build-live
+  script:
+    - python .gitlab/scripts/update_gitops.py
   variables:
     SERVICE: live
   rules:
