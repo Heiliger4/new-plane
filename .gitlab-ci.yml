@@ -78,7 +78,18 @@ build-api:
       IMAGE_REPOSITORY="${CONTAINER_RELEASE_IMAGE_DEV%:*}"
       IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:dev-${CI_COMMIT_SHORT_SHA}"
       CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-dev"
-      docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
+      REGISTRY_HOST="${DOCKER_REGISTRY#https://}"
+      REGISTRY_HOST="${REGISTRY_HOST#http://}"
+      REGISTRY_HOST="${REGISTRY_HOST%/}"
+      case "$REGISTRY_HOST" in
+        ''|*[!A-Za-z0-9.:-]*)
+          echo "DOCKER_REGISTRY must be a registry hostname with an optional port" >&2
+          exit 1
+          ;;
+      esac
+      BUILDKITD_CONFIG="/tmp/buildkitd-${CI_JOB_ID}.toml"
+      printf '[registry."%s"]\n  http = true\n' "$REGISTRY_HOST" > "$BUILDKITD_CONFIG"
+      docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --buildkitd-config "$BUILDKITD_CONFIG" --use
       docker buildx inspect --bootstrap
       docker buildx build \
         --platform linux/amd64 \
@@ -97,6 +108,7 @@ build-api:
       docker push "$IMAGE"
   after_script:
     - docker buildx rm "builder-${CI_JOB_ID}" || true
+    - rm -f "/tmp/buildkitd-${CI_JOB_ID}.toml"
 
 build-live:
   extends:
@@ -130,7 +142,18 @@ build-live:
       IMAGE_REPOSITORY="${CONTAINER_RELEASE_IMAGE_DEV%:*}"
       IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:dev-${CI_COMMIT_SHORT_SHA}"
       CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache-dev"
-      docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --use
+      REGISTRY_HOST="${DOCKER_REGISTRY#https://}"
+      REGISTRY_HOST="${REGISTRY_HOST#http://}"
+      REGISTRY_HOST="${REGISTRY_HOST%/}"
+      case "$REGISTRY_HOST" in
+        ''|*[!A-Za-z0-9.:-]*)
+          echo "DOCKER_REGISTRY must be a registry hostname with an optional port" >&2
+          exit 1
+          ;;
+      esac
+      BUILDKITD_CONFIG="/tmp/buildkitd-${CI_JOB_ID}.toml"
+      printf '[registry."%s"]\n  http = true\n' "$REGISTRY_HOST" > "$BUILDKITD_CONFIG"
+      docker buildx create --name "builder-${CI_JOB_ID}" --driver docker-container --buildkitd-config "$BUILDKITD_CONFIG" --use
       docker buildx inspect --bootstrap
       docker buildx build \
         --platform linux/amd64 \
@@ -149,6 +172,7 @@ build-live:
       docker push "$IMAGE"
   after_script:
     - docker buildx rm "builder-${CI_JOB_ID}" || true
+    - rm -f "/tmp/buildkitd-${CI_JOB_ID}.toml"
 
 .update-gitops:
   image: python:3.12-alpine
