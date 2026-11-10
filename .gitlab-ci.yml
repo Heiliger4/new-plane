@@ -1,9 +1,7 @@
 stages:
   - test
-  - build-api
-  - deploy-api
-  - build-live
-  - deploy-live
+  - build
+  - deploy
 
 default:
   tags:
@@ -57,7 +55,7 @@ build-api:
   extends:
     - .docker-job
     - .api-changes
-  stage: build-api
+  stage: build
   variables:
     CONTAINER_RELEASE_IMAGE_DEV: "elstpostman-dev/eaglelion-project-tracker/api:dev"
   rules:
@@ -114,7 +112,7 @@ build-live:
   extends:
     - .docker-job
     - .live-changes
-  stage: build-live
+  stage: build
   variables:
     CONTAINER_RELEASE_IMAGE_DEV: "elstpostman-dev/eaglelion-project-tracker/live:dev"
   rules:
@@ -188,7 +186,7 @@ build-live:
 
 deploy-api:
   extends: .update-gitops
-  stage: deploy-api
+  stage: deploy
   needs:
     - build-api
   script:
@@ -208,7 +206,7 @@ deploy-api:
 
 deploy-live:
   extends: .update-gitops
-  stage: deploy-live
+  stage: deploy
   needs:
     - build-live
   script:
