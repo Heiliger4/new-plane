@@ -1,0 +1,18 @@
+api-build-main:
+  extends: .build-main-template
+
+  variables:
+    PROJECT: "api"
+    PORT: "3002"
+    CONTAINER_RELEASE_IMAGE_MAIN: "elstproject-tracker/api:main"
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - .gitlab/**/*
+        - apps/api/**/*
+        - packages/**/*
+        - Dockerfile
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml

@@ -1,0 +1,18 @@
+live-build-main:
+  extends: .build-main-template
+
+  variables:
+    PROJECT: "live"
+    PORT: "3006"
+    CONTAINER_RELEASE_IMAGE_MAIN: "elstproject-tracker/live:main"
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - .gitlab/**/*
+        - apps/live/**/*
+        - packages/**/*
+        - Dockerfile
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml

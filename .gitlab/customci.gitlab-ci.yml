@@ -1,0 +1,53 @@
+stages:
+  - build-main
+
+.build-main-template:
+  stage: build-main
+  image: docker:27
+
+  variables:
+    DOCKER_BUILDKIT: "1"
+
+  tags:
+    - postman
+
+  before_script:
+    - apk add --no-cache curl
+    - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USER_NAME" --password-stdin "$DOCKER_REGISTRY"
+    - |
+      set -eu
+      BUILDX_BUILDER="ci-${CI_JOB_ID}"
+      BUILDKIT_CONFIG="/tmp/buildkitd-${CI_JOB_ID}.toml"
+      printf '[registry."%s"]\n  http = true\n  insecure = true\n' "$DOCKER_REGISTRY" > "$BUILDKIT_CONFIG"
+      docker buildx create --use --name "$BUILDX_BUILDER" --buildkitd-config "$BUILDKIT_CONFIG"
+
+  script:
+    - |
+      set -eu
+
+      IMAGE="${DOCKER_REGISTRY}/${CONTAINER_RELEASE_IMAGE_MAIN}"
+      IMAGE_REPOSITORY="${CONTAINER_RELEASE_IMAGE_MAIN%:*}"
+      CACHE_IMAGE="${DOCKER_REGISTRY}/${IMAGE_REPOSITORY}:buildcache"
+
+      echo "========================================"
+      echo "Building MAIN image"
+      echo "PROJECT=${PROJECT}"
+      echo "IMAGE=${IMAGE}"
+      echo "========================================"
+
+      docker buildx build \
+        --file Dockerfile \
+        --build-arg PROJECT="${PROJECT}" \
+        --build-arg PORT="${PORT}" \
+        --cache-from "type=registry,ref=${CACHE_IMAGE}" \
+        --cache-to "type=registry,ref=${CACHE_IMAGE},mode=max" \
+        --tag "${IMAGE}" \
+        --push \
+        .
+  retry:
+    max: 2
+    when:
+      - script_failure
+      - runner_system_failure
+      - api_failure
+      - job_execution_timeout
