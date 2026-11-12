@@ -120,8 +120,30 @@ class GlobalTeamEndpoint(BaseAPIView):
         member_ids = None
         if "member_ids" in data:
             member_ids = list(dict.fromkeys(str(value) for value in data.get("member_ids") or []))
-            if set(member_ids) - workspace_people_ids(workspace):
-                return None, None, "Global teamspace members must be active workspace members (not guests)."
+            # only people being added must be active, non-guest members: the list the app sends back holds the
+            # team's current members, and someone already in it may since have been suspended, removed or made a
+            # guest (they keep their place, e.g. to get it back when reactivated); they mustn't block the save
+            current = (
+                {
+                    str(member_id)
+                    for member_id in GlobalTeamMember.objects.filter(team=team).values_list("member_id", flat=True)
+                }
+                if team is not None
+                else set()
+            )
+            ineligible = set(member_ids) - current - workspace_people_ids(workspace)
+            if ineligible:
+                names = sorted(
+                    WorkspaceMember.objects.filter(workspace=workspace, member_id__in=ineligible).values_list(
+                        "member__display_name", flat=True
+                    )
+                )
+                who = f": {', '.join(names)}" if names else ""
+                return (
+                    None,
+                    None,
+                    f"Only active workspace members (not guests) can be added to a teamspace{who}.",
+                )
             # a person belongs to one global teamspace; move them by removing them from the other one first
             elsewhere = GlobalTeamMember.objects.filter(workspace=workspace, member_id__in=member_ids).select_related(
                 "team", "member"
