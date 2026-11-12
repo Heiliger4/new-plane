@@ -4,6 +4,7 @@ from collections import defaultdict
 # Django imports
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 # Third party imports
 from rest_framework import status
@@ -11,8 +12,15 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
-from plane.db.models import GlobalTeam, GlobalTeamMember, ProjectTeam, Workspace, WorkspaceMember
-from plane.utils.global_teams import sync_member_teamspaces
+from plane.db.models import (
+    GlobalTeam,
+    GlobalTeamMember,
+    ProjectTeam,
+    Workspace,
+    WorkspaceMember,
+    WorkspaceMemberInvite,
+)
+from plane.utils.global_teams import ensure_default_global_team, sync_member_teamspaces
 from plane.utils.kpi_framework.catalog import resolve_template
 
 from .. import BaseAPIView
@@ -195,6 +203,15 @@ class GlobalTeamEndpoint(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         with transaction.atomic():
+            member_ids = list(GlobalTeamMember.objects.filter(team=team).values_list("member_id", flat=True))
             GlobalTeamMember.objects.filter(team=team).delete(soft=False)
-            team.delete(soft=False)
+            WorkspaceMemberInvite.objects.filter(global_team=team).update(global_team=None)
+            # kept as deleted (not erased): the standard teams are only created for a workspace that never had any,
+            # so a deleted one (Scrum included) doesn't come back; past KPI scores keep their teamspace
+            GlobalTeam.objects.filter(pk=team.pk).update(deleted_at=timezone.now(), is_default=False)
+            if team.is_default:
+                # new people need somewhere to start: the next teamspace becomes the default
+                ensure_default_global_team(workspace.id)
+            # its people now have no teamspace (admins place them again); they leave its project teamspaces
+            sync_member_teamspaces(workspace.id, member_ids, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)

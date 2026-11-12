@@ -2,7 +2,7 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 
 import { Disclosure } from "@headlessui/react";
-import { KeyRound, Send, ShieldOff } from "lucide-react";
+import { KeyRound, Lock, Pencil, RotateCcw, Send, ShieldOff, UserMinus, UserX } from "lucide-react";
 // plane imports
 import { ROLE, EUserPermissions, MEMBER_TRACKER_ELEMENTS } from "@plane/constants";
 import { TrashIcon, SuspendedUserIcon } from "@plane/propel/icons";
@@ -39,12 +39,32 @@ type NameProps = {
   currentUser: IUser | undefined;
   setRemoveMemberModal: (rowData: RowData) => void;
   setForcePasswordResetModal: (rowData: RowData) => void;
+  setEditMemberModal: (rowData: RowData) => void;
+  setResetPasswordModal: (rowData: RowData) => void;
   /** the member's Telegram connection (admins only) */
   telegram?: TTelegramConnection;
   onTelegramChanged?: () => void;
 };
 
-type TMemberMenuItem = "force-password-reset" | "reset-two-factor" | "disconnect-telegram" | "remove";
+type TMemberMenuItem =
+  | "edit-details"
+  | "reset-password"
+  | "force-password-reset"
+  | "reset-two-factor"
+  | "disconnect-telegram"
+  | "reactivate"
+  | "remove"
+  | "delete-permanently";
+
+const MENU_ITEMS: Record<Exclude<TMemberMenuItem, "remove">, { label: string; icon: typeof KeyRound }> = {
+  "edit-details": { label: "Edit details", icon: Pencil },
+  "reset-password": { label: "Reset password", icon: Lock },
+  "force-password-reset": { label: "Force password change", icon: KeyRound },
+  "reset-two-factor": { label: "Reset two-factor", icon: ShieldOff },
+  "disconnect-telegram": { label: "Disconnect Telegram", icon: Send },
+  reactivate: { label: "Reactivate", icon: RotateCcw },
+  "delete-permanently": { label: "Delete permanently", icon: UserX },
+};
 
 type AccountTypeProps = {
   rowData: RowData;
@@ -59,24 +79,84 @@ export function NameColumn(props: NameProps) {
     currentUser,
     setRemoveMemberModal,
     setForcePasswordResetModal,
+    setEditMemberModal,
+    setResetPasswordModal,
     telegram,
     onTelegramChanged,
   } = props;
   const {
-    workspace: { getWorkspaceMemberDetails },
+    workspace: { getWorkspaceMemberDetails, reactivateMember, deleteMemberPermanently },
   } = useMember();
   const { confirm, dialog } = useConfirm();
   // derived values
   const { avatar_url, display_name, email, first_name, id, last_name, is_password_change_required } = rowData.member;
   const isSuspended = rowData.is_active === false;
   const isCurrentUser = id === currentUser?.id;
-  const menuItems: TMemberMenuItem[] = [
-    ...(isAdmin && !isCurrentUser ? (["force-password-reset", "reset-two-factor"] as const) : []),
-    ...(isAdmin && telegram?.status === "connected" ? (["disconnect-telegram"] as const) : []),
-    "remove",
-  ];
+  const canManage = isAdmin && !isCurrentUser;
+  const menuItems: TMemberMenuItem[] = isSuspended
+    ? canManage
+      ? ["edit-details", "reactivate", "delete-permanently"]
+      : []
+    : [
+        ...(canManage ? (["edit-details", "reset-password", "force-password-reset", "reset-two-factor"] as const) : []),
+        ...(isAdmin && telegram?.status === "connected" ? (["disconnect-telegram"] as const) : []),
+        "remove",
+        ...(canManage ? (["delete-permanently"] as const) : []),
+      ];
+  const who = display_name || email;
+  const reactivate = async () => {
+    const confirmed = await confirm({
+      title: `Reactivate ${who}?`,
+      content:
+        "They can sign in to this workspace again with their role, and get back the projects they were in when they were suspended.",
+      confirmText: "Reactivate",
+    });
+    if (!confirmed) return;
+    try {
+      const restored = await reactivateMember(workspaceSlug, id);
+      onTelegramChanged?.();
+      setToast({
+        type: TOAST_TYPE.SUCCESS,
+        title: "Reactivated",
+        message:
+          restored > 0
+            ? `${who} is active again and back in ${restored} project${restored === 1 ? "" : "s"}.`
+            : `${who} is active again. Add them to projects in each project's settings.`,
+      });
+    } catch (error) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Not reactivated",
+        message: (error as { error?: string } | undefined)?.error ?? "They could not be reactivated.",
+      });
+    }
+  };
+  const deletePermanently = async () => {
+    const confirmed = await confirm({
+      title: `Delete ${who} permanently?`,
+      content:
+        "They leave this workspace for good: the member list, every project and teamspace. If they belong to no other workspace, their account is turned off and they can no longer sign in. Their work items, comments and history stay. This can't be undone here.",
+      confirmText: "Delete permanently",
+    });
+    if (!confirmed) return;
+    try {
+      const { account_disabled } = await deleteMemberPermanently(workspaceSlug, id);
+      setToast({
+        type: TOAST_TYPE.SUCCESS,
+        title: "Deleted",
+        message: account_disabled
+          ? `${who} was deleted and can no longer sign in.`
+          : `${who} was deleted from this workspace. They still belong to another workspace.`,
+      });
+    } catch (error) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Not deleted",
+        message: (error as { error?: string } | undefined)?.error ?? "They could not be deleted.",
+      });
+    }
+  };
   const disconnectTelegram = async () => {
-    const who = display_name || email;
     const confirmed = await confirm({
       title: `Disconnect ${who}'s Telegram?`,
       content: "They stop getting Eaglelion notifications in Telegram right away. Their account isn't changed.",
@@ -125,8 +205,12 @@ export function NameColumn(props: NameProps) {
   };
   const handleMenuItem = (item: TMemberMenuItem) => {
     if (item === "remove") setRemoveMemberModal(rowData);
+    else if (item === "edit-details") setEditMemberModal(rowData);
+    else if (item === "reset-password") setResetPasswordModal(rowData);
     else if (item === "reset-two-factor") void resetTwoFactor();
     else if (item === "disconnect-telegram") void disconnectTelegram();
+    else if (item === "reactivate") void reactivate();
+    else if (item === "delete-permanently") void deletePermanently();
     else setForcePasswordResetModal(rowData);
   };
 
@@ -168,38 +252,28 @@ export function NameColumn(props: NameProps) {
               )}
             </div>
 
-            {!isSuspended && (isAdmin || id === currentUser?.id) && (
+            {menuItems.length > 0 && (
               <PopoverMenu
                 data={menuItems}
                 keyExtractor={(item) => item}
                 popoverClassName="justify-end"
                 buttonClassName="outline-none	origin-center rotate-90 size-8 aspect-square flex-shrink-0 grid place-items-center opacity-0 group-hover:opacity-100 transition-opacity"
-                render={(item: TMemberMenuItem) => (
-                  <button
-                    type="button"
-                    className="flex w-full cursor-pointer items-center gap-x-3 text-left"
-                    onClick={() => handleMenuItem(item)}
-                    data-ph-element={MEMBER_TRACKER_ELEMENTS.WORKSPACE_MEMBER_TABLE_CONTEXT_MENU}
-                  >
-                    {item === "remove" ? (
-                      <>
-                        <TrashIcon className="size-3.5 align-middle" /> {isCurrentUser ? "Leave " : "Remove "}
-                      </>
-                    ) : item === "disconnect-telegram" ? (
-                      <>
-                        <Send className="size-3.5 align-middle" /> Disconnect Telegram
-                      </>
-                    ) : item === "reset-two-factor" ? (
-                      <>
-                        <ShieldOff className="size-3.5 align-middle" /> Reset two-factor
-                      </>
-                    ) : (
-                      <>
-                        <KeyRound className="size-3.5 align-middle" /> Force password change
-                      </>
-                    )}
-                  </button>
-                )}
+                render={(item: TMemberMenuItem) => {
+                  const Icon = item === "remove" ? (isCurrentUser ? TrashIcon : UserMinus) : MENU_ITEMS[item].icon;
+                  const label = item === "remove" ? (isCurrentUser ? "Leave" : "Suspend") : MENU_ITEMS[item].label;
+                  return (
+                    <button
+                      type="button"
+                      className={`flex w-full cursor-pointer items-center gap-x-3 text-left ${
+                        item === "delete-permanently" ? "text-danger-primary" : ""
+                      }`}
+                      onClick={() => handleMenuItem(item)}
+                      data-ph-element={MEMBER_TRACKER_ELEMENTS.WORKSPACE_MEMBER_TABLE_CONTEXT_MENU}
+                    >
+                      <Icon className="size-3.5 align-middle" /> {label}
+                    </button>
+                  );
+                }}
               />
             )}
           </div>

@@ -17,7 +17,7 @@ from drf_spectacular.types import OpenApiTypes
 
 
 # Module imports
-from plane.utils.directors import director_ids, grant_director_access
+from plane.utils.directors import sync_project_access
 from plane.db.models import (
     Cycle,
     Intake,
@@ -264,8 +264,8 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
                             for state in DEFAULT_STATES
                         ]
                     )
-                    # directors see every project, new ones included
-                    grant_director_access(workspace.id, director_ids(workspace.id), [serializer.instance.id])
+                    # directors and everyone whose role sees all projects reach new ones too
+                    sync_project_access(workspace.id, project_ids=[serializer.instance.id])
 
                     project = self.get_queryset().filter(pk=serializer.instance.id).first()
 

@@ -16,6 +16,8 @@ export const useMemberColumns = () => {
   // states
   const [removeMemberModal, setRemoveMemberModal] = useState<RowData | null>(null);
   const [forcePasswordResetModal, setForcePasswordResetModal] = useState<RowData | null>(null);
+  const [editMemberModal, setEditMemberModal] = useState<RowData | null>(null);
+  const [resetPasswordModal, setResetPasswordModal] = useState<RowData | null>(null);
 
   const { workspaceSlug } = useParams();
 
@@ -64,6 +66,8 @@ export const useMemberColumns = () => {
           currentUser={currentUser}
           setRemoveMemberModal={setRemoveMemberModal}
           setForcePasswordResetModal={setForcePasswordResetModal}
+          setEditMemberModal={setEditMemberModal}
+          setResetPasswordModal={setResetPasswordModal}
           telegram={telegram?.members[rowData.member.id]}
           onTelegramChanged={() => void refreshTelegram()}
         />
@@ -154,5 +158,9 @@ export const useMemberColumns = () => {
     setRemoveMemberModal,
     forcePasswordResetModal,
     setForcePasswordResetModal,
+    editMemberModal,
+    setEditMemberModal,
+    resetPasswordModal,
+    setResetPasswordModal,
   };
 };

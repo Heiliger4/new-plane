@@ -1,8 +1,10 @@
 """
-Directors: workspace admins holding the built-in Director role. They see and open every project in the workspace
-without being added to each one, through project memberships marked `director_access`, and they are never treated
-as project participants: those memberships are hidden from member lists and pickers, and directors are in no
-project teamspace.
+Automatic project access. Directors (workspace admins holding the built-in Director role) see and open every
+project in the workspace without being added to each one, through project memberships marked `director_access`, and
+they are never treated as project participants: those memberships are hidden from member lists and pickers, and
+directors are in no project teamspace. Everyone else whose role has "See all projects" (Admin and C-Suite always,
+other roles when ticked in Settings, Roles) gets the same kind of hidden membership in the projects they are not
+already a member of, and stays a participant where they are.
 """
 
 # Django imports
@@ -10,7 +12,7 @@ from django.db import transaction
 
 # Module imports
 from plane.db.models import Project, ProjectMember, WorkspaceMember
-from plane.utils.permissions.registry import ADMIN
+from plane.utils.permissions.registry import ADMIN, MEMBER
 
 DIRECTOR_ROLE_KEY = "director"
 
@@ -82,10 +84,93 @@ def revoke_director_access(workspace_id, user_ids):
     )
 
 
-def apply_director_change(workspace_id, user_id, was_director):
-    """Call after someone's workspace role changed: grants or revokes director access when it flipped."""
-    now_director = is_director(workspace_id, user_id)
-    if now_director and not was_director:
-        grant_director_access(workspace_id, [user_id])
-    elif was_director and not now_director:
+def grant_view_all_access(workspace_id, base_roles, project_ids=None):
+    """
+    People whose role has "See all projects" (other than directors): a membership marked `director_access` in every
+    project (or only `project_ids`) they are not already a member of, at their workspace level (Admin or Member).
+    Unlike directors, the projects they already work in are left as they are: they stay participants there.
+    `base_roles` maps user id -> workspace base role.
+    """
+    base_roles = {str(user_id): role for user_id, role in base_roles.items()}
+    if not base_roles:
+        return
+    projects = Project.objects.filter(workspace_id=workspace_id)
+    if project_ids is not None:
+        projects = projects.filter(pk__in=project_ids)
+    project_list = list(projects.values_list("id", flat=True))
+    existing = {
+        (str(member.project_id), str(member.member_id)): member
+        for member in ProjectMember.objects.filter(project_id__in=project_list, member_id__in=list(base_roles))
+    }
+    with transaction.atomic():
+        for project_id in project_list:
+            for user_id, base_role in base_roles.items():
+                role = ADMIN if base_role == ADMIN else MEMBER
+                member = existing.get((str(project_id), user_id))
+                if member is None:
+                    ProjectMember.objects.create(
+                        project_id=project_id,
+                        workspace_id=workspace_id,
+                        member_id=user_id,
+                        role=role,
+                        director_access=True,
+                    )
+                elif not member.is_active:
+                    member.is_active = True
+                    member.role = role
+                    member.director_access = True
+                    member.save(update_fields=["is_active", "role", "director_access", "updated_at"])
+                elif member.director_access and member.role != role:
+                    # the automatic access follows their workspace level
+                    member.role = role
+                    member.save(update_fields=["role", "updated_at"])
+
+
+def view_all_holder_ids(workspace_id):
+    """Ids (as strings) of active members whose role has "See all projects"."""
+    # imported here: the access module imports the models this one does
+    from plane.utils.permissions.access import users_with_permission
+    from plane.utils.permissions.registry import PROJECTS_VIEW_ALL
+
+    return {str(user_id) for user_id in users_with_permission(workspace_id, PROJECTS_VIEW_ALL)}
+
+
+def sync_project_access(workspace_id, user_ids=None, project_ids=None):
+    """
+    Bring people's automatic project access in line with their role: directors reach every project as directors,
+    others whose role has "See all projects" get access to the projects they aren't in, and everyone else loses
+    any automatic access they had. `user_ids` defaults to every member; with `project_ids` (e.g. a new project)
+    only access to those projects is granted and nothing is revoked.
+    """
+    members = WorkspaceMember.objects.filter(workspace_id=workspace_id, is_active=True, member__is_bot=False)
+    if user_ids is not None:
+        user_ids = {str(user_id) for user_id in user_ids}
+        members = members.filter(member_id__in=list(user_ids))
+    base_roles = {str(member_id): role for member_id, role in members.values_list("member_id", "role")}
+    targets = user_ids if user_ids is not None else set(base_roles)
+    if not targets:
+        return
+    directors = director_ids(workspace_id)
+    holders = view_all_holder_ids(workspace_id)
+    grant_director_access(workspace_id, [user_id for user_id in targets if user_id in directors], project_ids)
+    grant_view_all_access(
+        workspace_id,
+        {
+            user_id: base_roles[user_id]
+            for user_id in targets
+            if user_id in holders and user_id not in directors and user_id in base_roles
+        },
+        project_ids,
+    )
+    if project_ids is None:
+        revoke_director_access(workspace_id, [user_id for user_id in targets if user_id not in holders])
+
+
+def apply_access_change(workspace_id, user_id, was_director):
+    """
+    Call after someone's workspace role changed. A former director first loses the access the role gave (including
+    projects they worked in before, which it took over); then their access follows their new role.
+    """
+    if was_director and not is_director(workspace_id, user_id):
         revoke_director_access(workspace_id, [user_id])
+    sync_project_access(workspace_id, [user_id])

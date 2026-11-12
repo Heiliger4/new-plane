@@ -335,7 +335,8 @@ export const GlobalTeamsSettings = observer(function GlobalTeamsSettings(props: 
         content={
           <>
             Delete <span className="font-medium text-primary">{deleting.team?.name}</span>? Its people stay in the
-            workspace.
+            workspace, without a teamspace until you place them in another one.
+            {deleting.team?.is_default && " New members will start in the next teamspace, which becomes the default."}
           </>
         }
       />

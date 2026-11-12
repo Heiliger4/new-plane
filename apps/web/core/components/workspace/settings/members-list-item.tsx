@@ -9,6 +9,7 @@ import { Table } from "@plane/ui";
 import { MembersLayoutLoader } from "@/components/ui/loader/layouts/members-layout-loader";
 import { ConfirmWorkspaceMemberRemove } from "@/components/workspace/confirm-workspace-member-remove";
 import { ForcePasswordResetConfirmModal } from "@/components/workspace/force-password-reset-confirm-modal";
+import { EditMemberDetailsModal, ResetMemberPasswordModal } from "@/components/workspace/member-admin-modals";
 import type { RowData } from "@/components/workspace/settings/member-columns";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
@@ -31,6 +32,10 @@ export const WorkspaceMembersListItem = observer(function WorkspaceMembersListIt
     setRemoveMemberModal,
     forcePasswordResetModal,
     setForcePasswordResetModal,
+    editMemberModal,
+    setEditMemberModal,
+    resetPasswordModal,
+    setResetPasswordModal,
   } = useMemberColumns();
   // router
   const router = useAppRouter();
@@ -115,6 +120,20 @@ export const WorkspaceMembersListItem = observer(function WorkspaceMembersListIt
             display_name: forcePasswordResetModal.member.display_name || forcePasswordResetModal.member.email || "",
           }}
         />
+      )}
+      {workspaceSlug && (
+        <>
+          <EditMemberDetailsModal
+            member={editMemberModal?.member ?? null}
+            workspaceSlug={workspaceSlug.toString()}
+            onClose={() => setEditMemberModal(null)}
+          />
+          <ResetMemberPasswordModal
+            member={resetPasswordModal?.member ?? null}
+            workspaceSlug={workspaceSlug.toString()}
+            onClose={() => setResetPasswordModal(null)}
+          />
+        </>
       )}
       <Table<RowData>
         columns={columns ?? []}

@@ -739,17 +739,17 @@ class TestGlobalTeamspaces:
 class TestEveryoneHasAGlobalTeamspace:
     @pytest.mark.django_db
     def test_new_people_go_to_the_chosen_team_or_the_default(self, workspace, members, backend):
-        from plane.utils.global_teams import STANDARD_GLOBAL_TEAMS, place_in_global_team
+        from plane.utils.global_teams import place_in_global_team
 
         newcomer = make_user("new")
         WorkspaceMember.objects.create(workspace=workspace, member=newcomer, role=15)
         assert place_in_global_team(workspace.id, [newcomer.id]) == 1
-        # the standard teamspaces exist, Scrum is the default and the newcomer is in it
-        names = set(GlobalTeam.objects.filter(workspace=workspace).values_list("name", flat=True))
-        assert {name for name, _ in STANDARD_GLOBAL_TEAMS} <= names
-        scrum = GlobalTeam.objects.get(workspace=workspace, is_default=True)
-        assert scrum.name == "Scrum"
-        assert GlobalTeamMember.objects.filter(team=scrum, member=newcomer).exists()
+        # the workspace has teams but no default: its first team becomes the default and the newcomer is in it;
+        # the standard teamspaces are only created for a workspace that never had any
+        backend.refresh_from_db()
+        assert backend.is_default
+        assert GlobalTeamMember.objects.filter(team=backend, member=newcomer).exists()
+        assert not GlobalTeam.objects.filter(workspace=workspace, name="Scrum").exists()
 
         chosen = make_user("chosen")
         WorkspaceMember.objects.create(workspace=workspace, member=chosen, role=15)

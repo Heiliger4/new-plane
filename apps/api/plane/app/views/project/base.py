@@ -12,7 +12,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
-from plane.utils.directors import director_ids, grant_director_access
+from plane.utils.directors import sync_project_access
 from plane.app.permissions import ROLE, ProjectMemberPermission, allow_permission
 from plane.utils.permissions.work_items import is_workspace_admin
 from plane.app.serializers import (
@@ -294,8 +294,8 @@ class ProjectViewSet(BaseViewSet):
                 ]
             )
 
-            # directors see every project, new ones included
-            grant_director_access(workspace.id, director_ids(workspace.id), [serializer.instance.id])
+            # directors and everyone whose role sees all projects reach new ones too
+            sync_project_access(workspace.id, project_ids=[serializer.instance.id])
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 

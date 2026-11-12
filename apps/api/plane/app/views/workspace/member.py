@@ -13,7 +13,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.utils.directors import DIRECTOR_ROLE_KEY, apply_director_change, grant_director_access, is_director
+from plane.utils.directors import apply_access_change, is_director
 from plane.utils.global_teams import sync_member_teamspaces
 from plane.utils.global_teams import place_in_global_team
 from plane.app.permissions import WorkspaceEntityPermission, allow_permission, ROLE
@@ -32,7 +32,9 @@ from plane.db.models import (
     GlobalTeam,
     Profile,
     Project,
+    GlobalTeamMember,
     ProjectMember,
+    Session,
     TelegramConnection,
     User,
     UserAuditLog,
@@ -42,6 +44,7 @@ from plane.db.models import (
 from plane.utils import telegram
 from plane.utils.cache import invalidate_cache
 from plane.utils.host import base_host
+from plane.utils.url import contains_url
 from plane.utils.permissions.access import ensure_roles
 from plane.utils.permissions.registry import BUILT_IN_KEY_BY_BASE
 from plane.utils.user_audit import get_password_policy_error, log_user_audit
@@ -122,7 +125,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
             if member.custom_role_id and member.custom_role.base_role != member.role:
                 member.custom_role = None
                 member.save(update_fields=["custom_role", "updated_at"])
-            apply_director_change(member.workspace_id, member.member_id, was_director)
+            apply_access_change(member.workspace_id, member.member_id, was_director)
             sync_member_teamspaces(member.workspace_id, [member.member_id], request.user)
             return Response(serializer.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -172,14 +175,26 @@ class WorkSpaceMemberViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Deactivate the users from the projects where the user is part of
-        _ = ProjectMember.objects.filter(
+        # Deactivate the users from the projects where the user is part of; the projects they worked in are
+        # remembered so reactivating them gives them back (automatic access from their role comes back on its own)
+        memberships = ProjectMember.objects.filter(
             workspace__slug=slug, member_id=workspace_member.member_id, is_active=True
-        ).update(is_active=False, updated_at=timezone.now())
+        )
+        project_ids = [
+            str(pid) for pid in memberships.filter(director_access=False).values_list("project_id", flat=True)
+        ]
+        _ = memberships.update(is_active=False, updated_at=timezone.now())
 
         workspace_member.is_active = False
         workspace_member.save()
         sync_member_teamspaces(workspace_member.workspace_id, [workspace_member.member_id], request.user)
+        log_user_audit(
+            request=request,
+            action=UserAuditLog.Action.MEMBER_SUSPENDED,
+            target_user=workspace_member.member,
+            workspace=workspace_member.workspace,
+            metadata={"project_ids": project_ids},
+        )
 
         # offboarding: someone removed from their last workspace no longer gets mentions in Telegram
         if not WorkspaceMember.objects.filter(member_id=workspace_member.member_id, is_active=True).exists():
@@ -415,9 +430,8 @@ class WorkspaceMemberDirectCreateEndpoint(BaseAPIView):
             workspace_member = WorkspaceMember.objects.create(
                 workspace=workspace, member=user, role=role, custom_role=custom_role
             )
+            # their teamspace, and the projects their role lets them see (directors, admins...)
             place_in_global_team(workspace.id, [user.id], global_team.id if global_team else None)
-            if custom_role is not None and custom_role.key == DIRECTOR_ROLE_KEY:
-                grant_director_access(workspace.id, [user.id])
 
         log_user_audit(
             request=request,
@@ -474,3 +488,248 @@ class WorkspaceMemberForcePasswordResetEndpoint(BaseAPIView):
             workspace=workspace_member.workspace,
         )
         return Response({"is_password_change_required": True}, status=status.HTTP_200_OK)
+
+
+def _managed_member(request, slug, pk, active_only=True):
+    """
+    The workspace member an admin is acting on, or an error Response: not a bot, not the admin themselves, not the
+    workspace owner, and not someone with a higher role.
+    """
+    members = WorkspaceMember.objects.filter(pk=pk, workspace__slug=slug, member__is_bot=False)
+    if active_only:
+        members = members.filter(is_active=True)
+    workspace_member = members.select_related("member", "workspace").first()
+    if workspace_member is None:
+        return None, Response({"error": "Workspace member not found."}, status=status.HTTP_404_NOT_FOUND)
+    if workspace_member.member_id == request.user.id:
+        return None, Response(
+            {"error": "Change your own account in your profile settings."}, status=status.HTTP_400_BAD_REQUEST
+        )
+    if workspace_member.member_id == workspace_member.workspace.owner_id:
+        return None, Response(
+            {"error": "The workspace owner's account can't be changed here."}, status=status.HTTP_400_BAD_REQUEST
+        )
+    requester = WorkspaceMember.objects.filter(workspace__slug=slug, member=request.user, is_active=True).first()
+    if requester is None or requester.role < workspace_member.role:
+        return None, Response(
+            {"error": "You cannot manage someone with a higher role than yours."}, status=status.HTTP_400_BAD_REQUEST
+        )
+    return workspace_member, None
+
+
+def _sole_admin_projects(workspace_member):
+    """Names of projects where this person is the only member and its admin (they can't be left without one)."""
+    return list(
+        Project.objects.annotate(
+            total_members=Count("project_projectmember", filter=Q(project_projectmember__is_active=True)),
+            member_with_role=Count(
+                "project_projectmember",
+                filter=Q(
+                    project_projectmember__member_id=workspace_member.member_id,
+                    project_projectmember__role=20,
+                    project_projectmember__is_active=True,
+                ),
+            ),
+        )
+        .filter(total_members=1, member_with_role=1, workspace_id=workspace_member.workspace_id)
+        .values_list("name", flat=True)
+    )
+
+
+class WorkspaceMemberDetailsEndpoint(BaseAPIView):
+    """An admin corrects a member's name: first name, last name and display name (active or suspended)."""
+
+    FIELDS = ("first_name", "last_name", "display_name")
+
+    @invalidate_cache(path="/api/workspaces/:slug/members/", url_params=True, user=False, multiple=True)
+    @allow_permission(allowed_roles=[ROLE.ADMIN], level="WORKSPACE")
+    def patch(self, request, slug, pk):
+        workspace_member, error = _managed_member(request, slug, pk, active_only=False)
+        if error:
+            return error
+        user = workspace_member.member
+        changes = {}
+        for field in self.FIELDS:
+            if field not in request.data:
+                continue
+            value = request.data.get(field)
+            if not isinstance(value, str):
+                return Response({"error": f"{field} must be text."}, status=status.HTTP_400_BAD_REQUEST)
+            value = value.strip()
+            label = field.replace("_", " ").capitalize()
+            if field != "last_name" and not value:
+                return Response({"error": f"{label} is required."}, status=status.HTTP_400_BAD_REQUEST)
+            if len(value) > 255:
+                return Response(
+                    {"error": f"{label} must be at most 255 characters."}, status=status.HTTP_400_BAD_REQUEST
+                )
+            if contains_url(value):
+                return Response({"error": f"{label} cannot contain a URL."}, status=status.HTTP_400_BAD_REQUEST)
+            if field == "display_name" and " " in value:
+                return Response({"error": "Display name cannot contain spaces."}, status=status.HTTP_400_BAD_REQUEST)
+            if value != getattr(user, field):
+                changes[field] = {"from": getattr(user, field), "to": value}
+                setattr(user, field, value)
+        if changes:
+            user.save(update_fields=list(changes))
+            log_user_audit(
+                request=request,
+                action=UserAuditLog.Action.MEMBER_DETAILS_UPDATED,
+                target_user=user,
+                workspace=workspace_member.workspace,
+                metadata={"changes": changes},
+            )
+        serializer = WorkspaceMemberAdminSerializer(workspace_member, fields=("id", "member", "role", "is_director"))
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class WorkspaceMemberReactivateEndpoint(BaseAPIView):
+    """
+    An admin makes a suspended (removed) member active again: back in the workspace with their role, back in the
+    projects they worked in when they were suspended, and with the access their role gives.
+    """
+
+    @invalidate_cache(path="/api/workspaces/:slug/members/", url_params=True, user=False, multiple=True)
+    @invalidate_cache(path="api/users/me/workspaces/", user=False, multiple=True)
+    @allow_permission(allowed_roles=[ROLE.ADMIN], level="WORKSPACE")
+    def post(self, request, slug, pk):
+        workspace_member, error = _managed_member(request, slug, pk, active_only=False)
+        if error:
+            return error
+        if workspace_member.is_active:
+            return Response({"error": "This member is already active."}, status=status.HTTP_400_BAD_REQUEST)
+        user = workspace_member.member
+        if not user.is_active:
+            return Response(
+                {"error": "This account is turned off, so it can't be made active in the workspace."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        workspace = workspace_member.workspace
+        suspension = (
+            UserAuditLog.objects.filter(
+                target_user=user, workspace=workspace, action=UserAuditLog.Action.MEMBER_SUSPENDED
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        project_ids = (suspension.metadata or {}).get("project_ids", []) if suspension else []
+        with transaction.atomic():
+            workspace_member.is_active = True
+            workspace_member.save(update_fields=["is_active", "updated_at"])
+            restored = ProjectMember.objects.filter(
+                workspace=workspace,
+                member=user,
+                project_id__in=project_ids,
+                project__deleted_at__isnull=True,
+                is_active=False,
+            ).update(is_active=True, director_access=False, updated_at=timezone.now())
+            # their teamspace, and the projects their role lets them see
+            place_in_global_team(workspace.id, [user.id])
+        sync_member_teamspaces(workspace.id, [user.id], request.user)
+        log_user_audit(
+            request=request,
+            action=UserAuditLog.Action.MEMBER_REACTIVATED,
+            target_user=user,
+            workspace=workspace,
+            metadata={"restored_project_count": restored},
+        )
+        serializer = WorkspaceMemberAdminSerializer(workspace_member, fields=("id", "member", "role", "is_director"))
+        return Response({**serializer.data, "restored_project_count": restored}, status=status.HTTP_200_OK)
+
+
+class WorkspaceMemberDeleteEndpoint(BaseAPIView):
+    """
+    An admin deletes a member for good (active or suspended): they leave the workspace's member list, its projects
+    and teamspaces, and, when they belong to no other workspace, their account is turned off and signed out
+    everywhere. What they did (work items, comments, history) stays, under their name.
+    """
+
+    @invalidate_cache(path="/api/workspaces/:slug/members/", url_params=True, user=False, multiple=True)
+    @invalidate_cache(path="api/users/me/workspaces/", user=False, multiple=True)
+    @allow_permission(allowed_roles=[ROLE.ADMIN], level="WORKSPACE")
+    def post(self, request, slug, pk):
+        workspace_member, error = _managed_member(request, slug, pk, active_only=False)
+        if error:
+            return error
+        blocking = _sole_admin_projects(workspace_member)
+        if blocking:
+            return Response(
+                {
+                    "error": "They are the only member and admin of "
+                    + ", ".join(blocking)
+                    + ". Add another admin to those projects first."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user = workspace_member.member
+        workspace = workspace_member.workspace
+        with transaction.atomic():
+            ProjectMember.objects.filter(workspace=workspace, member=user).update(
+                is_active=False, director_access=False, updated_at=timezone.now()
+            )
+            GlobalTeamMember.objects.filter(workspace=workspace, member=user).delete(soft=False)
+            GlobalTeam.objects.filter(workspace=workspace, director=user).update(director=None)
+            # kept as deleted rather than erased: names in the history and activity log still resolve
+            WorkspaceMember.objects.filter(pk=workspace_member.pk).update(
+                is_active=False, deleted_at=timezone.now(), updated_at=timezone.now()
+            )
+            account_disabled = not WorkspaceMember.objects.filter(member=user, is_active=True).exists()
+            if account_disabled:
+                user.is_active = False
+                # sign-in refuses a turned-off account only when it was logged out (otherwise it turns a
+                # provisioned account on at first sign-in), as Plane's own account deactivation does
+                user.last_logout_time = timezone.now()
+                user.save(update_fields=["is_active", "last_logout_time"])
+                # signed out everywhere
+                Session.objects.filter(user_id=str(user.id)).delete()
+        sync_member_teamspaces(workspace.id, [user.id], request.user)
+        if account_disabled:
+            telegram.disconnect(user.id, TelegramConnection.Reason.OFFBOARDED, by=request.user, request=request)
+        log_user_audit(
+            request=request,
+            action=UserAuditLog.Action.MEMBER_DELETED,
+            target_user=user,
+            workspace=workspace,
+            metadata={"account_disabled": account_disabled},
+        )
+        return Response({"account_disabled": account_disabled}, status=status.HTTP_200_OK)
+
+
+class WorkspaceMemberPasswordResetEndpoint(BaseAPIView):
+    """
+    An admin sets a new password for a member (e.g. one who is locked out). They are signed out everywhere and, unless
+    the admin turns it off, must choose their own password when they next sign in.
+    """
+
+    @invalidate_cache(path="/api/workspaces/:slug/members/", url_params=True, user=False, multiple=True)
+    @allow_permission(allowed_roles=[ROLE.ADMIN], level="WORKSPACE")
+    def post(self, request, slug, pk):
+        workspace_member, error = _managed_member(request, slug, pk)
+        if error:
+            return error
+        password = request.data.get("password")
+        if not isinstance(password, str):
+            return Response({"error": "Enter a new password."}, status=status.HTTP_400_BAD_REQUEST)
+        policy_error = get_password_policy_error(password)
+        if policy_error:
+            return Response({"error": policy_error}, status=status.HTTP_400_BAD_REQUEST)
+        require_change = request.data.get("require_change", True)
+        if not isinstance(require_change, bool):
+            return Response({"error": "require_change must be true or false."}, status=status.HTTP_400_BAD_REQUEST)
+        user = workspace_member.member
+        # Checked by get_password_policy_error above
+        # nosemgrep: python.django.security.audit.unvalidated-password.unvalidated-password
+        user.set_password(password)
+        user.is_password_autoset = False
+        user.is_password_change_required = require_change
+        user.save(update_fields=["password", "is_password_autoset", "is_password_change_required"])
+        # the old password (and anyone signed in with it) no longer works
+        Session.objects.filter(user_id=str(user.id)).delete()
+        log_user_audit(
+            request=request,
+            action=UserAuditLog.Action.PASSWORD_RESET_BY_ADMIN,
+            target_user=user,
+            workspace=workspace_member.workspace,
+            metadata={"require_change": require_change},
+        )
+        return Response({"is_password_change_required": require_change}, status=status.HTTP_200_OK)

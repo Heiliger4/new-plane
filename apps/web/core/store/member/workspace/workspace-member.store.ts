@@ -1,10 +1,11 @@
-import { set, sortBy } from "lodash-es";
+import { set, sortBy, unset } from "lodash-es";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 // types
 import type { EUserPermissions } from "@plane/constants";
 import type {
   IDirectUserCreatePayload,
+  IUser,
   IWorkspaceBulkInviteFormData,
   IWorkspaceMember,
   IWorkspaceMemberInvitation,
@@ -53,6 +54,18 @@ export interface IWorkspaceMemberStore {
   removeMemberFromWorkspace: (workspaceSlug: string, userId: string) => Promise<void>;
   createMemberDirectly: (workspaceSlug: string, data: IDirectUserCreatePayload) => Promise<IWorkspaceMember>;
   forceMemberPasswordReset: (workspaceSlug: string, userId: string) => Promise<void>;
+  updateMemberDetails: (
+    workspaceSlug: string,
+    userId: string,
+    data: Partial<Pick<IUser, "first_name" | "last_name" | "display_name">>
+  ) => Promise<void>;
+  reactivateMember: (workspaceSlug: string, userId: string) => Promise<number>;
+  deleteMemberPermanently: (workspaceSlug: string, userId: string) => Promise<{ account_disabled: boolean }>;
+  resetMemberPassword: (
+    workspaceSlug: string,
+    userId: string,
+    data: { password: string; require_change: boolean }
+  ) => Promise<void>;
   // invite actions
   inviteMembersToWorkspace: (workspaceSlug: string, data: IWorkspaceBulkInviteFormData) => Promise<void>;
   updateMemberInvitation: (
@@ -95,6 +108,10 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
       removeMemberFromWorkspace: action,
       createMemberDirectly: action,
       forceMemberPasswordReset: action,
+      updateMemberDetails: action,
+      reactivateMember: action,
+      deleteMemberPermanently: action,
+      resetMemberPassword: action,
       fetchWorkspaceMemberInvitations: action,
       updateMemberInvitation: action,
       deleteMemberInvitation: action,
@@ -310,6 +327,80 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
     await this.workspaceService.forceMemberPasswordReset(workspaceSlug, memberDetails.id);
     runInAction(() => {
       set(this.memberRoot?.memberMap, [userId, "is_password_change_required"], true);
+    });
+  };
+
+  /** the workspace membership of a user (suspended ones included), for the admin actions below */
+  private membershipId = (workspaceSlug: string, userId: string) => {
+    const membership = this.workspaceMemberMap?.[workspaceSlug]?.[userId];
+    if (!membership) throw new Error("Member not found");
+    return membership.id;
+  };
+
+  /**
+   * @description an admin corrects a member's first, last or display name
+   */
+  updateMemberDetails = async (
+    workspaceSlug: string,
+    userId: string,
+    data: Partial<Pick<IUser, "first_name" | "last_name" | "display_name">>
+  ) => {
+    const updated = await this.workspaceService.updateMemberDetails(
+      workspaceSlug,
+      this.membershipId(workspaceSlug, userId),
+      data
+    );
+    runInAction(() => {
+      const member = updated.member;
+      set(this.memberRoot?.memberMap, [userId, "first_name"], member.first_name);
+      set(this.memberRoot?.memberMap, [userId, "last_name"], member.last_name);
+      set(this.memberRoot?.memberMap, [userId, "display_name"], member.display_name);
+    });
+  };
+
+  /**
+   * @description make a suspended member active again; resolves to the number of projects they got back
+   */
+  reactivateMember = async (workspaceSlug: string, userId: string) => {
+    const response = await this.workspaceService.reactivateMember(
+      workspaceSlug,
+      this.membershipId(workspaceSlug, userId)
+    );
+    runInAction(() => {
+      set(this.workspaceMemberMap, [workspaceSlug, userId, "is_active"], true);
+    });
+    return response.restored_project_count;
+  };
+
+  /**
+   * @description delete a member for good: they leave the member list
+   */
+  deleteMemberPermanently = async (workspaceSlug: string, userId: string) => {
+    const response = await this.workspaceService.deleteMemberPermanently(
+      workspaceSlug,
+      this.membershipId(workspaceSlug, userId)
+    );
+    runInAction(() => {
+      unset(this.workspaceMemberMap, [workspaceSlug, userId]);
+    });
+    return response;
+  };
+
+  /**
+   * @description an admin sets a new password for a member
+   */
+  resetMemberPassword = async (
+    workspaceSlug: string,
+    userId: string,
+    data: { password: string; require_change: boolean }
+  ) => {
+    const response = await this.workspaceService.resetMemberPassword(
+      workspaceSlug,
+      this.membershipId(workspaceSlug, userId),
+      data
+    );
+    runInAction(() => {
+      set(this.memberRoot?.memberMap, [userId, "is_password_change_required"], response.is_password_change_required);
     });
   };
 

@@ -77,6 +77,9 @@ ACTION_WORDS = {
     "resend",
     "reset",
     "ask",
+    "reactivate",
+    "delete-permanently",
+    "reset-password",
 }
 
 SINGULAR = {
