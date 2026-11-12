@@ -37,6 +37,9 @@ export const EXECUTIVE_DASHBOARD_PERMISSION = "dashboard.view_executive";
 export const ASSISTANT_PERMISSION = "assistant.use";
 export const ANALYTICS_PERMISSION = "analytics.view";
 export const ACTIVITY_LOG_PERMISSION = "activity_log.view";
+/** documents attached to pages: upload (and remove your own), and remove anyone's */
+export const PAGES_UPLOAD_DOCUMENTS_PERMISSION = "pages.upload_documents";
+export const PAGES_REMOVE_DOCUMENTS_PERMISSION = "pages.remove_documents";
 
 /** What people see when their teamspace can't create work items. */
 export const WORK_ITEM_CREATION_BLOCKED =

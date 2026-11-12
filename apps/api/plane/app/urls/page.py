@@ -9,6 +9,7 @@ from plane.app.views import (
     PageDuplicateEndpoint,
     ProjectPageShareEndpoint,
     PublicProjectPageEndpoint,
+    PageDocumentEndpoint,
 )
 
 urlpatterns = [
@@ -56,6 +57,17 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/share/",
         ProjectPageShareEndpoint.as_view(),
         name="project-page-share",
+    ),
+    # documents attached to a page (its Documents tab)
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/documents/",
+        PageDocumentEndpoint.as_view(),
+        name="page-documents",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/documents/<uuid:pk>/",
+        PageDocumentEndpoint.as_view(),
+        name="page-documents",
     ),
     path("public/pages/<str:token>/", PublicProjectPageEndpoint.as_view(), name="public-project-page"),
     path(

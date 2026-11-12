@@ -13,7 +13,7 @@ export function PageNavigationPaneTabsList() {
       <Tabs.List>
         {ORDERED_PAGE_NAVIGATION_TABS_LIST.map((tab) => (
           <Tabs.Trigger key={tab.key} value={tab.key}>
-            {t(tab.i18n_label)}
+            {tab.label ?? t(tab.i18n_label)}
           </Tabs.Trigger>
         ))}
         <Tabs.Indicator />

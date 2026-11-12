@@ -208,6 +208,7 @@ from .page.base import (
     PageDuplicateEndpoint,
 )
 from .page.version import PageVersionEndpoint
+from .page.document import PageDocumentEndpoint
 from .page.share import ProjectPageShareEndpoint, PublicProjectPageEndpoint
 
 from .search.base import GlobalSearchEndpoint, SearchEndpoint
