@@ -74,9 +74,14 @@ export default defineConfig(() => ({
     dedupe: ["react", "react-dom"],
   },
   server: {
-    host: "127.0.0.1",
-    // compile the app shell before the first request, so the first page loads quickly
-    warmup: { clientFiles: ["./app/root.tsx", "./app/entry.client.tsx"] },
+    host: "0.0.0.0",
+    port: 13001,
+    strictPort: true,
+    allowedHosts: ["tracker.eaglelionsystems.com"],
+    // compile the app shell before the first request
+    warmup: {
+      clientFiles: ["./app/root.tsx", "./app/entry.client.tsx"],
+    },
   },
   // Find every dependency at startup, from all routes. Otherwise the dev server re-bundles dependencies the first
   // time a route needs a new one, which invalidates the open page: it goes blank or reloads ("Outdated Optimize Dep"),
