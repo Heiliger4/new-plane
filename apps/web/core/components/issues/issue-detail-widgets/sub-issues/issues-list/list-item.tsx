@@ -82,7 +82,7 @@ export const SubIssuesListItem = observer(function SubIssuesListItem(props: Prop
   const displayProperties = subIssueFilters?.displayProperties ?? {};
 
   //
-  const handleIssuePeekOverview = (issue: TIssue) => handleRedirection(workspaceSlug, issue, isMobile);
+  const handleIssuePeekOverview = (workItem: TIssue) => handleRedirection(workspaceSlug, workItem, isMobile);
 
   if (!issue) return <></>;
 
@@ -119,6 +119,8 @@ export const SubIssuesListItem = observer(function SubIssuesListItem(props: Prop
                       <Loader width={14} strokeWidth={2} className="animate-spin" />
                     </div>
                   ) : (
+                    // a div, not a button: the row is a link, and a button can't sit inside one
+                    // oxlint-disable-next-line jsx_a11y/click-events-have-key-events, jsx_a11y/no-static-element-interactions
                     <div
                       className="flex h-full w-full cursor-pointer items-center justify-center text-placeholder hover:text-tertiary"
                       onClick={async (e) => {
@@ -126,8 +128,12 @@ export const SubIssuesListItem = observer(function SubIssuesListItem(props: Prop
                         e.stopPropagation();
                         if (!subIssueHelpers.issue_visibility.includes(issueId)) {
                           setSubIssueHelpers(parentIssueId, "preview_loader", issueId);
-                          await fetchSubIssues(workspaceSlug, projectId, issueId);
-                          setSubIssueHelpers(parentIssueId, "preview_loader", issueId);
+                          try {
+                            await fetchSubIssues(workspaceSlug, projectId, issueId);
+                          } finally {
+                            // the helper toggles: this turns the spinner off again, even when the fetch failed
+                            setSubIssueHelpers(parentIssueId, "preview_loader", issueId);
+                          }
                         }
                         setSubIssueHelpers(parentIssueId, "issue_visibility", issueId);
                       }}
@@ -164,6 +170,8 @@ export const SubIssuesListItem = observer(function SubIssuesListItem(props: Prop
               </Tooltip>
             </div>
 
+            {/* only keeps clicks on the properties from opening the row's link */}
+            {/* oxlint-disable-next-line jsx_a11y/click-events-have-key-events, jsx_a11y/no-static-element-interactions */}
             <div
               className="flex-shrink-0 text-13"
               onClick={(e) => {

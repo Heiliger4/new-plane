@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { Placement } from "@popperjs/core";
 import { observer } from "mobx-react";
-import { createPortal } from "react-dom";
 import { usePopper } from "react-popper";
 import { ArrowRight, CalendarDays } from "lucide-react";
-import { Combobox } from "@headlessui/react";
+import { Combobox, Portal } from "@headlessui/react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 // ui
@@ -22,6 +21,7 @@ import { DropdownButton } from "./buttons";
 import { MergedDateDisplay } from "./merged-date";
 // types
 import type { TButtonVariants } from "./types";
+import { CALENDAR_COMPONENTS } from "./calendar-components";
 
 type Props = {
   applyButtonText?: string;
@@ -265,6 +265,7 @@ export const DateRangeDropdown = observer(function DateRangeDropdown(props: Prop
         <Calendar
           className="rounded-md border border-subtle p-3 text-12"
           captionLayout="dropdown"
+          components={CALENDAR_COMPONENTS}
           selected={dateRange}
           onSelect={(val: DateRange | undefined) => {
             onSelect?.(val);
@@ -274,15 +275,20 @@ export const DateRangeDropdown = observer(function DateRangeDropdown(props: Prop
           showOutsideDays
           fixedWeeks
           weekStartsOn={startOfWeek}
-          initialFocus
+          // the month and year lists only offer what can be picked (sprints: nothing before today)
+          {...(minDate ? { startMonth: minDate } : {})}
+          {...(maxDate ? { endMonth: maxDate } : {})}
         />
       </div>
     </Combobox.Options>
   );
 
-  const Options = renderInPortal ? createPortal(comboOptions, document.body) : comboOptions;
+  // Headless UI's Portal, not react-dom's: an open modal counts it as its own and doesn't pull focus back from it
+  const Options = renderInPortal ? <Portal>{comboOptions}</Portal> : comboOptions;
 
   return (
+    // the dropdown's keyboard handling lives on its wrapper, as in every dropdown here
+    // oxlint-disable-next-line jsx_a11y/no-static-element-interactions
     <ComboDropDown
       as="div"
       ref={dropdownRef}

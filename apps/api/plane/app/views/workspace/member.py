@@ -28,11 +28,11 @@ from plane.app.serializers import (
 from plane.app.views.base import BaseAPIView
 from plane.bgtasks.direct_user_welcome_email_task import direct_user_welcome_email
 from plane.db.models import (
+    APIToken,
     DraftIssue,
     GlobalTeam,
     Profile,
     Project,
-    GlobalTeamMember,
     ProjectMember,
     Session,
     TelegramConnection,
@@ -187,6 +187,19 @@ class WorkSpaceMemberViewSet(BaseViewSet):
 
         workspace_member.is_active = False
         workspace_member.save()
+
+        # suspended means out right away: every session of theirs ends (they are signed out on every device) and
+        # their API tokens for this workspace stop working; tokens not tied to a workspace stop too once this was
+        # their last workspace
+        Session.objects.filter(user_id=str(workspace_member.member_id)).delete()
+        in_another_workspace = WorkspaceMember.objects.filter(
+            member_id=workspace_member.member_id, is_active=True
+        ).exists()
+        tokens = APIToken.objects.filter(user_id=workspace_member.member_id, is_active=True)
+        if in_another_workspace:
+            tokens = tokens.filter(workspace_id=workspace_member.workspace_id)
+        tokens.update(is_active=False, updated_at=timezone.now())
+
         sync_member_teamspaces(workspace_member.workspace_id, [workspace_member.member_id], request.user)
         log_user_audit(
             request=request,
@@ -517,25 +530,6 @@ def _managed_member(request, slug, pk, active_only=True):
     return workspace_member, None
 
 
-def _sole_admin_projects(workspace_member):
-    """Names of projects where this person is the only member and its admin (they can't be left without one)."""
-    return list(
-        Project.objects.annotate(
-            total_members=Count("project_projectmember", filter=Q(project_projectmember__is_active=True)),
-            member_with_role=Count(
-                "project_projectmember",
-                filter=Q(
-                    project_projectmember__member_id=workspace_member.member_id,
-                    project_projectmember__role=20,
-                    project_projectmember__is_active=True,
-                ),
-            ),
-        )
-        .filter(total_members=1, member_with_role=1, workspace_id=workspace_member.workspace_id)
-        .values_list("name", flat=True)
-    )
-
-
 class WorkspaceMemberDetailsEndpoint(BaseAPIView):
     """An admin corrects a member's name: first name, last name and display name (active or suspended)."""
 
@@ -635,64 +629,6 @@ class WorkspaceMemberReactivateEndpoint(BaseAPIView):
         )
         serializer = WorkspaceMemberAdminSerializer(workspace_member, fields=("id", "member", "role", "is_director"))
         return Response({**serializer.data, "restored_project_count": restored}, status=status.HTTP_200_OK)
-
-
-class WorkspaceMemberDeleteEndpoint(BaseAPIView):
-    """
-    An admin deletes a member for good (active or suspended): they leave the workspace's member list, its projects
-    and teamspaces, and, when they belong to no other workspace, their account is turned off and signed out
-    everywhere. What they did (work items, comments, history) stays, under their name.
-    """
-
-    @invalidate_cache(path="/api/workspaces/:slug/members/", url_params=True, user=False, multiple=True)
-    @invalidate_cache(path="api/users/me/workspaces/", user=False, multiple=True)
-    @allow_permission(allowed_roles=[ROLE.ADMIN], level="WORKSPACE")
-    def post(self, request, slug, pk):
-        workspace_member, error = _managed_member(request, slug, pk, active_only=False)
-        if error:
-            return error
-        blocking = _sole_admin_projects(workspace_member)
-        if blocking:
-            return Response(
-                {
-                    "error": "They are the only member and admin of "
-                    + ", ".join(blocking)
-                    + ". Add another admin to those projects first."
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        user = workspace_member.member
-        workspace = workspace_member.workspace
-        with transaction.atomic():
-            ProjectMember.objects.filter(workspace=workspace, member=user).update(
-                is_active=False, director_access=False, updated_at=timezone.now()
-            )
-            GlobalTeamMember.objects.filter(workspace=workspace, member=user).delete(soft=False)
-            GlobalTeam.objects.filter(workspace=workspace, director=user).update(director=None)
-            # kept as deleted rather than erased: names in the history and activity log still resolve
-            WorkspaceMember.objects.filter(pk=workspace_member.pk).update(
-                is_active=False, deleted_at=timezone.now(), updated_at=timezone.now()
-            )
-            account_disabled = not WorkspaceMember.objects.filter(member=user, is_active=True).exists()
-            if account_disabled:
-                user.is_active = False
-                # sign-in refuses a turned-off account only when it was logged out (otherwise it turns a
-                # provisioned account on at first sign-in), as Plane's own account deactivation does
-                user.last_logout_time = timezone.now()
-                user.save(update_fields=["is_active", "last_logout_time"])
-                # signed out everywhere
-                Session.objects.filter(user_id=str(user.id)).delete()
-        sync_member_teamspaces(workspace.id, [user.id], request.user)
-        if account_disabled:
-            telegram.disconnect(user.id, TelegramConnection.Reason.OFFBOARDED, by=request.user, request=request)
-        log_user_audit(
-            request=request,
-            action=UserAuditLog.Action.MEMBER_DELETED,
-            target_user=user,
-            workspace=workspace,
-            metadata={"account_disabled": account_disabled},
-        )
-        return Response({"account_disabled": account_disabled}, status=status.HTTP_200_OK)
 
 
 class WorkspaceMemberPasswordResetEndpoint(BaseAPIView):

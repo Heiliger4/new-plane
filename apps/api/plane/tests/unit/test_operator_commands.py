@@ -376,3 +376,51 @@ class TestDevelopmentTools:
         assert {"baseUrl", "email", "password"} <= names
         # no secret values are written into the files
         assert all(not value.get("value") for value in environment["values"] if value["key"] in {"password", "apiKey"})
+
+
+@pytest.mark.unit
+class TestPurgeDeletedMembers:
+    """Accounts deleted from the portal are erased only with --yes, and only when they are in no workspace."""
+
+    @pytest.fixture
+    def people(self, db):
+        owner = User.objects.create(email=f"own-{uuid4().hex[:6]}@eaglelionsystems.com", username=uuid4().hex)
+        workspace = Workspace.objects.create(name="W", owner=owner, slug=f"w-{uuid4().hex[:6]}")
+        other = Workspace.objects.create(name="O", owner=owner, slug=f"o-{uuid4().hex[:6]}")
+
+        def member(name, *, deleted, active_account, also_in_other=False):
+            user = User.objects.create(
+                email=f"{name}-{uuid4().hex[:6]}@eaglelionsystems.com", username=uuid4().hex, is_active=active_account
+            )
+            row = WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
+            if deleted:
+                WorkspaceMember.objects.filter(pk=row.pk).update(is_active=False, deleted_at=timezone.now())
+            if also_in_other:
+                WorkspaceMember.objects.create(workspace=other, member=user, role=15)
+            return user
+
+        return {
+            "gone": member("gone", deleted=True, active_account=False),
+            "elsewhere": member("elsewhere", deleted=True, active_account=True, also_in_other=True),
+            "suspended": member("susp", deleted=False, active_account=True),
+        }
+
+    def test_dry_run_lists_and_changes_nothing(self, people):
+        output = run("purge_deleted_members")
+        assert people["gone"].email in output and "Dry run" in output
+        assert people["elsewhere"].email not in output and people["suspended"].email not in output
+        assert User.objects.filter(pk=people["gone"].pk).exists()
+
+    def test_yes_erases_only_the_deleted_accounts(self, people):
+        output = run("purge_deleted_members", yes=True)
+        assert "Erased 1 account" in output
+        assert not User.objects.filter(pk=people["gone"].pk).exists()
+        assert not WorkspaceMember.all_objects.filter(member_id=people["gone"].pk).exists()
+        assert User.objects.filter(pk=people["elsewhere"].pk).exists()
+        assert User.objects.filter(pk=people["suspended"].pk).exists()
+        assert "Nobody to erase" in run("purge_deleted_members", yes=True)
+
+    def test_only_the_given_emails(self, people):
+        output = run("purge_deleted_members", email=["nobody@eaglelionsystems.com"], yes=True)
+        assert "Nobody to erase" in output
+        assert User.objects.filter(pk=people["gone"].pk).exists()

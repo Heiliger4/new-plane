@@ -40,6 +40,8 @@ export interface IIssueActivityStore extends IIssueActivityStoreActions {
   getActivityAndCommentsByIssueId: (issueId: string, sortOrder: E_SORT_ORDER) => TIssueActivityComment[] | undefined;
 }
 
+const createdAt = (item: TIssueActivityComment) => new Date(item.created_at || 0).getTime();
+
 export class IssueActivityStore implements IIssueActivityStore {
   // observables
   loader: TActivityLoader = "fetch";
@@ -122,7 +124,14 @@ export class IssueActivityStore implements IIssueActivityStore {
   }
 
   protected sortActivityComments(items: TIssueActivityComment[], sortOrder: E_SORT_ORDER): TIssueActivityComment[] {
-    return orderBy(items, (e) => new Date(e.created_at || 0), sortOrder);
+    // activity lines are ordered by when the person made the change (epoch), not when the background job wrote
+    // them: jobs can run late or out of order. Comments have no epoch and use their creation time.
+    const actedAt = (item: TIssueActivityComment) => {
+      const epoch =
+        item.activity_type === EActivityFilterType.COMMENT ? undefined : this.getActivityById(item.id)?.epoch;
+      return epoch ? epoch * 1000 : new Date(item.created_at || 0).getTime();
+    };
+    return orderBy(items, [actedAt, createdAt], [sortOrder, sortOrder]);
   }
 
   getActivityAndCommentsByIssueId = computedFn((issueId: string, sortOrder: E_SORT_ORDER) => {

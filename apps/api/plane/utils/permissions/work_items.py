@@ -1,8 +1,8 @@
 """
 What people may do with work items. Each global teamspace (Frontend, Backend...) sets one of three levels for its
-people: create and edit (which includes moving), move only (change the state, reorder; not create, edit or delete),
-or view only. Workspace admins can always do everything. Separately, a teamspace may decide intake (accept or decline
-intake work items) in the projects it works on; project and workspace admins always can.
+people: create and edit (which includes moving), move only (change the state and the assignees, reorder; not create,
+edit or delete), or view only. Workspace admins can always do everything. Separately, a teamspace may decide intake
+(accept or decline intake work items) in the projects it works on; project and workspace admins always can.
 """
 
 # Third party imports
@@ -14,13 +14,13 @@ from plane.db.models import GlobalTeam, GlobalTeamMember, WorkspaceMember
 
 ADMIN = 20
 
-# What "moving" a work item may change: its state (a column on the board) and its position
-MOVE_FIELDS = {"state", "state_id", "sort_order"}
+# What "moving" a work item may change: its state (a column on the board), its position and who it is assigned to
+MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids"}
 # Identity the board sends along with a move (dragging a card); read-only, so they change nothing
 IDENTITY_FIELDS = {"id", "project_id"}
 
 CREATE_DENIED = "Your teamspace can't create work items. Ask an admin to allow it in Settings > Teamspaces."
-EDIT_DENIED = "Your teamspace can only move work items (change their state or order), not edit them."
+EDIT_DENIED = "Your teamspace can only move work items (change their state, assignees or order), not edit them."
 MOVE_DENIED = "Your teamspace can only view work items. Ask an admin to change it in Settings > Teamspaces."
 
 
@@ -106,7 +106,7 @@ def move_denied_response():
 
 
 def is_move_only(data):
-    """True when an update only moves the work item (state or order)."""
+    """True when an update only moves the work item (state, assignees or order)."""
     changes = set(data.keys()) - IDENTITY_FIELDS if data else set()
     return bool(changes) and changes <= MOVE_FIELDS
 

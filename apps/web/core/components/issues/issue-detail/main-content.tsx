@@ -8,6 +8,7 @@ import { EFileAssetType, EIssueServiceType } from "@plane/types";
 // components
 import { DescriptionVersionsRoot } from "@/components/core/description-versions";
 import { DescriptionInput } from "@/components/editor/rich-text/description-input";
+import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 import { IssueTypeSwitcher } from "@/components/issues/issue-type-switcher";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
@@ -53,8 +54,11 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
     peekIssue,
   } = useIssueDetail();
   const { setShowAlert } = useReloadConfirmations(isSubmitting === "submitting");
+  // a teamspace that may only move or view work items can't change the title or description: shown read-only
+  const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug);
   // derived values
   const issue = issueId ? getIssueById(issueId) : undefined;
+  const isNameDescriptionReadOnly = isArchived || !isEditable || !canCreateWorkItems;
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -96,7 +100,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           isSubmitting={isSubmitting}
           setIsSubmitting={(value) => setIsSubmitting(value)}
           issueOperations={issueOperations}
-          disabled={isArchived || !isEditable}
+          disabled={isNameDescriptionReadOnly}
           value={issue.name}
           containerClassName="-ml-3"
         />
@@ -104,7 +108,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
         <DescriptionInput
           issueSequenceId={issue.sequence_id}
           containerClassName="-ml-6 border-none p-0! pl-6!"
-          disabled={isArchived || !isEditable}
+          disabled={isNameDescriptionReadOnly}
           editorRef={editorRef}
           entityId={issue.id}
           fileAssetType={EFileAssetType.ISSUE_DESCRIPTION}

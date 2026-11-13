@@ -2,7 +2,7 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 
 import { Disclosure } from "@headlessui/react";
-import { KeyRound, Lock, Pencil, RotateCcw, Send, ShieldOff, UserMinus, UserX } from "lucide-react";
+import { KeyRound, Lock, Pencil, RotateCcw, Send, ShieldOff, UserMinus } from "lucide-react";
 // plane imports
 import { ROLE, EUserPermissions, MEMBER_TRACKER_ELEMENTS } from "@plane/constants";
 import { TrashIcon, SuspendedUserIcon } from "@plane/propel/icons";
@@ -53,8 +53,7 @@ type TMemberMenuItem =
   | "reset-two-factor"
   | "disconnect-telegram"
   | "reactivate"
-  | "remove"
-  | "delete-permanently";
+  | "remove";
 
 const MENU_ITEMS: Record<Exclude<TMemberMenuItem, "remove">, { label: string; icon: typeof KeyRound }> = {
   "edit-details": { label: "Edit details", icon: Pencil },
@@ -63,7 +62,6 @@ const MENU_ITEMS: Record<Exclude<TMemberMenuItem, "remove">, { label: string; ic
   "reset-two-factor": { label: "Reset two-factor", icon: ShieldOff },
   "disconnect-telegram": { label: "Disconnect Telegram", icon: Send },
   reactivate: { label: "Reactivate", icon: RotateCcw },
-  "delete-permanently": { label: "Delete permanently", icon: UserX },
 };
 
 type AccountTypeProps = {
@@ -85,7 +83,7 @@ export function NameColumn(props: NameProps) {
     onTelegramChanged,
   } = props;
   const {
-    workspace: { getWorkspaceMemberDetails, reactivateMember, deleteMemberPermanently },
+    workspace: { getWorkspaceMemberDetails, reactivateMember },
   } = useMember();
   const { confirm, dialog } = useConfirm();
   // derived values
@@ -93,15 +91,15 @@ export function NameColumn(props: NameProps) {
   const isSuspended = rowData.is_active === false;
   const isCurrentUser = id === currentUser?.id;
   const canManage = isAdmin && !isCurrentUser;
+  // registered people are never deleted: an admin suspends them, and can reactivate them later
   const menuItems: TMemberMenuItem[] = isSuspended
     ? canManage
-      ? ["edit-details", "reactivate", "delete-permanently"]
+      ? ["edit-details", "reactivate"]
       : []
     : [
         ...(canManage ? (["edit-details", "reset-password", "force-password-reset", "reset-two-factor"] as const) : []),
         ...(isAdmin && telegram?.status === "connected" ? (["disconnect-telegram"] as const) : []),
         "remove",
-        ...(canManage ? (["delete-permanently"] as const) : []),
       ];
   const who = display_name || email;
   const reactivate = async () => {
@@ -128,31 +126,6 @@ export function NameColumn(props: NameProps) {
         type: TOAST_TYPE.ERROR,
         title: "Not reactivated",
         message: (error as { error?: string } | undefined)?.error ?? "They could not be reactivated.",
-      });
-    }
-  };
-  const deletePermanently = async () => {
-    const confirmed = await confirm({
-      title: `Delete ${who} permanently?`,
-      content:
-        "They leave this workspace for good: the member list, every project and teamspace. If they belong to no other workspace, their account is turned off and they can no longer sign in. Their work items, comments and history stay. This can't be undone here.",
-      confirmText: "Delete permanently",
-    });
-    if (!confirmed) return;
-    try {
-      const { account_disabled } = await deleteMemberPermanently(workspaceSlug, id);
-      setToast({
-        type: TOAST_TYPE.SUCCESS,
-        title: "Deleted",
-        message: account_disabled
-          ? `${who} was deleted and can no longer sign in.`
-          : `${who} was deleted from this workspace. They still belong to another workspace.`,
-      });
-    } catch (error) {
-      setToast({
-        type: TOAST_TYPE.ERROR,
-        title: "Not deleted",
-        message: (error as { error?: string } | undefined)?.error ?? "They could not be deleted.",
       });
     }
   };
@@ -210,7 +183,6 @@ export function NameColumn(props: NameProps) {
     else if (item === "reset-two-factor") void resetTwoFactor();
     else if (item === "disconnect-telegram") void disconnectTelegram();
     else if (item === "reactivate") void reactivate();
-    else if (item === "delete-permanently") void deletePermanently();
     else setForcePasswordResetModal(rowData);
   };
 
@@ -264,9 +236,7 @@ export function NameColumn(props: NameProps) {
                   return (
                     <button
                       type="button"
-                      className={`flex w-full cursor-pointer items-center gap-x-3 text-left ${
-                        item === "delete-permanently" ? "text-danger-primary" : ""
-                      }`}
+                      className="flex w-full cursor-pointer items-center gap-x-3 text-left"
                       onClick={() => handleMenuItem(item)}
                       data-ph-element={MEMBER_TRACKER_ELEMENTS.WORKSPACE_MEMBER_TABLE_CONTEXT_MENU}
                     >

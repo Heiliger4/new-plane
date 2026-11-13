@@ -197,14 +197,6 @@ export class WorkspaceService extends APIService {
       });
   }
 
-  async deleteMemberPermanently(workspaceSlug: string, memberId: string): Promise<{ account_disabled: boolean }> {
-    return this.post(`/api/workspaces/${workspaceSlug}/members/${memberId}/delete-permanently/`)
-      .then((response) => response?.data)
-      .catch((error) => {
-        throw error?.response?.data;
-      });
-  }
-
   async resetMemberPassword(
     workspaceSlug: string,
     memberId: string,

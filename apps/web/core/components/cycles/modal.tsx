@@ -28,6 +28,12 @@ type CycleModalProps = {
 // services
 const cycleService = new CycleService();
 
+/** The server's reason, e.g. a date before today on start_date or end_date. */
+const sprintErrorMessage = (err: unknown): string | undefined => {
+  const data = err as { detail?: string; start_date?: string[]; end_date?: string[] } | undefined;
+  return data?.detail ?? data?.start_date?.[0] ?? data?.end_date?.[0];
+};
+
 export function CycleCreateUpdateModal(props: CycleModalProps) {
   const { isOpen, handleClose, data, workspaceSlug, projectId } = props;
   // states
@@ -43,62 +49,55 @@ export function CycleCreateUpdateModal(props: CycleModalProps) {
     if (!workspaceSlug || !projectId) return;
 
     const selectedProjectId = payload.project_id ?? projectId.toString();
-    await createCycle(workspaceSlug, selectedProjectId, payload)
-      .then((_res) => {
-        // mutate when the current cycle creation is active
-        if (payload.start_date && payload.end_date) {
-          const currentDate = new Date();
-          const cycleStartDate = new Date(payload.start_date);
-          const cycleEndDate = new Date(payload.end_date);
-          if (currentDate >= cycleStartDate && currentDate <= cycleEndDate) {
-            mutate(`PROJECT_ACTIVE_CYCLE_${selectedProjectId}`);
-          }
+    try {
+      await createCycle(workspaceSlug, selectedProjectId, payload);
+      // mutate when the current cycle creation is active
+      if (payload.start_date && payload.end_date) {
+        const currentDate = new Date();
+        const cycleStartDate = new Date(payload.start_date);
+        const cycleEndDate = new Date(payload.end_date);
+        if (currentDate >= cycleStartDate && currentDate <= cycleEndDate) {
+          mutate(`PROJECT_ACTIVE_CYCLE_${selectedProjectId}`);
         }
+      }
 
-        setToast({
-          type: TOAST_TYPE.SUCCESS,
-          title: "Success!",
-          message: "Sprint created successfully.",
-        });
-      })
-      .catch((err) => {
-        setToast({
-          type: TOAST_TYPE.ERROR,
-          title: "Error!",
-          message: err?.detail ?? "Error in creating sprint. Please try again.",
-        });
+      setToast({
+        type: TOAST_TYPE.SUCCESS,
+        title: "Success!",
+        message: "Sprint created successfully.",
       });
+    } catch (err) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Error!",
+        message: sprintErrorMessage(err) ?? "Error in creating sprint. Please try again.",
+      });
+    }
   };
 
   const handleUpdateCycle = async (cycleId: string, payload: Partial<ICycle>) => {
     if (!workspaceSlug || !projectId) return;
 
     const selectedProjectId = payload.project_id ?? projectId.toString();
-    await updateCycleDetails(workspaceSlug, selectedProjectId, cycleId, payload)
-      .then((_res) => {
-        setToast({
-          type: TOAST_TYPE.SUCCESS,
-          title: "Success!",
-          message: "Sprint updated successfully.",
-        });
-      })
-      .catch((err) => {
-        setToast({
-          type: TOAST_TYPE.ERROR,
-          title: "Error!",
-          message: err?.detail ?? "Error in updating sprint. Please try again.",
-        });
+    try {
+      await updateCycleDetails(workspaceSlug, selectedProjectId, cycleId, payload);
+      setToast({
+        type: TOAST_TYPE.SUCCESS,
+        title: "Success!",
+        message: "Sprint updated successfully.",
       });
+    } catch (err) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Error!",
+        message: sprintErrorMessage(err) ?? "Error in updating sprint. Please try again.",
+      });
+    }
   };
 
-  const dateChecker = async (projectId: string, payload: CycleDateCheckData) => {
-    let status = false;
-
-    await cycleService.cycleDateCheck(workspaceSlug, projectId, payload).then((res) => {
-      status = res.status;
-    });
-
-    return status;
+  const dateChecker = async (targetProjectId: string, payload: CycleDateCheckData) => {
+    const res = await cycleService.cycleDateCheck(workspaceSlug, targetProjectId, payload);
+    return Boolean(res?.status);
   };
 
   const handleFormSubmit = async (formData: Partial<ICycle>) => {
@@ -138,9 +137,8 @@ export function CycleCreateUpdateModal(props: CycleModalProps) {
     if (isDateValid) {
       if (data?.id) await handleUpdateCycle(data.id, payload);
       else {
-        await handleCreateCycle(payload).then(() => {
-          setCycleTab("all");
-        });
+        await handleCreateCycle(payload);
+        setCycleTab("all");
       }
       handleClose();
     } else

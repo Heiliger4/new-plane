@@ -358,6 +358,8 @@ class ProjectViewSet(BaseViewSet):
 
         if serializer.is_valid():
             serializer.save()
+            # a public project is open to the whole workspace: made public, everyone reaches it without an invite
+            sync_project_access(workspace.id, project_ids=[project.id])
             if intake_view:
                 intake = Intake.objects.filter(project=project, is_default=True).first()
                 if not intake:

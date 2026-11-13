@@ -34,6 +34,11 @@ const defaultValues: Partial<ICycle> = {
 
 export function CycleForm(props: Props) {
   const { handleFormSubmit, handleClose, status, projectId, setActiveProject, data, isMobile = false } = props;
+  // sprints are planned from today on; a running sprint keeps its own (earlier) start date pickable
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const existingStart = getDate(data?.start_date);
+  const earliestPickableDate = existingStart && existingStart < today ? existingStart : today;
   // plane hooks
   const { t } = useTranslation();
   // store hooks
@@ -83,7 +88,7 @@ export function CycleForm(props: Props) {
                     }}
                     multiple={false}
                     buttonVariant="border-with-text"
-                    renderCondition={(projectId) => !!projectsWithCreatePermissions?.[projectId]}
+                    renderCondition={(candidateId) => !!projectsWithCreatePermissions?.[candidateId]}
                     tabIndex={getIndex("cover_image")}
                   />
                 </div>
@@ -117,6 +122,8 @@ export function CycleForm(props: Props) {
                   onChange={onChange}
                   hasError={Boolean(errors?.name)}
                   tabIndex={getIndex("description")}
+                  // the title is what people type first when the sprint window opens
+                  // oxlint-disable-next-line jsx_a11y/no-autofocus
                   autoFocus
                 />
               )}
@@ -152,7 +159,7 @@ export function CycleForm(props: Props) {
                     <DateRangeDropdown
                       buttonVariant="border-with-text"
                       className="h-7"
-                      minDate={new Date()}
+                      minDate={earliestPickableDate}
                       value={{
                         from: getDate(startDateValue),
                         to: getDate(endDateValue),

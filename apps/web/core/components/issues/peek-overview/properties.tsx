@@ -28,6 +28,7 @@ import { IssueReleaseSelect } from "@/components/project-releases/issue-property
 import { Rocket } from "lucide-react";
 import { IssueTimeTrackingCard } from "@/components/performance/issue-detail/issue-time-tracking-card";
 // helpers
+import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
@@ -57,6 +58,11 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   } = useIssueDetail();
   const { getStateById } = useProjectState();
   const { getUserDetails } = useMember();
+  // what the person's teamspace allows: "move only" changes the state and the assignees, "view only" nothing;
+  // what they may not change is shown read-only instead of failing when saved
+  const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
+  const cannotMove = disabled || !canMoveWorkItems;
+  const cannotEdit = disabled || !canCreateWorkItems;
   // derived values
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
@@ -80,7 +86,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             value={issue?.state_id}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
             projectId={projectId}
-            disabled={disabled}
+            disabled={cannotMove}
             buttonVariant="transparent-with-text"
             className="group w-full grow"
             buttonContainerClassName="w-full text-left h-7.5"
@@ -94,7 +100,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           <MemberDropdown
             value={issue?.assignee_ids ?? undefined}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
-            disabled={disabled}
+            disabled={cannotMove}
             projectId={projectId}
             placeholder={t("issue.add.assignee")}
             multiple
@@ -112,7 +118,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           <PriorityDropdown
             value={issue?.priority}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { priority: val })}
-            disabled={disabled}
+            disabled={cannotEdit}
             buttonVariant="transparent-with-text"
             className="h-7.5 w-full grow rounded-sm"
             buttonContainerClassName="w-full text-left h-7.5"
@@ -147,7 +153,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             placeholder={t("issue.add.start_date")}
             buttonVariant="transparent-with-text"
             maxDate={maxDate ?? undefined}
-            disabled={disabled}
+            disabled={cannotEdit}
             className="group w-full grow"
             buttonContainerClassName="w-full text-left h-7.5"
             buttonClassName={`text-body-xs-medium ${issue?.start_date ? "" : "text-placeholder"}`}
@@ -168,7 +174,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               placeholder={t("issue.add.due_date")}
               buttonVariant="transparent-with-text"
               minDate={minDate ?? undefined}
-              disabled={disabled}
+              disabled={cannotEdit}
               className="group w-full grow"
               buttonContainerClassName="w-full text-left h-7.5"
               buttonClassName={cn("text-body-xs-medium", {
@@ -188,7 +194,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { estimate_point: val })}
               projectId={projectId}
               stateGroup={stateDetails?.group}
-              disabled={disabled}
+              disabled={cannotEdit}
               buttonVariant="transparent-with-text"
               className="group w-full grow"
               buttonContainerClassName="w-full text-left h-7.5"
@@ -241,7 +247,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
         <SidebarPropertyListItem icon={ParentPropertyIcon} label={t("common.parent")}>
           <IssueParentSelectRoot
             className="h-7.5 w-full grow"
-            disabled={disabled}
+            disabled={cannotEdit}
             issueId={issueId}
             issueOperations={issueOperations}
             projectId={projectId}
@@ -250,7 +256,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
         </SidebarPropertyListItem>
 
         <SidebarPropertyListItem icon={LabelPropertyIcon} label={t("common.labels")}>
-          <IssueLabel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={disabled} />
+          <IssueLabel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={cannotEdit} />
         </SidebarPropertyListItem>
       </div>
       <IssueTimeTrackingCard

@@ -11,6 +11,7 @@ from plane.db.models import (
     GlobalTeam,
     GlobalTeamMember,
     Issue,
+    IssueAssignee,
     Project,
     ProjectMember,
     State,
@@ -133,7 +134,8 @@ class TestWorkItemCreationByTeamspace:
         allowed = GlobalTeam.objects.create(workspace=workspace, name="Backend", can_create_work_items=True)
         blocked = GlobalTeam.objects.create(workspace=workspace, name="Design", can_create_work_items=False)
         builder = client_for(join(project, make_member(workspace, "builder"), allowed))
-        designer = client_for(join(project, make_member(workspace, "designer"), blocked))
+        designer_user = join(project, make_member(workspace, "designer"), blocked)
+        designer = client_for(designer_user)
 
         assert builder.post(self.issues_url(project), {"name": "Build it"}, format="json").status_code == 201
         refused = designer.post(self.issues_url(project), {"name": "Mine"}, format="json")
@@ -147,8 +149,17 @@ class TestWorkItemCreationByTeamspace:
         assert moved.status_code == 204
         issue.refresh_from_db()
         assert issue.state_id == done.id
+        # so is changing who it's assigned to
+        assigned = designer.patch(
+            self.issues_url(project, issue.id), {"assignee_ids": [str(designer_user.id)]}, format="json"
+        )
+        assert assigned.status_code == 204, assigned.data
+        assert IssueAssignee.objects.filter(issue=issue, assignee=designer_user).exists()
         # editing anything else is not
         assert designer.patch(self.issues_url(project, issue.id), {"name": "Renamed"}, format="json").status_code == 403
+        assert (
+            designer.patch(self.issues_url(project, issue.id), {"priority": "high"}, format="json").status_code == 403
+        )
 
     @pytest.mark.django_db
     def test_dragging_a_card_on_the_board_is_a_move(self, workspace, project, state):
@@ -214,6 +225,7 @@ class TestWorkItemAccessLevels:
         refused = viewer.patch(self.issues_url(project, issue.id), {"state_id": str(done.id)}, format="json")
         assert refused.status_code == 403
         assert "view" in refused.data["error"]
+        assert viewer.patch(self.issues_url(project, issue.id), {"assignee_ids": []}, format="json").status_code == 403
         assert viewer.post(self.issues_url(project), {"name": "Mine"}, format="json").status_code == 403
         issue.refresh_from_db()
         assert issue.state_id == state.id

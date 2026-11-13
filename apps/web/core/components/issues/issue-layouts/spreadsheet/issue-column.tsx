@@ -1,12 +1,24 @@
 import { useRef } from "react";
 import { observer } from "mobx-react";
+import { useParams } from "next/navigation";
 // types
 import type { IIssueDisplayProperties, TIssue } from "@plane/types";
 // constants
 import { SPREADSHEET_COLUMNS } from "../utils";
 // components
+import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 import { shouldRenderColumn } from "@/helpers/issue-filter.helper";
 import { WithDisplayPropertiesHOC } from "../properties/with-display-properties-HOC";
+
+// columns a "move only" teamspace may change; the other editable ones need "create and edit"
+const MOVE_COLUMNS = new Set<keyof IIssueDisplayProperties>(["state", "assignee"]);
+const EDIT_COLUMNS = new Set<keyof IIssueDisplayProperties>([
+  "priority",
+  "start_date",
+  "due_date",
+  "estimate",
+  "labels",
+]);
 
 type Props = {
   displayProperties: IIssueDisplayProperties;
@@ -21,6 +33,13 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
   const { displayProperties, issueDetail, disableUserActions, property, updateIssue } = props;
   // router
   const tableCellRef = useRef<HTMLTableCellElement | null>(null);
+  const { workspaceSlug } = useParams();
+  // what the person's teamspace may not change is shown read-only instead of failing when saved
+  const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
+  const isDisabled =
+    disableUserActions ||
+    (MOVE_COLUMNS.has(property) && !canMoveWorkItems) ||
+    (EDIT_COLUMNS.has(property) && !canCreateWorkItems);
 
   const shouldRenderProperty = shouldRenderColumn(property);
 
@@ -46,7 +65,7 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
         <Column
           issue={issueDetail}
           onChange={handleUpdateIssue}
-          disabled={disableUserActions}
+          disabled={isDisabled}
           onClose={() => tableCellRef?.current?.focus()}
         />
       </td>

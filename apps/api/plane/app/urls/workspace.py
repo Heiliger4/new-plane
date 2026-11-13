@@ -35,7 +35,6 @@ from plane.app.views import (
     WorkSpaceMemberViewSet,
     WorkspaceMemberDirectCreateEndpoint,
     WorkspaceMemberForcePasswordResetEndpoint,
-    WorkspaceMemberDeleteEndpoint,
     WorkspaceMemberDetailsEndpoint,
     WorkspaceMemberPasswordResetEndpoint,
     WorkspaceMemberReactivateEndpoint,
@@ -152,11 +151,6 @@ urlpatterns = [
         "workspaces/<str:slug>/members/<uuid:pk>/reactivate/",
         WorkspaceMemberReactivateEndpoint.as_view(),
         name="workspace-member-reactivate",
-    ),
-    path(
-        "workspaces/<str:slug>/members/<uuid:pk>/delete-permanently/",
-        WorkspaceMemberDeleteEndpoint.as_view(),
-        name="workspace-member-delete-permanently",
     ),
     path(
         "workspaces/<str:slug>/members/telegram/",

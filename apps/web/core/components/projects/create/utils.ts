@@ -13,6 +13,7 @@ export const getProjectFormValues = (): Partial<IProject> => ({
   },
   identifier: "",
   name: "",
-  network: 2,
+  // private unless someone opens it up: a public project is open to the whole workspace without an invite
+  network: 0,
   project_lead: null,
 });

@@ -8,7 +8,7 @@ export const WORK_ITEM_ACCESS_OPTIONS: { key: TWorkItemAccess; label: string; de
   {
     key: "move",
     label: "Move only",
-    description: "Change a work item's state or order; not create, edit or delete work items.",
+    description: "Change a work item's state, assignees or order; not create, edit or delete work items.",
   },
   { key: "view", label: "View only", description: "See work items; not create, edit, delete or move them." },
 ];

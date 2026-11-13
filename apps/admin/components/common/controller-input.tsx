@@ -16,6 +16,8 @@ type Props = {
   placeholder: string;
   error: boolean;
   required: boolean;
+  /** e.g. "off" or "new-password": stops the browser filling in values the form doesn't know about */
+  autoComplete?: string;
 };
 
 export type TControllerInputFormField = {
@@ -29,7 +31,7 @@ export type TControllerInputFormField = {
 };
 
 export function ControllerInput(props: Props) {
-  const { name, control, type, label, description, placeholder, error, required } = props;
+  const { name, control, type, label, description, placeholder, error, required, autoComplete } = props;
   // states
   const [showPassword, setShowPassword] = useState(false);
 
@@ -51,6 +53,7 @@ export function ControllerInput(props: Props) {
               ref={ref}
               hasError={error}
               placeholder={placeholder}
+              autoComplete={autoComplete}
               className={cn("w-full rounded-md font-medium", {
                 "pr-10": type === "password",
               })}
