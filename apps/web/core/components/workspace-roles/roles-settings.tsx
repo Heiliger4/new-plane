@@ -3,6 +3,8 @@ import { observer } from "mobx-react";
 import {
   Check,
   Crown,
+  FileText,
+  FolderKanban,
   Gauge,
   KeyRound,
   LayoutDashboard,
@@ -40,6 +42,8 @@ const notifyError = (error: unknown, fallback: string) =>
 const GROUP_ICONS: Record<string, LucideIcon> = {
   "executive dashboard": LayoutDashboard,
   "engineering kpis": Gauge,
+  projects: FolderKanban,
+  pages: FileText,
   performance: Trophy,
   "ai assistant": Sparkles,
   administration: ShieldCheck,

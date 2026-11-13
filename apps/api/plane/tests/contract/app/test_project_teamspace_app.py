@@ -695,6 +695,35 @@ class TestGlobalTeamspaces:
         assert str(dave.id) not in response.data["unassigned_member_ids"]
 
     @pytest.mark.django_db
+    @pytest.mark.parametrize("change", ["suspended", "made_guest"])
+    def test_a_member_who_left_or_became_a_guest_does_not_block_adding_others(
+        self, session_client, workspace, members, frontend, change
+    ):
+        # bob, in Frontend, is suspended or made a guest; the app still sends him back with the team's list
+        row = WorkspaceMember.objects.get(workspace=workspace, member=members["bob"])
+        if change == "suspended":
+            row.is_active = False
+        else:
+            row.role = 5
+        row.save()
+        dave = make_user("dave")
+        WorkspaceMember.objects.create(workspace=workspace, member=dave, role=15)
+        member_ids = [str(members["alice"].id), str(members["bob"].id), str(dave.id)]
+        response = session_client.patch(self.url(workspace, frontend), {"member_ids": member_ids}, format="json")
+        assert response.status_code == status.HTTP_200_OK, response.data
+        team = next(item for item in response.data["teams"] if item["id"] == str(frontend.id))
+        # dave joins, and bob keeps his place (to have it back if reactivated)
+        assert set(team["member_ids"]) == set(member_ids)
+        # but such a person still can't be newly added anywhere
+        dba = GlobalTeam.objects.create(workspace=workspace, name="DBA")
+        GlobalTeamMember.objects.filter(member=members["bob"]).delete(soft=False)
+        refused = session_client.patch(
+            self.url(workspace, dba), {"member_ids": [str(members["bob"].id)]}, format="json"
+        )
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert members["bob"].display_name in refused.data["error"]
+
+    @pytest.mark.django_db
     def test_the_kpi_template_is_set_on_the_global_team(self, session_client, workspace, project, frontend, team):
         response = session_client.patch(self.url(workspace, frontend), {"kpi_template_key": "nope"}, format="json")
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -739,17 +768,17 @@ class TestGlobalTeamspaces:
 class TestEveryoneHasAGlobalTeamspace:
     @pytest.mark.django_db
     def test_new_people_go_to_the_chosen_team_or_the_default(self, workspace, members, backend):
-        from plane.utils.global_teams import STANDARD_GLOBAL_TEAMS, place_in_global_team
+        from plane.utils.global_teams import place_in_global_team
 
         newcomer = make_user("new")
         WorkspaceMember.objects.create(workspace=workspace, member=newcomer, role=15)
         assert place_in_global_team(workspace.id, [newcomer.id]) == 1
-        # the standard teamspaces exist, Scrum is the default and the newcomer is in it
-        names = set(GlobalTeam.objects.filter(workspace=workspace).values_list("name", flat=True))
-        assert {name for name, _ in STANDARD_GLOBAL_TEAMS} <= names
-        scrum = GlobalTeam.objects.get(workspace=workspace, is_default=True)
-        assert scrum.name == "Scrum"
-        assert GlobalTeamMember.objects.filter(team=scrum, member=newcomer).exists()
+        # the workspace has teams but no default: its first team becomes the default and the newcomer is in it;
+        # the standard teamspaces are only created for a workspace that never had any
+        backend.refresh_from_db()
+        assert backend.is_default
+        assert GlobalTeamMember.objects.filter(team=backend, member=newcomer).exists()
+        assert not GlobalTeam.objects.filter(workspace=workspace, name="Scrum").exists()
 
         chosen = make_user("chosen")
         WorkspaceMember.objects.create(workspace=workspace, member=chosen, role=15)

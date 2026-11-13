@@ -4,6 +4,7 @@ from collections import defaultdict
 # Django imports
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 # Third party imports
 from rest_framework import status
@@ -11,8 +12,15 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
-from plane.db.models import GlobalTeam, GlobalTeamMember, ProjectTeam, Workspace, WorkspaceMember
-from plane.utils.global_teams import sync_member_teamspaces
+from plane.db.models import (
+    GlobalTeam,
+    GlobalTeamMember,
+    ProjectTeam,
+    Workspace,
+    WorkspaceMember,
+    WorkspaceMemberInvite,
+)
+from plane.utils.global_teams import ensure_default_global_team, sync_member_teamspaces
 from plane.utils.kpi_framework.catalog import resolve_template
 
 from .. import BaseAPIView
@@ -112,8 +120,30 @@ class GlobalTeamEndpoint(BaseAPIView):
         member_ids = None
         if "member_ids" in data:
             member_ids = list(dict.fromkeys(str(value) for value in data.get("member_ids") or []))
-            if set(member_ids) - workspace_people_ids(workspace):
-                return None, None, "Global teamspace members must be active workspace members (not guests)."
+            # only people being added must be active, non-guest members: the list the app sends back holds the
+            # team's current members, and someone already in it may since have been suspended, removed or made a
+            # guest (they keep their place, e.g. to get it back when reactivated); they mustn't block the save
+            current = (
+                {
+                    str(member_id)
+                    for member_id in GlobalTeamMember.objects.filter(team=team).values_list("member_id", flat=True)
+                }
+                if team is not None
+                else set()
+            )
+            ineligible = set(member_ids) - current - workspace_people_ids(workspace)
+            if ineligible:
+                names = sorted(
+                    WorkspaceMember.objects.filter(workspace=workspace, member_id__in=ineligible).values_list(
+                        "member__display_name", flat=True
+                    )
+                )
+                who = f": {', '.join(names)}" if names else ""
+                return (
+                    None,
+                    None,
+                    f"Only active workspace members (not guests) can be added to a teamspace{who}.",
+                )
             # a person belongs to one global teamspace; move them by removing them from the other one first
             elsewhere = GlobalTeamMember.objects.filter(workspace=workspace, member_id__in=member_ids).select_related(
                 "team", "member"
@@ -195,6 +225,15 @@ class GlobalTeamEndpoint(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         with transaction.atomic():
+            member_ids = list(GlobalTeamMember.objects.filter(team=team).values_list("member_id", flat=True))
             GlobalTeamMember.objects.filter(team=team).delete(soft=False)
-            team.delete(soft=False)
+            WorkspaceMemberInvite.objects.filter(global_team=team).update(global_team=None)
+            # kept as deleted (not erased): the standard teams are only created for a workspace that never had any,
+            # so a deleted one (Scrum included) doesn't come back; past KPI scores keep their teamspace
+            GlobalTeam.objects.filter(pk=team.pk).update(deleted_at=timezone.now(), is_default=False)
+            if team.is_default:
+                # new people need somewhere to start: the next teamspace becomes the default
+                ensure_default_global_team(workspace.id)
+            # its people now have no teamspace (admins place them again); they leave its project teamspaces
+            sync_member_teamspaces(workspace.id, member_ids, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)

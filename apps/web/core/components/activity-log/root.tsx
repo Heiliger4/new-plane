@@ -246,6 +246,9 @@ const VERBS: Record<string, string> = {
   resend: "resent",
   reset: "reset",
   ask: "asked",
+  reactivate: "reactivated",
+  "delete-permanently": "permanently deleted",
+  "reset-password": "reset the password of",
 };
 const verbOf = (entry: TActivityEntry) =>
   entry.action === "action"

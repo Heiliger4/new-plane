@@ -61,6 +61,9 @@ EXECUTIVE_DASHBOARD_VIEW = "dashboard.view_executive"
 ASSISTANT_USE = "assistant.use"
 ANALYTICS_VIEW = "analytics.view"
 ACTIVITY_LOG_VIEW = "activity_log.view"
+PROJECTS_VIEW_ALL = "projects.view_all"
+PAGES_UPLOAD_DOCUMENTS = "pages.upload_documents"
+PAGES_REMOVE_DOCUMENTS = "pages.remove_documents"
 
 register_permission(
     FeaturePermission(
@@ -78,6 +81,34 @@ register_permission(
         "View Analytics",
         "Open the Analytics page: the workspace pulse, work item trends, people and project insights.",
         "Dashboard & analytics",
+    )
+)
+
+register_permission(
+    FeaturePermission(
+        PROJECTS_VIEW_ALL,
+        "See all projects",
+        "See and open every project in the workspace without being added to each one. They aren't listed as "
+        "project members; adding them to a project makes them a member there.",
+        "Projects",
+    )
+)
+
+register_permission(
+    FeaturePermission(
+        PAGES_UPLOAD_DOCUMENTS,
+        "Upload documents to pages",
+        "Attach documents (PDF, Word, Excel and other files) to the pages they can edit, in the page's Documents "
+        "tab, and remove the ones they uploaded. Everyone who can open the page can download them.",
+        "Pages",
+    )
+)
+register_permission(
+    FeaturePermission(
+        PAGES_REMOVE_DOCUMENTS,
+        "Remove documents from pages",
+        "Remove any document attached to the pages they can edit, including ones other people uploaded.",
+        "Pages",
     )
 )
 

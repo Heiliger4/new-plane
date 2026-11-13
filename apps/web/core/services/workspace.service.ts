@@ -21,6 +21,7 @@ import type {
   IWorkspaceSidebarNavigationItem,
   IWorkspaceSidebarNavigation,
   IWorkspaceUserPropertiesResponse,
+  IUser,
 } from "@plane/types";
 // services
 import { APIService } from "@/services/api.service";
@@ -166,6 +167,50 @@ export class WorkspaceService extends APIService {
 
   async forceMemberPasswordReset(workspaceSlug: string, memberId: string): Promise<void> {
     return this.post(`/api/workspaces/${workspaceSlug}/members/${memberId}/force-password-reset/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** memberId: the workspace membership's id */
+  async updateMemberDetails(
+    workspaceSlug: string,
+    memberId: string,
+    data: Partial<Pick<IUser, "first_name" | "last_name" | "display_name">>
+  ): Promise<IWorkspaceMember> {
+    return this.patch(`/api/workspaces/${workspaceSlug}/members/${memberId}/details/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async reactivateMember(
+    workspaceSlug: string,
+    memberId: string
+  ): Promise<IWorkspaceMember & { restored_project_count: number }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/members/${memberId}/reactivate/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async deleteMemberPermanently(workspaceSlug: string, memberId: string): Promise<{ account_disabled: boolean }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/members/${memberId}/delete-permanently/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async resetMemberPassword(
+    workspaceSlug: string,
+    memberId: string,
+    data: { password: string; require_change: boolean }
+  ): Promise<{ is_password_change_required: boolean }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/members/${memberId}/reset-password/`, data)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

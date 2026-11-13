@@ -11,7 +11,13 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
-from plane.utils.directors import DIRECTOR_ROLE_KEY, apply_director_change, is_director, revoke_director_access
+from plane.utils.directors import (
+    DIRECTOR_ROLE_KEY,
+    apply_access_change,
+    is_director,
+    revoke_director_access,
+    sync_project_access,
+)
 from plane.utils.global_teams import sync_member_teamspaces
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import ProjectMember, Workspace, WorkspaceMember, WorkspaceRole
@@ -22,6 +28,7 @@ from plane.utils.permissions.registry import (
     BUILT_IN_KEY_BY_BASE,
     GUEST,
     PERMISSION_REGISTRY,
+    PROJECTS_VIEW_ALL,
     ROLES_MANAGE,
     list_permissions,
 )
@@ -73,6 +80,17 @@ def clean_permissions(value, base_role, role_key=None):
         if refused:
             raise ValueError("Roles based on Guest cannot have these permissions: " + ", ".join(refused) + ".")
     return sorted(set(value))
+
+
+def holders_of(role):
+    """Ids of the active members whose role is `role` (a built-in Member or Guest role included)."""
+    roles_by_key = {item.key: item for item in ensure_roles(role.workspace_id)}
+    members = WorkspaceMember.objects.filter(
+        workspace_id=role.workspace_id, is_active=True, member__is_bot=False
+    ).select_related("custom_role")
+    return [
+        member.member_id for member in members if getattr(effective_role(member, roles_by_key), "id", None) == role.id
+    ]
 
 
 class WorkspaceRoleEndpoint(BaseAPIView):
@@ -164,12 +182,16 @@ class WorkspaceRoleEndpoint(BaseAPIView):
                 role.description = str(request.data.get("description") or "").strip()[:1000]
         elif "name" in request.data or "base_role" in request.data:
             return bad_request("Built-in roles keep their name and base role; only their permissions can change.")
+        could_see_all = PROJECTS_VIEW_ALL in role_permissions(role)
         if "permissions" in request.data:
             try:
                 role.permissions = clean_permissions(request.data["permissions"], role.base_role, role.key)
             except ValueError as error:
                 return bad_request(str(error))
         role.save()
+        if could_see_all != (PROJECTS_VIEW_ALL in role_permissions(role)):
+            # "See all projects" was ticked or unticked: the role's people gain or lose their access now
+            sync_project_access(workspace.id, holders_of(role))
         count = WorkspaceMember.objects.filter(workspace=workspace, custom_role=role, is_active=True).count()
         return Response(serialize_role(role, count), status=status.HTTP_200_OK)
 
@@ -190,6 +212,8 @@ class WorkspaceRoleEndpoint(BaseAPIView):
                 revoke_director_access(workspace.id, holder_ids)
             # Soft delete, so a deleted built-in role such as Director is not created again
             WorkspaceRole.objects.filter(pk=role.pk).update(deleted_at=timezone.now())
+            # their access now follows their base role
+            sync_project_access(workspace.id, holder_ids)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -228,7 +252,7 @@ class WorkspaceMemberRoleEndpoint(BaseAPIView):
                 # Same rule as the app's role change: guests can't hold other roles in projects
                 ProjectMember.objects.filter(workspace=workspace, member_id=member.member_id).update(role=GUEST)
             # a new director reaches every project and leaves the teamspaces; a former one loses that access
-            apply_director_change(workspace.id, member.member_id, was_director)
+            apply_access_change(workspace.id, member.member_id, was_director)
             sync_member_teamspaces(workspace.id, [member.member_id], request.user)
         return Response(
             {"member_id": str(member.member_id), "role_id": str(role.id), "base_role": member.role},

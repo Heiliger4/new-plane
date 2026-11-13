@@ -125,17 +125,32 @@ DEFAULT_GLOBAL_TEAM = "Scrum"
 
 
 def ensure_standard_global_teams(workspace_id):
-    """Create the standard teams a workspace is missing, and make sure it has a default team."""
-    existing = {
-        name.lower() for name in GlobalTeam.objects.filter(workspace_id=workspace_id).values_list("name", flat=True)
-    }
+    """
+    A new workspace gets the standard teams, Scrum being the default. Only once: a workspace that has (or had)
+    teams keeps the ones its admins kept, so a deleted standard team (Scrum included) stays deleted.
+    """
+    if GlobalTeam.all_objects.filter(workspace_id=workspace_id).exists():
+        ensure_default_global_team(workspace_id)
+        return
     for index, (name, description) in enumerate(STANDARD_GLOBAL_TEAMS):
-        if name.lower() not in existing:
-            GlobalTeam.objects.create(
-                workspace_id=workspace_id, name=name, description=description, sort_order=10000 * (index + 1)
-            )
-    if not GlobalTeam.objects.filter(workspace_id=workspace_id, is_default=True).exists():
-        GlobalTeam.objects.filter(workspace_id=workspace_id, name__iexact=DEFAULT_GLOBAL_TEAM).update(is_default=True)
+        GlobalTeam.objects.create(
+            workspace_id=workspace_id,
+            name=name,
+            description=description,
+            sort_order=10000 * (index + 1),
+            is_default=name == DEFAULT_GLOBAL_TEAM,
+        )
+
+
+def ensure_default_global_team(workspace_id):
+    """If the workspace has teams but none is the default (it was deleted), the first one becomes the default."""
+    teams = GlobalTeam.objects.filter(workspace_id=workspace_id)
+    if teams.filter(is_default=True).exists():
+        return None
+    first = teams.order_by("sort_order", "name").first()
+    if first is not None:
+        GlobalTeam.objects.filter(pk=first.pk).update(is_default=True)
+    return first
 
 
 def place_in_global_team(workspace_id, member_ids, global_team_id=None):
@@ -146,6 +161,11 @@ def place_in_global_team(workspace_id, member_ids, global_team_id=None):
     """
     if not member_ids:
         return 0
+    # imported here: the directors module uses this one
+    from plane.utils.directors import sync_project_access
+
+    # someone joining (or rejoining) reaches the projects their role lets them see (directors, admins...)
+    sync_project_access(workspace_id, member_ids)
     ensure_standard_global_teams(workspace_id)
     team = (
         GlobalTeam.objects.filter(workspace_id=workspace_id, pk=global_team_id).first() if global_team_id else None

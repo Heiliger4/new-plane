@@ -18,10 +18,12 @@ from plane.db.models import Project, ProjectMember, ProjectUserProperty, Workspa
 from plane.bgtasks.project_add_user_email_task import project_add_user_email
 from plane.utils.host import base_host
 from plane.app.permissions.base import allow_permission, ROLE
-from plane.utils.directors import director_ids
+from plane.utils.directors import director_ids, sync_project_access
 from plane.utils.global_teams import sync_project_teamspaces
 
-DIRECTOR_ACCESS_ERROR = "Directors reach every project through their workspace role; change it in Settings, Roles."
+DIRECTOR_ACCESS_ERROR = (
+    "They reach every project through their workspace role (See all projects); change it in Settings, Roles."
+)
 
 
 class ProjectMemberViewSet(BaseViewSet):
@@ -105,10 +107,14 @@ class ProjectMemberViewSet(BaseViewSet):
         ):
             project_member.role = member_roles[str(project_member.member_id)]
             project_member.is_active = True
+            # someone who could see the project through their role becomes an ordinary member of it
+            project_member.director_access = False
             bulk_project_members.append(project_member)
 
         # Update the roles of the existing members
-        ProjectMember.objects.bulk_update(bulk_project_members, ["is_active", "role"], batch_size=100)
+        ProjectMember.objects.bulk_update(
+            bulk_project_members, ["is_active", "role", "director_access"], batch_size=100
+        )
 
         # Get the minimum sort_order for each member in the workspace
         member_sort_orders = (
@@ -354,6 +360,8 @@ class ProjectMemberViewSet(BaseViewSet):
         project_member.is_active = False
         project_member.save()
         sync_project_teamspaces([project_id], request.user)
+        # someone whose role sees every project keeps seeing it, no longer as a member
+        sync_project_access(project_member.workspace_id, [project_member.member_id], project_ids=[project_id])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
@@ -385,6 +393,8 @@ class ProjectMemberViewSet(BaseViewSet):
         project_member.is_active = False
         project_member.save()
         sync_project_teamspaces([project_id], request.user)
+        # someone whose role sees every project keeps seeing it, no longer as a member
+        sync_project_access(project_member.workspace_id, [project_member.member_id], project_ids=[project_id])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

@@ -17,6 +17,11 @@ class UserAuditLog(BaseModel):
         PASSWORD_CHANGE_FORCED = "PASSWORD_CHANGE_FORCED", "Password Change Forced"
         FORCED_PASSWORD_CHANGED = "FORCED_PASSWORD_CHANGED", "Forced Password Changed"
         TELEGRAM_DISCONNECTED_BY_ADMIN = "TELEGRAM_DISCONNECTED_BY_ADMIN", "Telegram Disconnected By Admin"
+        PASSWORD_RESET_BY_ADMIN = "PASSWORD_RESET_BY_ADMIN", "Password Reset By Admin"
+        MEMBER_DETAILS_UPDATED = "MEMBER_DETAILS_UPDATED", "Member Details Updated"
+        MEMBER_SUSPENDED = "MEMBER_SUSPENDED", "Member Suspended"
+        MEMBER_REACTIVATED = "MEMBER_REACTIVATED", "Member Reactivated"
+        MEMBER_DELETED = "MEMBER_DELETED", "Member Deleted"
 
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,

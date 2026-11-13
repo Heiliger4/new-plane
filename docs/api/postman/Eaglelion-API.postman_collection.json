@@ -20185,6 +20185,47 @@
               }
             },
             {
+              "name": "PATCH /api/workspaces/:slug/members/:pk/details/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/members/:pk/details/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "members", ":pk", "details", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "An admin corrects a member's name: first name, last name and display name (active or suspended).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
               "name": "PATCH /api/workspaces/:slug/projects/:project_id/members/:pk/",
               "request": {
                 "method": "PATCH",
@@ -20230,6 +20271,47 @@
               }
             },
             {
+              "name": "POST /api/workspaces/:slug/members/:pk/delete-permanently/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/members/:pk/delete-permanently/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "members", ":pk", "delete-permanently", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "An admin deletes a member for good (active or suspended): they leave the workspace's member list, its projects\nand teamspaces, and, when they belong to no other workspace, their account is turned off and signed out\neverywhere. What they did (work items, comments, history) stays, under their name.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
               "name": "POST /api/workspaces/:slug/members/:pk/force-password-reset/",
               "request": {
                 "method": "POST",
@@ -20259,6 +20341,88 @@
                   ]
                 },
                 "description": "Admin requires a member to change their password before doing anything else.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/members/:pk/reactivate/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/members/:pk/reactivate/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "members", ":pk", "reactivate", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "An admin makes a suspended (removed) member active again: back in the workspace with their role, back in the\nprojects they worked in when they were suspended, and with the access their role gives.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/members/:pk/reset-password/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/members/:pk/reset-password/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "members", ":pk", "reset-password", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "An admin sets a new password for a member (e.g. one who is locked out). They are signed out everywhere and, unless\nthe admin turns it off, must choose their own password when they next sign in.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -22373,6 +22537,257 @@
                   ]
                 },
                 "description": "Commit the page: what it says now becomes a version in its history (with an optional note).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/:pk/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/:pk/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "pages",
+                    ":page_id",
+                    "documents",
+                    ":pk",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "page_id",
+                      "value": "{{pageId}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "pages",
+                    ":page_id",
+                    "documents",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "page_id",
+                      "value": "{{pageId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/:pk/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/:pk/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "pages",
+                    ":page_id",
+                    "documents",
+                    ":pk",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "page_id",
+                      "value": "{{pageId}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/:pk/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/:pk/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "pages",
+                    ":page_id",
+                    "documents",
+                    ":pk",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "page_id",
+                      "value": "{{pageId}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "The browser finished the upload: show the document on the page.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/pages/:page_id/documents/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "pages",
+                    ":page_id",
+                    "documents",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "page_id",
+                      "value": "{{pageId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
