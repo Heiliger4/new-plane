@@ -1,9 +1,8 @@
 import React, { useRef, useState } from "react";
 import { observer } from "mobx-react";
-import { createPortal } from "react-dom";
 import { usePopper } from "react-popper";
 import { CalendarDays } from "lucide-react";
-import { Combobox } from "@headlessui/react";
+import { Combobox, Portal } from "@headlessui/react";
 // ui
 import type { Matcher } from "@plane/propel/calendar";
 import { Calendar } from "@plane/propel/calendar";
@@ -20,6 +19,7 @@ import { DropdownButton } from "./buttons";
 import { BUTTON_VARIANTS_WITH_TEXT } from "./constants";
 // types
 import type { TDropdownProps } from "./types";
+import { CALENDAR_COMPONENTS } from "./calendar-components";
 
 type Props = TDropdownProps & {
   clearIconClassName?: string;
@@ -159,6 +159,8 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
   );
 
   return (
+    // the dropdown's keyboard handling lives on its wrapper, as in every dropdown here
+    // oxlint-disable-next-line jsx_a11y/no-static-element-interactions
     <ComboDropDown
       as="div"
       ref={dropdownRef}
@@ -173,8 +175,10 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
       disabled={disabled}
       renderByDefault={renderByDefault}
     >
-      {isOpen &&
-        createPortal(
+      {/* Headless UI's Portal, not react-dom's: an open modal counts it as its own, so it doesn't pull focus back
+          from the month and year lists (they used to flicker shut and open only on the second click) */}
+      {isOpen && (
+        <Portal>
           <Combobox.Options data-prevent-outside-click static>
             <div
               className={cn(
@@ -188,22 +192,25 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
               <Calendar
                 className="rounded-md border border-subtle p-3"
                 captionLayout="dropdown"
+                components={CALENDAR_COMPONENTS}
                 selected={getDate(value)}
                 defaultMonth={getDate(value)}
                 onSelect={(date: Date | undefined) => {
                   dropdownOnChange(date ?? null);
                 }}
                 showOutsideDays
-                initialFocus
                 disabled={disabledDays}
+                // the month and year lists only offer what can be picked
+                {...(minDate ? { startMonth: minDate } : {})}
+                {...(maxDate ? { endMonth: maxDate } : {})}
                 mode="single"
                 fixedWeeks
                 weekStartsOn={startOfWeek}
               />
             </div>
-          </Combobox.Options>,
-          document.body
-        )}
+          </Combobox.Options>
+        </Portal>
+      )}
     </ComboDropDown>
   );
 });

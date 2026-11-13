@@ -34,7 +34,8 @@ class IssueAttachmentEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def post(self, request, slug, project_id, issue_id):
         # the work item must be in the project whose rights were checked
-        if not Issue.issue_objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).exists():
+        # Issue.objects, not issue_objects: intake items sit in the Triage state and must take attachments too
+        if not Issue.objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).exists():
             return Response({"error": "Work item not found"}, status=status.HTTP_404_NOT_FOUND)
         # same file rules as the current upload route; only the file itself comes from the request
         fields, refusal = checked_upload(request)
@@ -104,7 +105,8 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def post(self, request, slug, project_id, issue_id):
         # the work item must be in the project whose rights were checked
-        if not Issue.issue_objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).exists():
+        # Issue.objects, not issue_objects: intake items sit in the Triage state and must take attachments too
+        if not Issue.objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).exists():
             return Response({"error": "Work item not found"}, status=status.HTTP_404_NOT_FOUND)
         name = sanitize_filename(request.data.get("name")) or "unnamed"
         type = request.data.get("type", False)

@@ -47,7 +47,8 @@ export const getCycleFilterConfig =
   (params: TCreateCycleFilterParams) =>
     createFilterConfig<P>({
       id: key,
-      label: "Cycle",
+      // this app calls cycles "sprints"
+      label: "Sprint",
       ...params,
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([

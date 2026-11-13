@@ -63,9 +63,26 @@ def dates(start_days, length=13):
 @pytest.mark.contract
 class TestCycles:
     @pytest.mark.django_db
+    def test_a_running_sprint_keeps_its_start_but_cannot_move_into_the_past(self, setup):
+        admin, base = setup["admin"], setup["base"]
+        running = Cycle.objects.create(name="Running", project=setup["project"], owned_by=setup["user"], **dates(-3))
+        url = f"{base}/cycles/{running.id}/"
+        # the end moves later; the start it already has (in the past) is sent along unchanged and accepted
+        kept = admin.patch(url, {**dates(-3, length=20)}, format="json")
+        assert kept.status_code == status.HTTP_200_OK, kept.data
+        # a new start before today is refused
+        moved = admin.patch(url, {**dates(-5, length=20)}, format="json")
+        assert moved.status_code == status.HTTP_400_BAD_REQUEST
+        assert "start_date" in moved.data
+
+    @pytest.mark.django_db
     def test_life_cycle(self, setup):
         admin, base = setup["admin"], setup["base"]
-        created = admin.post(f"{base}/cycles/", {"name": "Sprint 1", **dates(-2)}, format="json")
+        # a sprint can't be planned in the past; one starting today is fine (and running)
+        past = admin.post(f"{base}/cycles/", {"name": "Late", **dates(-2)}, format="json")
+        assert past.status_code == status.HTTP_400_BAD_REQUEST
+        assert "start_date" in past.data
+        created = admin.post(f"{base}/cycles/", {"name": "Sprint 1", **dates(0)}, format="json")
         assert created.status_code == status.HTTP_201_CREATED, created.data
         cycle_id = created.data["id"]
 

@@ -12,6 +12,7 @@ from django.db import transaction
 
 # Module imports
 from plane.db.models import Project, ProjectMember, WorkspaceMember
+from plane.db.models.project import ProjectNetwork
 from plane.utils.permissions.registry import ADMIN, MEMBER
 
 DIRECTOR_ROLE_KEY = "director"
@@ -164,6 +165,59 @@ def sync_project_access(workspace_id, user_ids=None, project_ids=None):
     )
     if project_ids is None:
         revoke_director_access(workspace_id, [user_id for user_id in targets if user_id not in holders])
+    # last, so a revoke above never takes away what a public project gives everyone
+    grant_public_project_access(
+        workspace_id, {user_id: role for user_id, role in base_roles.items() if user_id in targets}, project_ids
+    )
+
+
+def grant_public_project_access(workspace_id, base_roles, project_ids=None):
+    """
+    Public projects are open to the whole workspace without an invitation: every active non-guest member gets an
+    ordinary (visible) membership in each public project (or only `project_ids`, when they are public), at their
+    workspace level (Admin or Member). Guests still join only by invitation. Memberships people already have,
+    including the hidden "See all projects" ones, are left as they are; inactive ones are switched back on.
+    `base_roles` maps user id -> workspace base role.
+    """
+    base_roles = {str(user_id): role for user_id, role in base_roles.items() if role >= MEMBER}
+    if not base_roles:
+        return
+    projects = Project.objects.filter(
+        workspace_id=workspace_id, network=ProjectNetwork.PUBLIC.value, archived_at__isnull=True
+    )
+    if project_ids is not None:
+        projects = projects.filter(pk__in=project_ids)
+    project_list = list(projects.values_list("id", flat=True))
+    if not project_list:
+        return
+    existing = {
+        (str(member.project_id), str(member.member_id)): member
+        for member in ProjectMember.objects.filter(project_id__in=project_list, member_id__in=list(base_roles))
+    }
+    changed = set()
+    with transaction.atomic():
+        for project_id in project_list:
+            for user_id, base_role in base_roles.items():
+                role = ADMIN if base_role == ADMIN else MEMBER
+                member = existing.get((str(project_id), user_id))
+                if member is None:
+                    ProjectMember.objects.create(
+                        project_id=project_id, workspace_id=workspace_id, member_id=user_id, role=role
+                    )
+                    changed.add(project_id)
+                elif not member.is_active:
+                    member.is_active = True
+                    member.role = role
+                    member.director_access = False
+                    member.save(update_fields=["is_active", "role", "director_access", "updated_at"])
+                    changed.add(project_id)
+    if not changed:
+        # nothing new: the teamspaces are left as they are (running this again changes nothing)
+        return
+    # imported here: the teamspace sync asks this module who the directors are
+    from plane.utils.global_teams import sync_project_teamspaces
+
+    sync_project_teamspaces(list(changed))
 
 
 def apply_access_change(workspace_id, user_id, was_director):

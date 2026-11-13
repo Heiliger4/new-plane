@@ -1,4 +1,4 @@
-import { set, sortBy, unset } from "lodash-es";
+import { set, sortBy } from "lodash-es";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 // types
@@ -60,7 +60,6 @@ export interface IWorkspaceMemberStore {
     data: Partial<Pick<IUser, "first_name" | "last_name" | "display_name">>
   ) => Promise<void>;
   reactivateMember: (workspaceSlug: string, userId: string) => Promise<number>;
-  deleteMemberPermanently: (workspaceSlug: string, userId: string) => Promise<{ account_disabled: boolean }>;
   resetMemberPassword: (
     workspaceSlug: string,
     userId: string,
@@ -110,7 +109,6 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
       forceMemberPasswordReset: action,
       updateMemberDetails: action,
       reactivateMember: action,
-      deleteMemberPermanently: action,
       resetMemberPassword: action,
       fetchWorkspaceMemberInvitations: action,
       updateMemberInvitation: action,
@@ -370,20 +368,6 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
       set(this.workspaceMemberMap, [workspaceSlug, userId, "is_active"], true);
     });
     return response.restored_project_count;
-  };
-
-  /**
-   * @description delete a member for good: they leave the member list
-   */
-  deleteMemberPermanently = async (workspaceSlug: string, userId: string) => {
-    const response = await this.workspaceService.deleteMemberPermanently(
-      workspaceSlug,
-      this.membershipId(workspaceSlug, userId)
-    );
-    runInAction(() => {
-      unset(this.workspaceMemberMap, [workspaceSlug, userId]);
-    });
-    return response;
   };
 
   /**

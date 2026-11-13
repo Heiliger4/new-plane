@@ -37,6 +37,7 @@ export function InstanceEmailForm(props: IInstanceEmailForm) {
   // form data
   const {
     handleSubmit,
+    reset,
     watch,
     setValue,
     control,
@@ -102,17 +103,32 @@ export function InstanceEmailForm(props: IInstanceEmailForm) {
   ];
 
   const onSubmit = async (formData: EmailFormValues) => {
-    const payload: Partial<EmailFormValues> = { ...formData, ENABLE_SMTP: "1" };
+    // pasted values often bring spaces (or a copy button's "Copy") along: trim them, and refuse a host with spaces
+    const trimmed = Object.fromEntries(
+      Object.entries(formData).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value])
+    ) as EmailFormValues;
+    if (/\s/.test(trimmed.EMAIL_HOST ?? "")) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Check the host",
+        message: `"${trimmed.EMAIL_HOST}" isn't a server address: it can't contain spaces.`,
+      });
+      return;
+    }
+    const payload: Partial<EmailFormValues> = { ...trimmed, ENABLE_SMTP: "1" };
 
-    await updateInstanceConfigurations(payload)
-      .then(() =>
-        setToast({
-          type: TOAST_TYPE.SUCCESS,
-          title: "Success",
-          message: "Email Settings updated successfully",
-        })
-      )
-      .catch((err) => console.error(err));
+    try {
+      await updateInstanceConfigurations(payload);
+      // what was just saved is the form's new starting point: no unsaved changes, so the test can run
+      reset(trimmed);
+      setToast({
+        type: TOAST_TYPE.SUCCESS,
+        title: "Success",
+        message: "Email Settings updated successfully",
+      });
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const useTLSValue = watch("EMAIL_USE_TLS");
@@ -154,6 +170,8 @@ export function InstanceEmailForm(props: IInstanceEmailForm) {
               placeholder={field.placeholder}
               error={field.error}
               required={field.required}
+              // the browser's autofill isn't seen by the form: it showed values that were never saved
+              autoComplete={field.type === "password" ? "new-password" : "off"}
             />
           ))}
           <div className="flex flex-col gap-1">
@@ -196,6 +214,7 @@ export function InstanceEmailForm(props: IInstanceEmailForm) {
                 placeholder={field.placeholder}
                 error={field.error}
                 required={field.required}
+                autoComplete={field.type === "password" ? "new-password" : "off"}
               />
             ))}
           </div>
@@ -216,10 +235,14 @@ export function InstanceEmailForm(props: IInstanceEmailForm) {
           size="lg"
           onClick={() => setIsSendTestEmailModalOpen(true)}
           loading={isSubmitting}
-          disabled={!isValid}
+          // the test uses the saved settings: with unsaved changes it would test the old ones
+          disabled={!isValid || isDirty}
         >
           Send test email
         </Button>
+        {isDirty && (
+          <span className="text-12 text-tertiary">Save your changes first: the test uses the saved settings.</span>
+        )}
       </div>
     </div>
   );

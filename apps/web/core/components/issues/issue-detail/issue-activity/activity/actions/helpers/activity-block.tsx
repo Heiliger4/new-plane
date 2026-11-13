@@ -4,6 +4,7 @@ import { Network } from "lucide-react";
 import { Tooltip } from "@plane/propel/tooltip";
 import { renderFormattedTime, renderFormattedDate, calculateTimeAgo } from "@plane/utils";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
+import { useCurrentTime } from "@/hooks/use-current-time";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // local imports
 import { IssueUser } from "../";
@@ -26,7 +27,12 @@ export function IssueActivityBlockComponent(props: TIssueActivityBlockComponent)
 
   const activity = getActivityById(activityId);
   const { isMobile } = usePlatformOS();
+  // "2 minutes ago" is worked out again every minute, so older lines don't keep a label that is no longer true
+  useCurrentTime();
   if (!activity) return <></>;
+  // when the person made the change (epoch, set when it was saved), not when the background job wrote the line:
+  // jobs can run late or out of order, which made quick add/remove changes show up shuffled
+  const actedAt = activity.epoch ? new Date(activity.epoch * 1000) : activity.created_at;
   return (
     <div
       className={`relative flex items-center gap-3 text-caption-sm-regular ${
@@ -47,9 +53,9 @@ export function IssueActivityBlockComponent(props: TIssueActivityBlockComponent)
         <span>
           <Tooltip
             isMobile={isMobile}
-            tooltipContent={`${renderFormattedDate(activity.created_at)}, ${renderFormattedTime(activity.created_at)}`}
+            tooltipContent={`${renderFormattedDate(actedAt)}, ${renderFormattedTime(actedAt)}`}
           >
-            <span className="whitespace-nowrap text-tertiary"> {calculateTimeAgo(activity.created_at)}</span>
+            <span className="whitespace-nowrap text-tertiary"> {calculateTimeAgo(actedAt)}</span>
           </Tooltip>
         </span>
       </div>

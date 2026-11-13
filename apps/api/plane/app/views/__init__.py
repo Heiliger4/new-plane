@@ -86,7 +86,6 @@ from .workspace.member import (
     WorkSpaceMemberViewSet,
     WorkspaceMemberDirectCreateEndpoint,
     WorkspaceMemberForcePasswordResetEndpoint,
-    WorkspaceMemberDeleteEndpoint,
     WorkspaceMemberDetailsEndpoint,
     WorkspaceMemberPasswordResetEndpoint,
     WorkspaceMemberReactivateEndpoint,

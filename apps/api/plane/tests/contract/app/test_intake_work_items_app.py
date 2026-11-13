@@ -1,11 +1,12 @@
 """Intake: submitting requests, who sees them, who decides (accept, decline), editing and removing."""
 
+from unittest import mock
 from uuid import uuid4
 
 import pytest
 from rest_framework.test import APIClient
 
-from plane.db.models import Intake, IntakeIssue, Issue, Project, ProjectMember, State, User, WorkspaceMember
+from plane.db.models import FileAsset, Intake, IntakeIssue, Issue, Project, ProjectMember, State, User, WorkspaceMember
 
 
 def person(workspace, project, role):
@@ -190,3 +191,19 @@ class TestIntakeSettingsAndGuests:
         assert bad.status_code == 400
         Intake.objects.filter(project=setup["project"]).delete()
         assert setup["admin"].get(setup["base"]).status_code == 404
+
+
+@pytest.mark.contract
+class TestIntakeAttachments:
+    """Intake requests sit in the Triage state; they still take attachments (the upload used to answer 404)."""
+
+    @pytest.mark.django_db
+    def test_files_attach_to_an_intake_request(self, setup, workspace):
+        issue_id = submit(setup, "member")
+        url = (
+            f"/api/assets/v2/workspaces/{workspace.slug}/projects/{setup['project'].id}/issues/{issue_id}/attachments/"
+        )
+        with mock.patch("plane.app.views.issue.attachment.issue_activity.delay"):
+            response = setup["member"].post(url, {"name": "photo.png", "type": "image/png", "size": 10}, format="json")
+        assert response.status_code == 200, response.data
+        assert FileAsset.objects.filter(pk=response.data["asset_id"], issue_id=issue_id).exists()

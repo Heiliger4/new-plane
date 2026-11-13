@@ -31,6 +31,7 @@ import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 import { useProjectEstimates } from "@/hooks/store/estimates";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useLabel } from "@/hooks/store/use-label";
+import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useAppRouter } from "@/hooks/use-app-router";
@@ -73,6 +74,11 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   // router
   const router = useAppRouter();
   const { workspaceSlug, projectId } = useParams();
+  // what the person's teamspace allows: "move only" changes the state and the assignees, "view only" nothing;
+  // what they may not change is shown read-only instead of failing when saved
+  const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
+  const cannotMove = isReadOnly || !canMoveWorkItems;
+  const cannotEdit = isReadOnly || !canCreateWorkItems;
 
   // derived values
   const stateDetails = getStateById(issue.state_id);
@@ -201,7 +207,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             value={issue.state_id}
             onChange={handleState}
             projectId={issue.project_id}
-            disabled={isReadOnly}
+            disabled={cannotMove}
             buttonVariant="border-with-text"
             renderByDefault={isMobile}
             showTooltip
@@ -216,7 +222,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
           <PriorityDropdown
             value={issue?.priority}
             onChange={handlePriority}
-            disabled={isReadOnly}
+            disabled={cannotEdit}
             buttonVariant="border-without-text"
             renderByDefault={isMobile}
             showTooltip
@@ -251,7 +257,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
               shouldHighlightIssueDueDate(issue.target_date, stateDetails?.group) ? "text-danger-primary" : ""
             }
             clearIconClassName="text-primary!"
-            disabled={isReadOnly}
+            disabled={cannotEdit}
             renderByDefault={isMobile}
             showTooltip
             renderPlaceholder={false}
@@ -276,7 +282,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             icon={<StartDatePropertyIcon className="h-3 w-3 flex-shrink-0" />}
             buttonVariant={issue.start_date ? "border-with-text" : "border-without-text"}
             optionsClassName="z-10"
-            disabled={isReadOnly}
+            disabled={cannotEdit}
             renderByDefault={isMobile}
             showTooltip
             labelClassName="text-caption-sm-regular"
@@ -304,7 +310,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             }
             clearIconClassName="text-primary!"
             optionsClassName="z-10"
-            disabled={isReadOnly}
+            disabled={cannotEdit}
             renderByDefault={isMobile}
             showTooltip
             labelClassName="text-caption-sm-regular"
@@ -320,7 +326,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             projectId={issue?.project_id}
             value={issue?.assignee_ids}
             onChange={handleAssignee}
-            disabled={isReadOnly}
+            disabled={cannotMove}
             multiple
             buttonVariant={issue.assignee_ids?.length > 0 ? "transparent-without-text" : "border-without-text"}
             buttonClassName={issue.assignee_ids?.length > 0 ? "hover:bg-transparent px-0" : ""}
@@ -405,7 +411,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
               onChange={handleEstimate}
               projectId={issue.project_id}
               stateGroup={stateDetails?.group}
-              disabled={isReadOnly}
+              disabled={cannotEdit}
               buttonVariant="border-with-text"
               renderByDefault={isMobile}
               showTooltip
@@ -505,7 +511,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
           value={issue?.label_ids || []}
           defaultOptions={defaultLabelOptions}
           onChange={handleLabel}
-          disabled={isReadOnly}
+          disabled={cannotEdit}
           renderByDefault={isMobile}
           hideDropdownArrow
           maxRender={3}

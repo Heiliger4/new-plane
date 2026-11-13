@@ -119,3 +119,28 @@ def convert_utc_to_project_timezone(utc_datetime, project_id):
     local_datetime = utc_datetime.astimezone(local_tz)
 
     return local_datetime
+
+
+PAST_SPRINT_DATE_ERROR = "A sprint can't be scheduled in the past: pick today or a later date."
+
+
+def sprint_dates_in_the_past(data, project_id, instance=None):
+    """
+    The sprint date fields in `data` (start_date, end_date) that fall before today in the project's timezone. A
+    date the sprint already has is left alone (a running sprint still saves with its start date in the past).
+    """
+    project_tz = Project.objects.filter(pk=project_id).values_list("timezone", flat=True).first() or "UTC"
+    tz = pytz.timezone(project_tz)
+    today = timezone.now().astimezone(tz).date()
+    past = []
+    for field in ("start_date", "end_date"):
+        value = data.get(field)
+        if value is None:
+            continue
+        day = value.date() if isinstance(value, datetime) else value
+        existing = getattr(instance, field, None) if instance is not None else None
+        if existing is not None and existing.astimezone(tz).date() == day:
+            continue
+        if day < today:
+            past.append(field)
+    return past

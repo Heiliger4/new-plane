@@ -78,17 +78,20 @@ export const SubIssuesCollapsibleContent = observer(function SubIssuesCollapsibl
   );
 
   const handleFetchSubIssues = useCallback(async () => {
-    const currentSubIssueHelpers = subIssueHelpersByIssueId(`${parentIssueId}_root`);
-    if (!currentSubIssueHelpers.issue_visibility.includes(parentIssueId)) {
-      try {
-        setSubIssueHelpers(`${parentIssueId}_root`, "preview_loader", parentIssueId);
-        await subIssueOperations.fetchSubIssues(workspaceSlug, projectId, parentIssueId);
-        setSubIssueHelpers(`${parentIssueId}_root`, "issue_visibility", parentIssueId);
-      } catch (error) {
-        console.error("Error fetching sub-work items:", error);
-      } finally {
-        setSubIssueHelpers(`${parentIssueId}_root`, "preview_loader", "");
-      }
+    // setSubIssueHelpers toggles a value on and off, so it is only called when the value must change: two fetches
+    // at once (StrictMode runs effects twice, the peek view remounts) used to show the list and then hide it again
+    const rootKey = `${parentIssueId}_root`;
+    const isShown = () => subIssueHelpersByIssueId(rootKey).issue_visibility.includes(parentIssueId);
+    const isLoading = () => subIssueHelpersByIssueId(rootKey).preview_loader.includes(parentIssueId);
+    if (isShown() || isLoading()) return;
+    setSubIssueHelpers(rootKey, "preview_loader", parentIssueId);
+    try {
+      await subIssueOperations.fetchSubIssues(workspaceSlug, projectId, parentIssueId);
+      if (!isShown()) setSubIssueHelpers(rootKey, "issue_visibility", parentIssueId);
+    } catch (error) {
+      console.error("Error fetching sub-work items:", error);
+    } finally {
+      if (isLoading()) setSubIssueHelpers(rootKey, "preview_loader", parentIssueId);
     }
   }, [parentIssueId, projectId, setSubIssueHelpers, subIssueHelpersByIssueId, subIssueOperations, workspaceSlug]);
 

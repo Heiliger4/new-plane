@@ -1,18 +1,18 @@
 """
-Admins managing members (edit names, suspend and reactivate, delete for good, reset passwords), the "See all
-projects" role permission, and deleting teamspaces (the default and the standard ones included).
+Admins managing members (edit names, suspend and reactivate, never delete, reset passwords), public projects, the
+"See all projects" role permission, and deleting teamspaces (the default and the standard ones included).
 """
 
 from unittest import mock
 from uuid import uuid4
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from plane.db.models import (
+    APIToken,
     GlobalTeam,
     GlobalTeamMember,
     Project,
@@ -72,8 +72,11 @@ def no_background_tasks():
 @pytest.fixture
 def setup(db, workspace, create_user):
     """Two projects the owner (an admin) works in; a member, Mia, who works in Alpha."""
-    alpha = Project.objects.create(name="Alpha", identifier="ALP", workspace=workspace, created_by=create_user)
-    beta = Project.objects.create(name="Beta", identifier="BET", workspace=workspace, created_by=create_user)
+    # private (network 0): public projects are open to everyone, which TestPublicProjects covers
+    alpha = Project.objects.create(
+        name="Alpha", identifier="ALP", workspace=workspace, created_by=create_user, network=0
+    )
+    beta = Project.objects.create(name="Beta", identifier="BET", workspace=workspace, created_by=create_user, network=0)
     for project in (alpha, beta):
         ProjectMember.objects.create(project=project, member=create_user, role=20)
     mia = make_user("mia")
@@ -283,6 +286,35 @@ class TestEditingMembers:
 @pytest.mark.contract
 class TestSuspendAndReactivate:
     @pytest.mark.django_db
+    def test_suspending_signs_them_out_and_stops_their_tokens(self, session_client, workspace, create_user, setup):
+        mia, row = setup["mia"], setup["mia_row"]
+        Session.objects.create(
+            session_key=uuid4().hex, session_data="x", expire_date=timezone.now(), user_id=str(mia.id)
+        )
+        here = APIToken.objects.create(user=mia, workspace=workspace, label="here", token=uuid4().hex)
+        anywhere = APIToken.objects.create(user=mia, label="anywhere", token=uuid4().hex)
+        other = Workspace.objects.create(name="Other", owner=create_user, slug=f"other-{uuid4().hex[:6]}")
+        elsewhere = APIToken.objects.create(user=mia, workspace=other, label="elsewhere", token=uuid4().hex)
+        WorkspaceMember.objects.create(workspace=other, member=mia, role=15)
+
+        assert session_client.delete(f"{setup['base']}/members/{row.id}/").status_code == 204
+        assert not Session.objects.filter(user_id=str(mia.id)).exists()
+        here.refresh_from_db()
+        assert not here.is_active
+        # still in another workspace: what isn't tied to this one keeps working there
+        anywhere.refresh_from_db()
+        elsewhere.refresh_from_db()
+        assert anywhere.is_active and elsewhere.is_active
+
+    @pytest.mark.django_db
+    def test_suspended_from_their_last_workspace_every_token_stops(self, session_client, setup):
+        mia, row = setup["mia"], setup["mia_row"]
+        anywhere = APIToken.objects.create(user=mia, label="anywhere", token=uuid4().hex)
+        assert session_client.delete(f"{setup['base']}/members/{row.id}/").status_code == 204
+        anywhere.refresh_from_db()
+        assert not anywhere.is_active
+
+    @pytest.mark.django_db
     def test_reactivating_gives_back_role_and_projects(self, session_client, workspace, create_user, setup):
         mia, row = setup["mia"], setup["mia_row"]
         assert session_client.delete(f"{setup['base']}/members/{row.id}/").status_code == 204
@@ -314,62 +346,54 @@ class TestSuspendAndReactivate:
 
 
 @pytest.mark.contract
-class TestDeletingForGood:
-    @pytest.mark.django_db
-    def test_deleted_member_leaves_the_list_and_cannot_sign_in(self, session_client, workspace, setup):
-        mia, row = setup["mia"], setup["mia_row"]
-        mia.set_password(GOOD_PASSWORD)
-        mia.save()
-        team = GlobalTeam.objects.create(workspace=workspace, name="Scrum", director=mia)
-        GlobalTeamMember.objects.create(workspace=workspace, team=team, member=mia)
-        Session.objects.create(
-            session_key=uuid4().hex, session_data="x", expire_date=timezone.now(), user_id=str(mia.id)
-        )
-
-        response = session_client.post(f"{setup['base']}/members/{row.id}/delete-permanently/")
-        assert response.status_code == status.HTTP_200_OK, response.data
-        assert response.data["account_disabled"] is True
-        listed = {str(item["member"]["id"]) for item in session_client.get(f"{setup['base']}/members/").data}
-        assert str(mia.id) not in listed
-        assert not User.objects.get(pk=mia.pk).is_active
-        assert not Session.objects.filter(user_id=str(mia.id)).exists()
-        assert not access(setup["alpha"], mia).is_active
-        assert not GlobalTeamMember.objects.filter(member=mia).exists()
-        team.refresh_from_db()
-        assert team.director_id is None
-        # what she did stays: the account and the membership row are kept, only hidden
-        assert WorkspaceMember.all_objects.filter(pk=row.pk, deleted_at__isnull=False).exists()
-        # and she can't be reached any more
-        assert session_client.post(f"{setup['base']}/members/{row.id}/reactivate/").status_code == 404
-
-        # signing in with her password is refused, and doesn't turn the account back on
-        attempt = Client().post("/auth/sign-in/", {"email": mia.email, "password": GOOD_PASSWORD})
-        assert attempt.status_code == 302 and "error_code" in attempt["Location"]
-        assert not User.objects.get(pk=mia.pk).is_active
+class TestNoDeletingMembers:
+    """Registered people are never deleted: admins suspend and reactivate them, nothing more."""
 
     @pytest.mark.django_db
-    def test_someone_in_another_workspace_keeps_their_account(self, session_client, create_user, setup):
-        other = Workspace.objects.create(name="Other", owner=create_user, slug=f"other-{uuid4().hex[:6]}")
-        WorkspaceMember.objects.create(workspace=other, member=setup["mia"], role=15)
+    def test_the_delete_for_good_route_is_gone(self, session_client, setup):
         response = session_client.post(f"{setup['base']}/members/{setup['mia_row'].id}/delete-permanently/")
-        assert response.status_code == 200 and response.data["account_disabled"] is False
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert WorkspaceMember.objects.filter(pk=setup["mia_row"].pk, is_active=True).exists()
         assert User.objects.get(pk=setup["mia"].pk).is_active
 
-    @pytest.mark.django_db
-    def test_a_suspended_member_can_be_deleted_but_not_yourself(self, session_client, workspace, create_user, setup):
-        WorkspaceMember.objects.filter(pk=setup["mia_row"].pk).update(is_active=False)
-        url = f"{setup['base']}/members/{setup['mia_row'].id}/delete-permanently/"
-        assert session_client.post(url).status_code == 200
-        own = WorkspaceMember.objects.get(workspace=workspace, member=create_user)
-        assert session_client.post(f"{setup['base']}/members/{own.id}/delete-permanently/").status_code == 400
+
+@pytest.mark.contract
+class TestPublicProjects:
+    """A public project is open to every non-guest in the workspace without an invitation."""
 
     @pytest.mark.django_db
-    def test_the_only_admin_of_a_project_is_kept(self, session_client, workspace, setup):
-        solo = Project.objects.create(name="Solo", identifier="SOL", workspace=workspace)
-        ProjectMember.objects.create(project=solo, member=setup["mia"], role=20)
-        response = session_client.post(f"{setup['base']}/members/{setup['mia_row'].id}/delete-permanently/")
-        assert response.status_code == status.HTTP_400_BAD_REQUEST and "Solo" in response.data["error"]
-        assert WorkspaceMember.objects.filter(pk=setup["mia_row"].pk).exists()
+    def test_a_new_public_project_reaches_every_member_but_not_guests(self, session_client, workspace, setup):
+        guest = make_user("guest")
+        WorkspaceMember.objects.create(workspace=workspace, member=guest, role=5)
+        response = session_client.post(
+            f"{setup['base']}/projects/", {"name": "Open", "identifier": "OPN", "network": 2}, format="json"
+        )
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        project = Project.objects.get(pk=response.data["id"])
+        mia_access = access(project, setup["mia"])
+        assert mia_access.is_active and mia_access.role == 15 and not mia_access.director_access
+        assert access(project, guest) is None
+        listed = {str(row["id"]) for row in client_for(setup["mia"]).get(f"{setup['base']}/projects/").data}
+        assert str(project.id) in listed
+        assert client_for(setup["mia"]).get(f"{setup['base']}/projects/{project.id}/").status_code == 200
+
+    @pytest.mark.django_db
+    def test_a_private_project_made_public_opens_up(self, session_client, setup):
+        beta = setup["beta"]
+        assert access(beta, setup["mia"]) is None
+        response = session_client.patch(f"{setup['base']}/projects/{beta.id}/", {"network": 2}, format="json")
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert access(beta, setup["mia"]).is_active
+
+    @pytest.mark.django_db
+    def test_people_joining_later_reach_public_projects(self, workspace, setup):
+        Project.objects.filter(pk=setup["beta"].pk).update(network=2)
+        newcomer = make_user("new")
+        WorkspaceMember.objects.create(workspace=workspace, member=newcomer, role=15)
+        place_in_global_team(workspace.id, [newcomer.id])
+        assert access(setup["beta"], newcomer).is_active
+        # private projects still need an invitation
+        assert access(setup["alpha"], newcomer) is None
 
 
 @pytest.mark.contract

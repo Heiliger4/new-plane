@@ -43,7 +43,12 @@ export const IssueActivity = observer(function IssueActivity(props: TIssueActivi
     "issue_activity_filters",
     defaultActivityFilters
   );
-  const { setValue: setSortOrder, storedValue: sortOrder } = useLocalStorage("activity_sort_order", E_SORT_ORDER.ASC);
+  // newest first unless the person flips it (a new key, so the old "oldest first" default saved in browsers is dropped)
+  const { setValue: setSortOrder, storedValue: storedSortOrder } = useLocalStorage(
+    "activity_sort_order_v2",
+    E_SORT_ORDER.DESC
+  );
+  const sortOrder = storedSortOrder || E_SORT_ORDER.DESC;
 
   const { getProjectById } = useProject();
 
@@ -89,7 +94,7 @@ export const IssueActivity = observer(function IssueActivity(props: TIssueActivi
       <div className="flex items-center justify-between">
         <div className="text-h5-medium text-primary">{t("common.activity")}</div>
         <div className="flex items-center gap-2">
-          <ActivitySortRoot sortOrder={sortOrder || E_SORT_ORDER.ASC} toggleSort={toggleSortOrder} />
+          <ActivitySortRoot sortOrder={sortOrder} toggleSort={toggleSortOrder} />
           <ActivityFilterRoot
             selectedFilters={selectedFilters || defaultActivityFilters}
             toggleFilter={toggleFilter}
@@ -113,7 +118,7 @@ export const IssueActivity = observer(function IssueActivity(props: TIssueActivi
               activityOperations={activityOperations}
               showAccessSpecifier={!!project.anchor}
               disabled={disabled}
-              sortOrder={sortOrder || E_SORT_ORDER.ASC}
+              sortOrder={sortOrder}
             />
             {!disabled && sortOrder === E_SORT_ORDER.ASC && renderCommentCreationBox}
           </div>

@@ -5,7 +5,7 @@ from rest_framework import serializers
 # Module imports
 from .base import BaseSerializer
 from plane.db.models import Cycle, CycleIssue, User, Project, ProjectMember
-from plane.utils.timezone_converter import convert_to_utc
+from plane.utils.timezone_converter import PAST_SPRINT_DATE_ERROR, convert_to_utc, sprint_dates_in_the_past
 
 
 class CycleCreateSerializer(BaseSerializer):
@@ -75,6 +75,10 @@ class CycleCreateSerializer(BaseSerializer):
             and data.get("start_date", None) > data.get("end_date", None)
         ):
             raise serializers.ValidationError("Start date cannot exceed end date")
+        # sprints are planned from today on: a new date before today is refused
+        past = sprint_dates_in_the_past(data, project_id, self.instance)
+        if past:
+            raise serializers.ValidationError({field: PAST_SPRINT_DATE_ERROR for field in past})
 
         if data.get("start_date", None) is not None and data.get("end_date", None) is not None:
             data["start_date"] = convert_to_utc(
