@@ -1,0 +1,21 @@
+web-build:
+  extends: .build-main-template
+
+  variables:
+    IMAGE_REPOSITORY: "elstproject-tracker/web"
+    DOCKERFILE_PATH: "infrastructure/docker/web/Dockerfile"
+    BUILD_CONTEXT: "."
+    BUILD_FRONTEND: "true"
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "prod"'
+      changes:
+        - .gitlab/**/*
+        - apps/web/**/*
+        - infrastructure/docker/web/**/*
+        - packages/**/*
+        - patches/**/*
+        - turbo.json
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml

@@ -2,7 +2,9 @@ include:
   - local: '.gitlab/customci.gitlab-ci.yml'
   - local: '.gitlab/apps/api.gitlab-ci.yml'
   - local: '.gitlab/apps/live.gitlab-ci.yml'
-  
+  - local: '.gitlab/apps/web.gitlab-ci.yml'
+  - local: '.gitlab/apps/admin.gitlab-ci.yml'
+  - local: '.gitlab/apps/space.gitlab-ci.yml'
 
 after_script:
   - |

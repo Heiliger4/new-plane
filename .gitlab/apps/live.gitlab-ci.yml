@@ -1,18 +1,19 @@
-live-build-main:
+live-build:
   extends: .build-main-template
 
   variables:
-    PROJECT: "live"
-    PORT: "3006"
-    CONTAINER_RELEASE_IMAGE_MAIN: "elstproject-tracker/live:main"
+    IMAGE_REPOSITORY: "elstproject-tracker/live"
+    DOCKERFILE_PATH: "infrastructure/docker/live/Dockerfile"
+    BUILD_CONTEXT: "."
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "prod"'
       changes:
         - .gitlab/**/*
         - apps/live/**/*
+        - infrastructure/docker/live/**/*
         - packages/**/*
-        - Dockerfile
+        - turbo.json
         - package.json
         - pnpm-lock.yaml
         - pnpm-workspace.yaml

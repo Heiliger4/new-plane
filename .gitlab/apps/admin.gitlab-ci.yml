@@ -1,0 +1,21 @@
+admin-build:
+  extends: .build-main-template
+
+  variables:
+    IMAGE_REPOSITORY: "elstproject-tracker/admin"
+    DOCKERFILE_PATH: "infrastructure/docker/admin/Dockerfile"
+    BUILD_CONTEXT: "."
+    BUILD_FRONTEND: "true"
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "prod"'
+      changes:
+        - .gitlab/**/*
+        - apps/admin/**/*
+        - infrastructure/docker/admin/**/*
+        - packages/**/*
+        - patches/**/*
+        - turbo.json
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
