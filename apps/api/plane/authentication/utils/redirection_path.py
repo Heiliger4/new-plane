@@ -1,6 +1,7 @@
 from plane.authentication import two_factor
 from plane.db.models import Profile, Workspace, WorkspaceMemberInvite
 from plane.utils.host import base_host
+from plane.utils.suspension import suspended_workspace_names
 from plane.utils.path_validator import validate_next_path
 
 
@@ -57,6 +58,10 @@ def get_redirection_path(user):
     # Redirect to invitations if the user has unaccepted invitations
     if WorkspaceMemberInvite.objects.filter(email=user.email).count():
         return "invitations"
+
+    # Suspended from every workspace they were in: a page that says so
+    if suspended_workspace_names(user):
+        return "suspended"
 
     # Redirect the user to create workspace
     return "create-workspace"

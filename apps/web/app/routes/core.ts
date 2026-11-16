@@ -27,6 +27,9 @@ export const coreRoutes: RouteConfigEntry[] = [
     route("force-password-change", "./(all)/force-password-change/page.tsx"),
   ]),
 
+  // Suspended from every workspace
+  layout("./(all)/suspended/layout.tsx", [route("suspended", "./(all)/suspended/page.tsx")]),
+
   // Create Workspace
   layout("./(all)/create-workspace/layout.tsx", [route("create-workspace", "./(all)/create-workspace/page.tsx")]),
 

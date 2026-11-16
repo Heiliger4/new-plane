@@ -50,7 +50,8 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
     false;
 
   const getWorkspaceRedirectionUrl = (): string => {
-    let redirectionRoute = "/create-workspace";
+    // suspended from every workspace they were in: a page that says so, not the one for creating a workspace
+    let redirectionRoute = currentUserSettings?.workspace?.suspended_from?.length ? "/suspended" : "/create-workspace";
 
     // validating the nextPath from the router query
     if (nextPath && isValidURL(nextPath.toString())) {

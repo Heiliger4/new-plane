@@ -24,13 +24,14 @@ def get_default_filters():
 
 
 def get_default_display_filters():
+    # work items open as a board, one column per state, like a project's
     return {
-        "group_by": None,
+        "group_by": "state",
         "order_by": "-created_at",
         "type": None,
         "sub_issue": True,
         "show_empty_groups": True,
-        "layout": "list",
+        "layout": "kanban",
         "calendar_date_range": "",
     }
 

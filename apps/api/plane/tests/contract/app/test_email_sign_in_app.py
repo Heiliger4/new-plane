@@ -126,6 +126,41 @@ class TestSignIn:
 
 
 @pytest.mark.contract
+class TestSignInFromTheForm:
+    """The app's sign-in form posts with fetch and asks for JSON, so a wrong password shows without a page load."""
+
+    JSON = {"HTTP_ACCEPT": "application/json"}
+
+    @pytest.mark.django_db
+    def test_a_wrong_password_comes_back_as_an_error(self, instance, member):
+        response = Client().post("/auth/sign-in/", {"email": member.email, "password": "nope"}, **self.JSON)
+        assert response.status_code == 400
+        assert response.json()["error_code"] == code_for("AUTHENTICATION_FAILED_SIGN_IN")
+
+    @pytest.mark.django_db
+    def test_the_right_password_signs_in_and_says_where_to_go(self, instance, member):
+        client = Client()
+        response = client.post("/auth/sign-in/", {"email": member.email, "password": PASSWORD}, **self.JSON)
+        assert response.status_code == 200
+        assert urlparse(response.json()["redirect_url"]).hostname in ("localhost", "testserver", None)
+        assert client.session["_auth_user_id"] == str(member.id)
+
+    @pytest.mark.django_db
+    def test_a_locked_account_comes_back_as_an_error(self, instance, member):
+        for _ in range(login_guard.MAX_FAILURES):
+            login_guard.record_failure(member.email)
+        response = Client().post("/auth/sign-in/", {"email": member.email, "password": PASSWORD}, **self.JSON)
+        assert response.status_code == 400
+        assert response.json()["error_code"] == code_for("RATE_LIMIT_EXCEEDED")
+
+    @pytest.mark.django_db
+    def test_without_asking_for_json_it_still_redirects(self, instance, member):
+        response = Client().post("/auth/sign-in/", {"email": member.email, "password": "nope"})
+        assert response.status_code == 302
+        assert error(response) == code_for("AUTHENTICATION_FAILED_SIGN_IN")
+
+
+@pytest.mark.contract
 @pytest.mark.parametrize("prefix", SURFACES)
 class TestSignUp:
     @pytest.mark.django_db

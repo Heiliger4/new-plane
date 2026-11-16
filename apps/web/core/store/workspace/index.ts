@@ -116,7 +116,10 @@ export class BaseWorkspaceRootStore implements IWorkspaceRootStore {
    * get the workspace redirection url based on the last and fallback workspace_slug
    */
   getWorkspaceRedirectionUrl = () => {
-    let redirectionRoute = "/create-workspace";
+    // suspended from every workspace they were in: a page that says so, not the one for creating a workspace
+    let redirectionRoute = this.user.userSettings?.data?.workspace?.suspended_from?.length
+      ? "/suspended"
+      : "/create-workspace";
     // validate the last and fallback workspace_slug
     const currentWorkspaceSlug =
       this.user.userSettings?.data?.workspace?.last_workspace_slug ||
