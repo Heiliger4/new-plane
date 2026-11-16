@@ -4,7 +4,11 @@ import type { IGlobalTeam } from "@plane/types";
 export type TWorkItemAccess = "edit" | "move" | "view";
 
 export const WORK_ITEM_ACCESS_OPTIONS: { key: TWorkItemAccess; label: string; description: string }[] = [
-  { key: "edit", label: "Create and edit", description: "Create, edit, delete and move work items." },
+  {
+    key: "edit",
+    label: "Create and edit",
+    description: "Create, edit and move work items, and delete the ones they created (project admins delete any).",
+  },
   {
     key: "move",
     label: "Move only",
