@@ -1,7 +1,10 @@
+# Python imports
+from urllib.parse import parse_qsl, urlparse
+
 # Django imports
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 from django.views import View
 
@@ -36,8 +39,28 @@ def _refused(request, next_path, error_message, payload=None):
     )
 
 
+def _as_json(response):
+    """
+    The sign-in form posts with fetch and asks for JSON, so a wrong password shows on the form straight away instead
+    of after a page load: the redirect this view answers with becomes {"redirect_url"} to go to, or the error it
+    carries, with status 400. Without that header the browser is redirected, as before.
+    """
+    if not isinstance(response, HttpResponseRedirect):
+        return response
+    params = dict(parse_qsl(urlparse(response["Location"]).query))
+    if "error_code" in params:
+        return JsonResponse(params, status=400)
+    return JsonResponse({"redirect_url": response["Location"]})
+
+
 class SignInAuthEndpoint(View):
     def post(self, request):
+        response = self.sign_in(request)
+        if request.headers.get("Accept", "").startswith("application/json"):
+            return _as_json(response)
+        return response
+
+    def sign_in(self, request):
         next_path = request.POST.get("next_path")
         # guessing passwords or creating accounts in bulk: limited per client address
         if not authentication_throttle_allows(request):

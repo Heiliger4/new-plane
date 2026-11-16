@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 // plane imports
@@ -11,7 +11,7 @@ import WorkspaceCreationDisabled from "@/app/assets/workspace/workspace-creation
 // components
 import { CreateWorkspaceForm } from "@/components/workspace/create-workspace-form";
 // hooks
-import { useUser, useUserProfile } from "@/hooks/store/user";
+import { useUser, useUserProfile, useUserSettings } from "@/hooks/store/user";
 import { useInstance } from "@/hooks/store/use-instance";
 import { useAppRouter } from "@/hooks/use-app-router";
 // wrappers
@@ -31,8 +31,14 @@ const CreateWorkspacePage = observer(function CreateWorkspacePage() {
     slug: "",
     organization_size: "",
   });
+  const { data: currentUserSettings } = useUserSettings();
   // derived values
   const isWorkspaceCreationDisabled = config?.is_workspace_creation_disabled ?? false;
+  // suspended from every workspace they were in: the page that says so instead
+  const isSuspended = !!currentUserSettings?.workspace?.suspended_from?.length;
+  useEffect(() => {
+    if (isSuspended) router.replace("/suspended");
+  }, [isSuspended, router]);
 
   // methods
   const getMailtoHref = () => {

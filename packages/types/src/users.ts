@@ -96,6 +96,8 @@ export interface IUserSettings {
     fallback_workspace_id: string | undefined;
     fallback_workspace_slug: string | undefined;
     invites: number | undefined;
+    // in no workspace because every one they were in suspended them: those workspaces' names
+    suspended_from?: string[];
   };
 }
 

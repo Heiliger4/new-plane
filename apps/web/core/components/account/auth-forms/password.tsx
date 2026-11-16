@@ -14,7 +14,8 @@ import { getPasswordStrength } from "@plane/utils";
 import { ForgotPasswordPopover } from "@/components/account/auth-forms/forgot-password-popover";
 // constants
 // helpers
-import { EAuthModes, EAuthSteps } from "@/helpers/authentication.helper";
+import { authErrorHandler, EAuthModes, EAuthSteps } from "@/helpers/authentication.helper";
+import type { EAuthenticationErrorCodes, TAuthErrorInfo } from "@/helpers/authentication.helper";
 import { adoptAutofill } from "@/helpers/autofill.helper";
 // services
 import { AuthService } from "@/services/auth.service";
@@ -29,6 +30,8 @@ type Props = {
   invitation?: { id: string; token: string };
   handleEmailClear: () => void;
   handleAuthStep: (step: EAuthSteps) => void;
+  // signing in: a wrong password (or any other refusal) is shown on the form, without a page load
+  handleError?: (errorInfo: TAuthErrorInfo | undefined) => void;
   nextPath: string | undefined;
 };
 
@@ -46,8 +49,17 @@ const defaultValues: TPasswordFormValues = {
 const authService = new AuthService();
 
 export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props) {
-  const { email, isSMTPConfigured, handleAuthStep, handleEmailClear, mode, nextPath, verificationToken, invitation } =
-    props;
+  const {
+    email,
+    isSMTPConfigured,
+    handleAuthStep,
+    handleEmailClear,
+    handleError,
+    mode,
+    nextPath,
+    verificationToken,
+    invitation,
+  } = props;
   // plane imports
   const { t } = useTranslation();
   // ref
@@ -125,6 +137,34 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
     csrfElement?.setAttribute("value", token?.csrf_token);
   };
 
+  /**
+   * Signing in posts the form with fetch and asks for JSON: a refusal comes back as its error code and is shown here
+   * straight away; success gives the address to go to. If the request can't be made at all, the form is posted the
+   * usual way (a page load), so signing in still works.
+   */
+  const signIn = async (form: HTMLFormElement) => {
+    handleError?.(undefined);
+    try {
+      const response = await fetch(form.action, {
+        method: "POST",
+        body: new FormData(form),
+        credentials: "include",
+        headers: { Accept: "application/json" },
+      });
+      const result = (await response.json()) as { redirect_url?: string; error_code?: string };
+      if (response.ok && result.redirect_url) {
+        window.location.assign(result.redirect_url);
+        return;
+      }
+      const errorInfo = authErrorHandler(result.error_code as EAuthenticationErrorCodes, email);
+      if (errorInfo) handleError?.(errorInfo);
+      setPasswordFormData((prev) => ({ ...prev, password: "" }));
+      setIsSubmitting(false);
+    } catch {
+      form.submit();
+    }
+  };
+
   return (
     <>
       {isBannerMessage && mode === EAuthModes.SIGN_UP && (
@@ -158,7 +198,9 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
               : true;
           if (isPasswordValid) {
             setIsSubmitting(true);
-            if (formRef.current) formRef.current.submit(); // Manually submit the form if the condition is met
+            if (!formRef.current) return;
+            if (mode === EAuthModes.SIGN_IN && handleError) await signIn(formRef.current);
+            else formRef.current.submit(); // Manually submit the form if the condition is met
           } else {
             setBannerMessage(true);
           }

@@ -150,6 +150,7 @@ export const AuthFormRoot = observer(function AuthFormRoot(props: TAuthFormRoot)
           if (step === EAuthSteps.UNIQUE_CODE) generateEmailUniqueCode(email);
           setAuthStep(step);
         }}
+        handleError={setErrorInfo}
         nextPath={nextPath || undefined}
       />
     );

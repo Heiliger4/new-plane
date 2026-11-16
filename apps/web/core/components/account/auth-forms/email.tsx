@@ -1,8 +1,8 @@
 import type { FormEvent } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 // icons
-import { CircleAlert, XCircle } from "lucide-react";
+import { CircleAlert, History, X, XCircle } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -10,6 +10,7 @@ import type { IEmailCheckData } from "@plane/types";
 import { Input, Spinner } from "@plane/ui";
 import { cn, checkEmailValidity } from "@plane/utils";
 import { adoptAutofill } from "@/helpers/autofill.helper";
+import { forgetEmail, getRecentEmails, suggestEmails } from "@/helpers/recent-emails.helper";
 // helpers
 type TAuthEmailForm = {
   defaultEmail: string;
@@ -28,14 +29,37 @@ export const AuthEmailForm = observer(function AuthEmailForm(props: TAuthEmailFo
     [email]
   );
 
-  const handleFormSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  // the emails that signed in on this browser before: picking one continues with it
+  const [recentEmails, setRecentEmails] = useState<string[]>([]);
+  // they show in a list under the field once it's clicked or typed in
+  const [isListOpen, setIsListOpen] = useState(false);
+  useEffect(() => setRecentEmails(getRecentEmails()), []);
+  const suggestions = useMemo(() => suggestEmails(recentEmails, email), [recentEmails, email]);
+
+  const submitEmail = async (value: string) => {
     setIsSubmitting(true);
     const payload: IEmailCheckData = {
-      email: email,
+      email: value,
     };
     await onSubmit(payload);
     setIsSubmitting(false);
+  };
+
+  const handleFormSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await submitEmail(email);
+  };
+
+  const handlePickEmail = async (value: string) => {
+    setIsListOpen(false);
+    setEmail(value);
+    await submitEmail(value);
+  };
+
+  const handleForgetEmail = (value: string) => {
+    forgetEmail(value);
+    setRecentEmails(getRecentEmails());
+    inputRef.current?.focus();
   };
 
   const isButtonDisabled = email.length === 0 || Boolean(emailError?.email) || isSubmitting;
@@ -66,7 +90,16 @@ export const AuthEmailForm = observer(function AuthEmailForm(props: TAuthEmailFo
             name="email"
             type="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setIsListOpen(true);
+            }}
+            onClick={() => setIsListOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") setIsListOpen(true);
+              if (e.key === "Escape") setIsListOpen(false);
+            }}
+            onBlur={() => setIsListOpen(false)}
             onFocus={(e) => adoptAutofill(e, email, setEmail)}
             onAnimationStart={(e) => adoptAutofill(e, email, setEmail)}
             placeholder={t("auth.common.email.placeholder")}
@@ -96,6 +129,40 @@ export const AuthEmailForm = observer(function AuthEmailForm(props: TAuthEmailFo
             <CircleAlert height={12} width={12} />
             {t(emailError.email)}
           </p>
+        )}
+        {isListOpen && suggestions.length > 0 && (
+          // mouse down keeps the field focused, so the list is still there when the click lands
+          <div
+            role="presentation"
+            onMouseDown={(e) => e.preventDefault()}
+            className="overflow-hidden rounded-md border border-subtle bg-surface-1 shadow-raised-100"
+          >
+            <p className="px-3 pt-2 pb-1 text-11 font-medium text-tertiary">Recently used on this device</p>
+            <ul>
+              {suggestions.map((recent) => (
+                <li key={recent} className="flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => void handlePickEmail(recent)}
+                    disabled={isSubmitting}
+                    className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-13 text-secondary hover:bg-layer-1-hover"
+                  >
+                    <History className="size-3.5 shrink-0 text-placeholder" />
+                    <span className="truncate">{recent}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleForgetEmail(recent)}
+                    className="mr-1 grid size-7 shrink-0 place-items-center rounded-sm text-placeholder hover:bg-layer-1-hover hover:text-secondary"
+                    aria-label={`Forget ${recent} on this device`}
+                    title="Forget on this device"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
       <Button type="submit" variant="primary" className="w-full" size="xl" disabled={isButtonDisabled}>

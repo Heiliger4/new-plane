@@ -10,6 +10,7 @@ from rest_framework import serializers
 
 # Module import
 from plane.db.models import Account, FileAsset, Profile, User, Workspace, WorkspaceMemberInvite
+from plane.utils.suspension import suspended_workspace_names
 from plane.utils.url import contains_url
 
 from .base import BaseSerializer
@@ -181,6 +182,8 @@ class UserMeSettingsSerializer(BaseSerializer):
                 "fallback_workspace_id": (fallback_workspace.id if fallback_workspace is not None else None),
                 "fallback_workspace_slug": (fallback_workspace.slug if fallback_workspace is not None else None),
                 "invites": workspace_invites,
+                # in no workspace because every one they were in suspended them: the app says so
+                "suspended_from": suspended_workspace_names(obj) if fallback_workspace is None else [],
             }
 
 

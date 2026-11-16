@@ -8,6 +8,8 @@ import type { IUser, TUserPermissions } from "@plane/types";
 import type { RootStore } from "@/store/root.store";
 import type { IUserPermissionStore } from "@/store/user/base-permissions.store";
 import { UserPermissionStore } from "@/store/user/base-permissions.store";
+// helpers
+import { rememberEmail } from "@/helpers/recent-emails.helper";
 // services
 import { AuthService } from "@/services/auth.service";
 import { UserService } from "@/services/user.service";
@@ -121,6 +123,8 @@ export class UserStore implements IUserStore {
         return user;
       }
       if (user && user?.id) {
+        // the sign-in page offers the emails that signed in on this browser
+        rememberEmail(user.email);
         await Promise.all([
           this.userProfile.fetchUserProfile(),
           this.userSettings.fetchCurrentUserSettings(),
@@ -269,7 +273,7 @@ export class UserStore implements IUserStore {
     // The sign-out form is now taking the browser to a fresh page, which starts signed out with empty stores.
     // Resetting the live stores as well would first re-render the page being left as signed out (pages flashing by
     // before the reload), so only the saved preferences are reset here.
-    localStorage.setItem("theme", "system");
+    localStorage.setItem("theme", "light");
     localStorage.setItem(LANGUAGE_STORAGE_KEY, FALLBACK_LANGUAGE);
   };
 
