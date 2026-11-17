@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 
-import { useTheme } from "next-themes";
 import { ArrowRightLeft } from "lucide-react";
 import { Dialog, Transition } from "@headlessui/react";
 // ui
@@ -24,8 +23,6 @@ export function SwitchAccountModal(props: Props) {
   // store hooks
   const { data: userData, signOut } = useUser();
 
-  const { setTheme } = useTheme();
-
   const handleClose = () => {
     setSwitchingAccount(false);
     onClose();
@@ -36,7 +33,6 @@ export function SwitchAccountModal(props: Props) {
 
     try {
       await signOut();
-      setTheme("light");
       router.push("/");
       handleClose();
     } catch {

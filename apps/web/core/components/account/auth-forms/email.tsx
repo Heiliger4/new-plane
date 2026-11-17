@@ -2,7 +2,7 @@ import type { FormEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 // icons
-import { CircleAlert, History, X, XCircle } from "lucide-react";
+import { CircleAlert, History, Mail, X, XCircle } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -50,10 +50,12 @@ export const AuthEmailForm = observer(function AuthEmailForm(props: TAuthEmailFo
     await submitEmail(email);
   };
 
+  // the list stays as it is until the next step replaces the form: closing it first (or filling the field, which
+  // filters the picked email out of it) shrinks the card and the next step grows it again, a visible jump
   const handlePickEmail = async (value: string) => {
-    setIsListOpen(false);
-    setEmail(value);
     await submitEmail(value);
+    setEmail(value);
+    setIsListOpen(false);
   };
 
   const handleForgetEmail = (value: string) => {
@@ -85,6 +87,8 @@ export const AuthEmailForm = observer(function AuthEmailForm(props: TAuthEmailFo
             setIsFocused(false);
           }}
         >
+          {/* the dark sign-in card shows a mail icon in the field */}
+          <Mail aria-hidden className="pointer-events-none absolute left-3 hidden size-4 text-placeholder dark:block" />
           <Input
             id="email"
             name="email"
@@ -103,7 +107,7 @@ export const AuthEmailForm = observer(function AuthEmailForm(props: TAuthEmailFo
             onFocus={(e) => adoptAutofill(e, email, setEmail)}
             onAnimationStart={(e) => adoptAutofill(e, email, setEmail)}
             placeholder={t("auth.common.email.placeholder")}
-            className={`h-10 w-full disable-autofill-style border-0 placeholder:text-placeholder autofill:bg-danger-primary focus:bg-none active:bg-transparent`}
+            className={`h-10 w-full disable-autofill-style border-0 placeholder:text-placeholder autofill:bg-danger-primary focus:bg-none active:bg-transparent dark:pl-9`}
             autoComplete="off"
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- the one field this step is for
             autoFocus

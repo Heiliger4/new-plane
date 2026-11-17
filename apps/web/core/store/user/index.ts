@@ -272,8 +272,8 @@ export class UserStore implements IUserStore {
     await this.authService.signOut(API_BASE_URL);
     // The sign-out form is now taking the browser to a fresh page, which starts signed out with empty stores.
     // Resetting the live stores as well would first re-render the page being left as signed out (pages flashing by
-    // before the reload), so only the saved preferences are reset here.
-    localStorage.setItem("theme", "light");
+    // before the reload), so only the saved language is reset here. The theme is kept, so the sign-in page shows the
+    // one last used on this browser (light on a browser that never picked one).
     localStorage.setItem(LANGUAGE_STORAGE_KEY, FALLBACK_LANGUAGE);
   };
 
