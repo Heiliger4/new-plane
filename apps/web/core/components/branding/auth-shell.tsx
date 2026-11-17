@@ -1,20 +1,204 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 // plane imports
 import { EaglelionMark } from "@plane/propel/icons";
 // assets
-import eagleArt from "@/app/assets/branding/eaglelion-eagle.webp?url";
-import lionArt from "@/app/assets/branding/eaglelion-lion.webp?url";
+import dayEagleHeadMask from "@/app/assets/branding/eaglelion-auth-daylight-eagle-head-mask.png?url";
+import dayEagleMask from "@/app/assets/branding/eaglelion-auth-daylight-eagle-mask.png?url";
+import dayLionChestMask from "@/app/assets/branding/eaglelion-auth-daylight-lion-chest-mask.png?url";
+import dayArt from "@/app/assets/branding/eaglelion-auth-daylight.webp?url";
+import nightEagleHeadMask from "@/app/assets/branding/eaglelion-auth-night-eagle-head-mask.png?url";
+import nightEagleMask from "@/app/assets/branding/eaglelion-auth-night-eagle-mask.png?url";
+import nightLionChestMask from "@/app/assets/branding/eaglelion-auth-night-lion-chest-mask.png?url";
+import nightArt from "@/app/assets/branding/eaglelion-auth-night.webp?url";
 // local imports
 import { BRAND, rgb } from "./eaglelion";
 
+// Every movement is a slow transform (the graphics card moves the layers, nothing is redrawn), eased in and out, with
+// pauses between, so the animals look alive rather than animated. `--k` is the size of one picture pixel on screen.
 const KEYFRAMES = `
-@keyframes auth-pulse { 0%,100% { transform: translateY(-50%) scale(1); } 50% { transform: translateY(-50%) scale(1.04); } }
 @keyframes auth-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@keyframes auth-glow { 0%,100% { opacity: .55; } 50% { opacity: .9; } }
+@keyframes auth-eagle-sway { 0%,100% { transform: none; } 50% { transform: rotate(-0.35deg) scale(1.005); } }
+@keyframes auth-eagle-head {
+  0%,18%,84%,100% { transform: none; } 34%,50% { transform: rotate(-0.8deg); } 66% { transform: rotate(0.3deg); }
+}
+@keyframes auth-lion-chest { 0%,100% { transform: none; } 45% { transform: scale(1.005, 1.012); } }
+@keyframes auth-eagle-look {
+  0%,30%,76%,100% { transform: none; } 42%,64% { transform: translate(calc(var(--k) * -1.4), calc(var(--k) * -0.3)); }
+}
+@keyframes auth-lion-look {
+  0%,40%,84%,100% { transform: none; } 52%,72% { transform: translate(calc(var(--k) * 1.2), calc(var(--k) * 0.2)); }
+}
+@keyframes auth-blink { 0%,93%,100% { transform: scaleY(0); } 95.5% { transform: scaleY(1); } }
+@keyframes auth-blink-slow { 0%,85%,100% { transform: scaleY(0); } 90%,93% { transform: scaleY(1); } }
+.auth-move { will-change: transform; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+@media (prefers-reduced-motion: reduce) { .auth-move { animation: none !important; } }
 `;
+const EASE = "cubic-bezier(0.45, 0, 0.55, 1)";
 
-// the eagle and the lion pulse together, in step, from the first frame
-const PULSE = { transform: "translateY(-50%)", animation: "auth-pulse 5s ease-in-out infinite" };
+/** a point or a box on a scene picture, in the picture's own pixels */
+type TPoint = { x: number; y: number };
+type TBox = TPoint & { w: number; h: number };
+/** a moving part of a picture: its cut-out (a mask the same shape as the picture) and the point it moves around */
+type TPart = { mask: string; pivot: TPoint };
+type TScene = {
+  src: string;
+  width: number;
+  height: number;
+  eagle: { body: TPart; head: TPart; eye: TBox };
+  lion: { chest: TPart; eye: TBox };
+};
+
+const SCENES: { day: TScene; night: TScene } = {
+  day: {
+    src: dayArt,
+    width: 1893,
+    height: 831,
+    eagle: {
+      body: { mask: dayEagleMask, pivot: { x: 450, y: 831 } },
+      head: { mask: dayEagleHeadMask, pivot: { x: 440, y: 480 } },
+      eye: { x: 306, y: 211, w: 60, h: 50 },
+    },
+    lion: {
+      chest: { mask: dayLionChestMask, pivot: { x: 1520, y: 831 } },
+      eye: { x: 1611, y: 285, w: 44, h: 34 },
+    },
+  },
+  night: {
+    src: nightArt,
+    width: 1888,
+    height: 833,
+    eagle: {
+      body: { mask: nightEagleMask, pivot: { x: 450, y: 833 } },
+      head: { mask: nightEagleHeadMask, pivot: { x: 440, y: 480 } },
+      eye: { x: 295, y: 212, w: 58, h: 48 },
+    },
+    lion: {
+      chest: { mask: nightLionChestMask, pivot: { x: 1520, y: 833 } },
+      eye: { x: 1620, y: 284, w: 44, h: 36 },
+    },
+  },
+};
+
+/**
+ * The picture fills the scene like `object-fit: cover`, so a picture pixel maps to the scene by one scale, `--k` (set
+ * on the scene: `max(width ratio, height ratio)`), from the centre; these turn picture pixels into scene lengths and
+ * positions.
+ */
+const len = (n: number) => `calc(${n} * var(--k))`;
+const posX = (scene: TScene, x: number) => `calc(50cqw + ${len(x - scene.width / 2)})`;
+const posY = (scene: TScene, y: number) => `calc(50cqh + ${len(y - scene.height / 2)})`;
+const at = (scene: TScene, p: TPoint) => `${posX(scene, p.x)} ${posY(scene, p.y)}`;
+
+const IMG = "pointer-events-none absolute inset-0 h-full w-full object-cover select-none";
+
+/** A copy of the picture cut out to one part, moving around that part's pivot. */
+function Part(props: { scene: TScene; part: TPart; animation: string; children?: ReactNode }) {
+  const { scene, part, animation, children } = props;
+  const cutOut = `url(${part.mask}) center / cover no-repeat`;
+  return (
+    <div className="auth-move absolute inset-0" style={{ transformOrigin: at(scene, part.pivot), animation }}>
+      <img src={scene.src} alt="" className={IMG} style={{ mask: cutOut, WebkitMask: cutOut }} />
+      {children}
+    </div>
+  );
+}
+
+/** Where a piece of the picture (a box in picture pixels) sits on screen, filled with the picture lined up under it. */
+function pictureAt(scene: TScene, x: number, y: number, w: number, h: number) {
+  return {
+    left: posX(scene, x),
+    top: posY(scene, y),
+    width: len(w),
+    height: len(h),
+    backgroundImage: `url(${scene.src})`,
+    backgroundSize: `${len(scene.width)} ${len(scene.height)}`,
+    backgroundPosition: `${len(-x)} ${len(-y)}`,
+  };
+}
+
+/** The eye glancing: the eye itself, inside a soft oval, drifting a pixel or so and back. */
+function Glance(props: { scene: TScene; eye: TBox; animation: string }) {
+  const { scene, eye, animation } = props;
+  const x0 = eye.x - eye.w / 2;
+  const y0 = eye.y - eye.h / 2;
+  const pad = 4;
+  const oval = "radial-gradient(closest-side, black 55%, transparent)";
+  return (
+    <span
+      className="absolute overflow-hidden"
+      style={{
+        ...pictureAt(scene, x0, y0, eye.w, eye.h),
+        backgroundImage: "none",
+        maskImage: oval,
+        WebkitMaskImage: oval,
+      }}
+    >
+      <span
+        className="auth-move absolute"
+        style={{
+          left: len(-pad),
+          top: len(-pad),
+          width: len(eye.w + pad * 2),
+          height: len(eye.h + pad * 2),
+          backgroundImage: `url(${scene.src})`,
+          backgroundSize: `${len(scene.width)} ${len(scene.height)}`,
+          backgroundPosition: `${len(-(x0 - pad))} ${len(-(y0 - pad))}`,
+          animation,
+        }}
+      />
+    </span>
+  );
+}
+
+/** An eyelid for one eye: the feathers or fur just above the eye, drawn over it and closing for a moment. */
+function Eyelid(props: { scene: TScene; eye: TBox; animation: string }) {
+  const { scene, eye, animation } = props;
+  const lidMask = "radial-gradient(closest-side, black 70%, transparent)";
+  return (
+    <span
+      className="auth-move absolute rounded-[50%]"
+      style={{
+        ...pictureAt(scene, eye.x - eye.w / 2, eye.y - eye.h / 2, eye.w, eye.h),
+        backgroundPosition: `${len(-(eye.x - eye.w / 2))} ${len(-(eye.y - eye.h * 1.4))}`,
+        maskImage: lidMask,
+        WebkitMaskImage: lidMask,
+        transformOrigin: "50% 10%",
+        transform: "scaleY(0)",
+        animation,
+      }}
+    />
+  );
+}
+
+/**
+ * The eagle (left) and the lion (right) are parts of one still picture; copies cut out to just their moving parts
+ * play over it. The eagle sways gently, now and then turns its head a touch as if watching something far off, glances
+ * and blinks quickly; the lion breathes in its chest and shoulders, glances and blinks slowly, heavy-lidded.
+ */
+function AuthScene(props: { scene: TScene; className: string }) {
+  const { scene, className } = props;
+  const { eagle, lion } = scene;
+  const k = `max(100cqw / ${scene.width}, 100cqh / ${scene.height})`;
+  return (
+    <div
+      aria-hidden
+      className={`[container-type:size] pointer-events-none absolute inset-0 -z-10 overflow-hidden ${className}`}
+    >
+      <div className="absolute inset-0" style={{ "--k": k } as CSSProperties}>
+        <img src={scene.src} alt="" className={IMG} />
+        <Part scene={scene} part={eagle.body} animation={`auth-eagle-sway 8s ${EASE} infinite`}>
+          <Part scene={scene} part={eagle.head} animation={`auth-eagle-head 13s ${EASE} 2s infinite`}>
+            <Glance scene={scene} eye={eagle.eye} animation={`auth-eagle-look 10s ${EASE} 1s infinite`} />
+            <Eyelid scene={scene} eye={eagle.eye} animation="auth-blink 5.5s ease-in-out 1.5s infinite" />
+          </Part>
+        </Part>
+        <Part scene={scene} part={lion.chest} animation={`auth-lion-chest 5.5s ${EASE} infinite`} />
+        <Glance scene={scene} eye={lion.eye} animation={`auth-lion-look 13s ${EASE} 3s infinite`} />
+        <Eyelid scene={scene} eye={lion.eye} animation="auth-blink-slow 9s ease-in-out 2s infinite" />
+      </div>
+    </div>
+  );
+}
 
 type Props = {
   children: ReactNode;
@@ -23,68 +207,39 @@ type Props = {
 };
 
 /**
- * The Eaglelion entrance used by sign-in, sign-up, invitations and two-factor: one centred card, with the red eagle
- * and lion watching from either side. Light theme: a deep burgundy stage with gold accents, the eagle and lion glowing
- * red; dark theme: the dark, maroon-lit stage.
+ * The Eaglelion entrance used by sign-in, sign-up, invitations and two-factor: one centred card, with the eagle and
+ * the lion facing each other across a full-bleed picture. Light theme: the daylight scene with a cream card; dark
+ * theme: the same pair under a red night sky, with a near-black card and a gold Continue button.
  */
 export function EaglelionAuthShell(props: Props) {
   const { children, topRight } = props;
   return (
-    <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-[radial-gradient(ellipse_at_50%_42%,#7d1530_0%,#560d21_45%,#2e0712_100%)] dark:[background:#0b0708]">
+    <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-[#f4ede1] dark:bg-[#140a0d]">
       <style>{KEYFRAMES}</style>
 
-      {/* the eagle and the lion, facing each other across the page: on the burgundy stage their black drops out
-          (screen blending) and they glow red; in dark mode the original art, dimmed */}
-      <img
-        src={eagleArt}
-        alt=""
-        aria-hidden
-        className="pointer-events-none absolute top-1/2 -left-48 -z-10 hidden h-[110%] w-auto [mask-image:radial-gradient(ellipse_at_35%_50%,black_30%,transparent_72%)] opacity-85 mix-blend-screen select-none sm:block lg:-left-24 dark:opacity-[0.32] dark:mix-blend-normal"
-        style={PULSE}
-      />
-      <img
-        src={lionArt}
-        alt=""
-        aria-hidden
-        className="pointer-events-none absolute top-1/2 -right-48 -z-10 hidden h-[110%] w-auto [mask-image:radial-gradient(ellipse_at_65%_50%,black_30%,transparent_72%)] opacity-85 mix-blend-screen select-none sm:block lg:-right-24 dark:opacity-[0.32] dark:mix-blend-normal"
-        style={PULSE}
-      />
-      {/* the glow behind the card breathes in step with them: gold on the burgundy stage, maroon in dark mode */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 dark:hidden"
-        style={{
-          background: `radial-gradient(ellipse 34% 44% at 50% 48%, ${rgb(BRAND.gold, 0.22)}, transparent 70%)`,
-          animation: "auth-glow 5s ease-in-out infinite",
-        }}
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 hidden dark:block"
-        style={{
-          background: `radial-gradient(ellipse 40% 50% at 50% 48%, ${rgb(BRAND.maroon, 0.3)}, transparent 70%)`,
-          animation: "auth-glow 5s ease-in-out infinite",
-        }}
-      />
+      {/* the eagle and the lion, edge to edge (the middle of each picture sits behind the card) */}
+      <AuthScene scene={SCENES.day} className="dark:hidden" />
+      <AuthScene scene={SCENES.night} className="hidden dark:block" />
 
       {/* top bar */}
       <header className="flex min-h-16 items-center justify-between gap-4 px-6 pt-5 md:px-10">
-        <span className="flex items-center gap-2.5">
-          {/* an ivory chip with a gold edge keeps the maroon mark visible on burgundy */}
-          <span className="grid place-items-center rounded-lg bg-[#fff8ec] p-1 ring-1 ring-[#c9a227]/60 dark:bg-transparent dark:p-0 dark:ring-0">
+        <span className="flex items-center gap-3">
+          {/* an ivory tile keeps the maroon mark visible on either picture */}
+          <span className="grid place-items-center rounded-xl bg-[#fffaf3] p-1.5 shadow-[0_4px_14px_rgba(120,90,30,0.18)] ring-1 ring-[#e6d3a8] dark:shadow-[0_4px_14px_rgba(0,0,0,0.4)] dark:ring-0">
             <EaglelionMark height={30} />
           </span>
-          <span className="text-11 font-semibold tracking-[0.3em] text-[#e3c46a] uppercase dark:text-primary">
-            Eaglelion
+          <span className="text-13 font-semibold tracking-[0.3em] uppercase">
+            <span className="text-[#3d3020] dark:text-[#f5efe6]">Eagle</span>
+            <span className="text-[#b8892a] dark:text-[#d9ae4a]">lion</span>
           </span>
         </span>
-        {topRight && <div className="min-w-0 truncate text-13 text-[#f3e6c8] dark:text-secondary">{topRight}</div>}
+        {topRight && <div className="min-w-0 truncate text-13 text-[#4a3b28] dark:text-[#f3e6c8]">{topRight}</div>}
       </header>
 
-      {/* the card */}
+      {/* the card; in dark mode its submit button is gold */}
       <main className="flex flex-1 items-center justify-center overflow-y-auto px-4 py-8">
         <div
-          className="relative w-full max-w-[28rem] overflow-hidden rounded-3xl border border-[#c9a227]/50 bg-[#fffaf3] px-6 py-8 shadow-[0_30px_80px_rgba(20,0,6,0.6)] backdrop-blur-xl sm:px-10 sm:py-10 dark:border-subtle dark:bg-surface-1/80 dark:shadow-raised-200"
+          className="relative w-full max-w-[28rem] overflow-hidden rounded-3xl border border-[#e6d3a8] bg-[#fdf9f3] px-6 py-8 shadow-[0_24px_60px_rgba(120,90,30,0.22)] sm:px-10 sm:py-10 dark:border-[#c9a227]/45 dark:bg-[#120d10]/92 dark:shadow-[0_30px_80px_rgba(0,0,0,0.6)] dark:[&_button[type=submit]:not(:disabled)]:bg-[linear-gradient(180deg,#e2c06a,#b98d2e)] dark:[&_button[type=submit]:not(:disabled)]:text-[#1a1208] dark:[&_button[type=submit]:not(:disabled):hover]:brightness-110"
           style={{ animation: "auth-rise 0.6s ease-out both" }}
         >
           <span
@@ -96,8 +251,8 @@ export function EaglelionAuthShell(props: Props) {
           />
           <div className="mb-6 flex justify-center">
             <span
-              className="grid h-16 w-16 place-items-center rounded-2xl border"
-              style={{ borderColor: rgb(BRAND.gold, 0.3), background: rgb(BRAND.maroon, 0.08) }}
+              className="grid h-16 w-16 place-items-center rounded-2xl border shadow-[0_4px_14px_rgba(120,90,30,0.15)] dark:shadow-none"
+              style={{ borderColor: rgb(BRAND.gold, 0.35), background: rgb(BRAND.sand, 0.18) }}
             >
               <EaglelionMark height={44} />
             </span>
@@ -106,8 +261,10 @@ export function EaglelionAuthShell(props: Props) {
         </div>
       </main>
 
-      <footer className="px-4 pb-5 text-center text-11 text-[#e3c46a]/80 dark:text-tertiary">
-        © {new Date().getFullYear()} Eaglelion System Group · The eagle&apos;s sight, the lion&apos;s strength
+      <footer className="flex items-center justify-center gap-4 px-4 pb-5 text-center text-12 text-[#3d3020] dark:text-[#e9dfd0]">
+        <span aria-hidden className="hidden h-px w-16 bg-current opacity-40 sm:block" />
+        <span>© {new Date().getFullYear()} Eaglelion System Group. All rights reserved.</span>
+        <span aria-hidden className="hidden h-px w-16 bg-current opacity-40 sm:block" />
       </footer>
     </div>
   );
