@@ -11,6 +11,7 @@ from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.release import ProjectReleaseChangelogSerializer, ProjectReleaseWriteSerializer
 from plane.db.models import Issue, ProjectRelease, ProjectReleaseIssue, ProjectReleaseLabel
 from plane.utils.exception_logger import log_exception
+from plane.utils.permissions.work_items import is_project_admin, project_admin_denied_response
 
 from .. import BaseAPIView
 from .helpers import (
@@ -214,6 +215,8 @@ class IssueReleaseEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, issue_id):
         """Replace the releases of a work item with `release_ids` (a work item can be in several releases)."""
+        if not is_project_admin(request.user, slug, project_id):
+            return project_admin_denied_response()
         get_project_with_releases(slug, project_id)
         issue = Issue.issue_objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).first()
         if issue is None:

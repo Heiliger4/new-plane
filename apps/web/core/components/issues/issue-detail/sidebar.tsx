@@ -25,6 +25,7 @@ import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 // hooks
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
+import { useCanSetWorkItemDates, useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { useProjectEstimates } from "@/hooks/store/estimates";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
@@ -64,6 +65,12 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
   const cannotMove = !isEditable || !canMoveWorkItems;
   const cannotEdit = !isEditable || !canCreateWorkItems;
+  // project admins set start and due dates whatever their teamspace allows
+  const canSetDates = useCanSetWorkItemDates(workspaceSlug, projectId);
+  const cannotSetDates = !isEditable || !canSetDates;
+  // only project admins set modules and releases
+  const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
+  const cannotAdminEdit = !isEditable || !isProjectAdmin;
   const { getStateById } = useProjectState();
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
@@ -150,7 +157,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                   })
                 }
                 maxDate={maxDate ?? undefined}
-                disabled={cannotEdit}
+                disabled={cannotSetDates}
                 buttonVariant="transparent-with-text"
                 className="group w-full grow"
                 buttonContainerClassName="w-full text-left h-7.5"
@@ -171,7 +178,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                     })
                   }
                   minDate={minDate ?? undefined}
-                  disabled={cannotEdit}
+                  disabled={cannotSetDates}
                   buttonVariant="transparent-with-text"
                   className="group w-full grow"
                   buttonContainerClassName="w-full text-left h-7.5"
@@ -215,7 +222,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                   projectId={projectId}
                   issueId={issueId}
                   issueOperations={issueOperations}
-                  disabled={!isEditable}
+                  disabled={cannotAdminEdit}
                 />
               </SidebarPropertyListItem>
             )}
@@ -226,7 +233,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                   workspaceSlug={workspaceSlug}
                   projectId={projectId}
                   issueId={issueId}
-                  disabled={!isEditable}
+                  disabled={cannotAdminEdit}
                 />
               </SidebarPropertyListItem>
             )}

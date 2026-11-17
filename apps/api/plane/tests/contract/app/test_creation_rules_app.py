@@ -27,6 +27,7 @@ def no_background_tasks():
         mock.patch("plane.db.mixins.soft_delete_related_objects.delay"),
         mock.patch("plane.app.views.issue.base.issue_activity.delay"),
         mock.patch("plane.app.views.issue.base.model_activity.delay"),
+        mock.patch("plane.app.views.module.issue.issue_activity.delay"),
     ):
         yield
 
@@ -178,6 +179,117 @@ class TestWorkItemCreationByTeamspace:
         assert engineer.patch(self.issues_url(project, issue.id), identity_only, format="json").status_code == 403
         renamed = {"id": str(issue.id), "project_id": str(project.id), "name": "Renamed"}
         assert engineer.patch(self.issues_url(project, issue.id), renamed, format="json").status_code == 403
+
+    @pytest.mark.django_db
+    def test_project_admins_set_dates_whatever_their_teamspace(self, workspace, project, state):
+        """A project admin who is only a workspace member sets start and due dates; the rest follows the teamspace."""
+        viewers = GlobalTeam.objects.create(
+            workspace=workspace, name="Stakeholders", can_create_work_items=False, can_move_work_items=False
+        )
+        lead_user = make_member(workspace, "lead")
+        ProjectMember.objects.create(project=project, member=lead_user, role=20)
+        GlobalTeamMember.objects.create(workspace=workspace, team=viewers, member=lead_user)
+        lead = client_for(lead_user)
+        issue = Issue.objects.create(name="Task", project=project, workspace=workspace, state=state)
+
+        dates = {"id": str(issue.id), "start_date": "2026-11-20", "target_date": "2026-11-27"}
+        assert lead.patch(self.issues_url(project, issue.id), dates, format="json").status_code == 204
+        issue.refresh_from_db()
+        assert str(issue.start_date) == "2026-11-20" and str(issue.target_date) == "2026-11-27"
+        cleared = {"start_date": None, "target_date": None}
+        assert lead.patch(self.issues_url(project, issue.id), cleared, format="json").status_code == 204
+        issue.refresh_from_db()
+        assert issue.start_date is None and issue.target_date is None
+        # everything else still follows their (view only) teamspace, alone or alongside dates
+        for change in (
+            {"priority": "high"},
+            {"name": "Renamed"},
+            {"estimate_point": None},
+            {"start_date": "2026-11-20", "priority": "high"},
+        ):
+            assert lead.patch(self.issues_url(project, issue.id), change, format="json").status_code == 403
+        done = State.objects.create(name="Done", project=project, group="completed")
+        moved = lead.patch(self.issues_url(project, issue.id), {"state_id": str(done.id)}, format="json")
+        assert moved.status_code == 403
+
+        # and on the timeline
+        url = f"/api/workspaces/{workspace.slug}/projects/{project.id}/issue-dates/"
+        updates = {"updates": [{"id": str(issue.id), "start_date": "2026-12-01", "target_date": "2026-12-05"}]}
+        assert lead.post(url, updates, format="json").status_code == 200
+        issue.refresh_from_db()
+        assert str(issue.start_date) == "2026-12-01" and str(issue.target_date) == "2026-12-05"
+
+    @pytest.mark.django_db
+    def test_project_members_dates_follow_their_teamspace(self, workspace, project, state):
+        """Only project admins get dates: a project member in a "move only" teamspace still can't set them."""
+        movers = GlobalTeam.objects.create(workspace=workspace, name="Frontend", can_create_work_items=False)
+        engineer = client_for(join(project, make_member(workspace, "frontend"), movers))
+        issue = Issue.objects.create(name="Task", project=project, workspace=workspace, state=state)
+        assert (
+            engineer.patch(self.issues_url(project, issue.id), {"start_date": "2026-11-20"}, format="json").status_code
+            == 403
+        )
+        url = f"/api/workspaces/{workspace.slug}/projects/{project.id}/issue-dates/"
+        updates = {"updates": [{"id": str(issue.id), "start_date": "2026-11-20", "target_date": "2026-11-27"}]}
+        assert engineer.post(url, updates, format="json").status_code == 403
+        # a project admin elsewhere is not an admin here
+        other = Project.objects.create(name="Other", identifier="OTH", workspace=workspace)
+        lead_user = make_member(workspace, "lead")
+        ProjectMember.objects.create(project=other, member=lead_user, role=20)
+        ProjectMember.objects.create(project=project, member=lead_user, role=15)
+        GlobalTeamMember.objects.create(workspace=workspace, team=movers, member=lead_user)
+        assert (
+            client_for(lead_user)
+            .patch(self.issues_url(project, issue.id), {"target_date": "2026-11-27"}, format="json")
+            .status_code
+            == 403
+        )
+
+    @pytest.mark.django_db
+    def test_only_project_admins_set_modules_and_releases(self, workspace, project, state):
+        """Project admins (even only workspace members) set them; project members, whatever their teamspace, don't."""
+        from plane.db.models import Module, ProjectRelease
+
+        builders = GlobalTeam.objects.create(workspace=workspace, name="Backend", can_create_work_items=True)
+        viewers = GlobalTeam.objects.create(
+            workspace=workspace, name="Stakeholders", can_create_work_items=False, can_move_work_items=False
+        )
+        member = client_for(join(project, make_member(workspace, "backend"), builders))
+        lead_user = make_member(workspace, "lead")
+        ProjectMember.objects.create(project=project, member=lead_user, role=20)
+        GlobalTeamMember.objects.create(workspace=workspace, team=viewers, member=lead_user)
+        lead = client_for(lead_user)
+        project.release_view = True
+        project.save()
+        issue = Issue.objects.create(name="Task", project=project, workspace=workspace, state=state)
+        module = Module.objects.create(name="Sprint", project=project, workspace=workspace)
+        release = ProjectRelease.objects.create(project=project, workspace=workspace, name="v1.0.0")
+        base = f"/api/workspaces/{workspace.slug}/projects/{project.id}/issues/{issue.id}"
+        in_module = {"modules": [str(module.id)], "removed_modules": []}
+        in_release = {"release_ids": [str(release.id)]}
+
+        # a project member can edit the work item, but not these
+        assert member.patch(f"{base}/", {"name": "Renamed"}, format="json").status_code == 204
+        refused = member.post(f"{base}/modules/", in_module, format="json")
+        assert refused.status_code == 403 and "project admins" in refused.data["error"]
+        assert member.post(f"{base}/releases/", in_release, format="json").status_code == 403
+
+        # a project admin in a view only teamspace can
+        assert lead.post(f"{base}/modules/", in_module, format="json").status_code == 201
+        assert lead.post(f"{base}/releases/", in_release, format="json").status_code in (200, 201)
+
+    @pytest.mark.django_db
+    def test_whoever_creates_a_work_item_puts_it_in_modules(self, workspace, project, state):
+        from plane.db.models import Module
+
+        builders = GlobalTeam.objects.create(workspace=workspace, name="Backend", can_create_work_items=True)
+        member_user = join(project, make_member(workspace, "backend"), builders)
+        issue = Issue.objects.create(name="Mine", project=project, workspace=workspace, state=state)
+        Issue.objects.filter(pk=issue.pk).update(created_by=member_user)
+        module = Module.objects.create(name="Sprint", project=project, workspace=workspace)
+        url = f"/api/workspaces/{workspace.slug}/projects/{project.id}/issues/{issue.id}/modules/"
+        in_module = {"modules": [str(module.id)], "removed_modules": []}
+        assert client_for(member_user).post(url, in_module, format="json").status_code == 201
 
     @pytest.mark.django_db
     def test_admins_always_can_create(self, workspace, project, state, session_client):

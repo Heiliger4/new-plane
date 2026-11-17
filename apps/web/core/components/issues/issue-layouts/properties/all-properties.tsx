@@ -32,6 +32,7 @@ import { useProjectEstimates } from "@/hooks/store/estimates";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useLabel } from "@/hooks/store/use-label";
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
+import { useCanSetWorkItemDates, useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useAppRouter } from "@/hooks/use-app-router";
@@ -79,6 +80,12 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
   const cannotMove = isReadOnly || !canMoveWorkItems;
   const cannotEdit = isReadOnly || !canCreateWorkItems;
+  // project admins set start and due dates whatever their teamspace allows
+  const canSetDates = useCanSetWorkItemDates(workspaceSlug?.toString(), issue.project_id);
+  const cannotSetDates = isReadOnly || !canSetDates;
+  // only project admins set modules and releases
+  const isProjectAdmin = useIsProjectAdmin(workspaceSlug?.toString(), issue.project_id);
+  const cannotAdminEdit = isReadOnly || !isProjectAdmin;
 
   // derived values
   const stateDetails = getStateById(issue.state_id);
@@ -257,7 +264,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
               shouldHighlightIssueDueDate(issue.target_date, stateDetails?.group) ? "text-danger-primary" : ""
             }
             clearIconClassName="text-primary!"
-            disabled={cannotEdit}
+            disabled={cannotSetDates}
             renderByDefault={isMobile}
             showTooltip
             renderPlaceholder={false}
@@ -282,7 +289,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             icon={<StartDatePropertyIcon className="h-3 w-3 flex-shrink-0" />}
             buttonVariant={issue.start_date ? "border-with-text" : "border-without-text"}
             optionsClassName="z-10"
-            disabled={cannotEdit}
+            disabled={cannotSetDates}
             renderByDefault={isMobile}
             showTooltip
             labelClassName="text-caption-sm-regular"
@@ -310,7 +317,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             }
             clearIconClassName="text-primary!"
             optionsClassName="z-10"
-            disabled={cannotEdit}
+            disabled={cannotSetDates}
             renderByDefault={isMobile}
             showTooltip
             labelClassName="text-caption-sm-regular"
@@ -352,7 +359,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
                     projectId={issue?.project_id}
                     value={issue?.module_ids ?? []}
                     onChange={handleModule}
-                    disabled={isReadOnly}
+                    disabled={cannotAdminEdit}
                     renderByDefault={isMobile}
                     multiple
                     buttonVariant="border-with-text"
@@ -372,7 +379,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
                     workspaceSlug={workspaceSlug.toString()}
                     projectId={issue.project_id}
                     issueId={issue.id}
-                    disabled={isReadOnly}
+                    disabled={cannotAdminEdit}
                     variant="compact"
                   />
                 </div>

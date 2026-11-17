@@ -31,11 +31,10 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.utils.permissions.work_items import (
     can_create_work_items,
-    can_move_work_items,
+    can_set_work_item_dates,
     create_denied_response,
     edit_denied_response,
-    is_move_only,
-    move_denied_response,
+    work_item_update_denied,
 )
 from plane.app.serializers import (
     IssueCreateSerializer,
@@ -636,11 +635,9 @@ class IssueViewSet(BaseViewSet):
         queryset = self.apply_annotations(queryset)
 
         skip_activity = request.data.pop("skip_activity", False)
-        if is_move_only(request.data):
-            if not can_move_work_items(request.user, workspace_slug=slug):
-                return move_denied_response()
-        elif not can_create_work_items(request.user, workspace_slug=slug):
-            return edit_denied_response()
+        denied = work_item_update_denied(request.user, slug, project_id, request.data)
+        if denied:
+            return denied
         is_description_update = request.data.get("description_html") is not None
 
         issue = (
@@ -1140,7 +1137,8 @@ class IssueBulkUpdateDateEndpoint(BaseAPIView):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id):
-        if not can_create_work_items(request.user, workspace_slug=slug):
+        # only start and due dates change here (dragging on the timeline)
+        if not can_set_work_item_dates(request.user, slug, project_id):
             return edit_denied_response()
         updates = request.data.get("updates", [])
 

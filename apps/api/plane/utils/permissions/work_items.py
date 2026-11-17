@@ -2,7 +2,9 @@
 What people may do with work items. Each global teamspace (Frontend, Backend...) sets one of three levels for its
 people: create and edit (which includes moving), move only (change the state and the assignees, reorder; not create,
 edit or delete), or view only. Workspace admins can always do everything. Separately, a teamspace may decide intake
-(accept or decline intake work items) in the projects it works on; project and workspace admins always can.
+(accept or decline intake work items) in the projects it works on; project and workspace admins always can. Project
+admins may also set start and due dates in their projects whatever their teamspace allows, and only they (and
+workspace admins) set a work item's modules and releases.
 """
 
 # Third party imports
@@ -16,10 +18,13 @@ ADMIN = 20
 
 # What "moving" a work item may change: its state (a column on the board), its position and who it is assigned to
 MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids"}
+# What a project admin may change in their project whatever their teamspace allows
+DATE_FIELDS = {"start_date", "target_date"}
 # Identity the board sends along with a move (dragging a card); read-only, so they change nothing
 IDENTITY_FIELDS = {"id", "project_id"}
 
 CREATE_DENIED = "Your teamspace can't create work items. Ask an admin to allow it in Settings > Teamspaces."
+PROJECT_ADMIN_DENIED = "Only project admins can change a work item's modules or releases."
 EDIT_DENIED = "Your teamspace can only move work items (change their state, assignees or order), not edit them."
 MOVE_DENIED = "Your teamspace can only view work items. Ask an admin to change it in Settings > Teamspaces."
 
@@ -80,21 +85,57 @@ def intake_project_ids(user, workspace_slug):
     }
 
 
-def can_decide_intake(user, workspace_slug, project_id):
-    """Accept or decline intake work items: workspace and project admins, and teamspaces that decide intake."""
+def is_project_admin(user, workspace_slug, project_id):
+    """Admin of the project, or of the workspace (who can do everything)."""
     from plane.db.models import ProjectMember
 
     if is_workspace_admin(user, workspace_slug=workspace_slug):
         return True
-    if ProjectMember.objects.filter(
+    return ProjectMember.objects.filter(
         member=user, project_id=project_id, workspace__slug=workspace_slug, is_active=True, role=ADMIN
-    ).exists():
+    ).exists()
+
+
+def work_item_update_denied(user, workspace_slug, project_id, data):
+    """
+    The refusal for a work item update the person's teamspace doesn't allow, or None when it's allowed. Project admins
+    set start and due dates whatever their teamspace; the rest of the update follows the teamspace.
+    """
+    changes = set(data.keys()) - IDENTITY_FIELDS if data else set()
+    if changes & DATE_FIELDS and is_project_admin(user, workspace_slug, project_id):
+        changes -= DATE_FIELDS
+        if not changes:
+            return None
+    if changes and changes <= MOVE_FIELDS:
+        if not can_move_work_items(user, workspace_slug=workspace_slug):
+            return move_denied_response()
+    elif not can_create_work_items(user, workspace_slug=workspace_slug):
+        return edit_denied_response()
+    return None
+
+
+def can_set_work_item_dates(user, workspace_slug, project_id):
+    """Start and due dates: whoever may edit work items, and project admins in their projects."""
+    return can_create_work_items(user, workspace_slug=workspace_slug) or is_project_admin(
+        user, workspace_slug, project_id
+    )
+
+
+def can_decide_intake(user, workspace_slug, project_id):
+    """Accept or decline intake work items: workspace and project admins, and teamspaces that decide intake."""
+    if is_workspace_admin(user, workspace_slug=workspace_slug):
+        return True
+    if is_project_admin(user, workspace_slug, project_id):
         return True
     return str(project_id) in intake_project_ids(user, workspace_slug)
 
 
 def create_denied_response():
     return Response({"error": CREATE_DENIED}, status=status.HTTP_403_FORBIDDEN)
+
+
+def project_admin_denied_response():
+    return Response({"error": PROJECT_ADMIN_DENIED}, status=status.HTTP_403_FORBIDDEN)
 
 
 def edit_denied_response():

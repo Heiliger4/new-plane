@@ -29,6 +29,7 @@ import { Rocket } from "lucide-react";
 import { IssueTimeTrackingCard } from "@/components/performance/issue-detail/issue-time-tracking-card";
 // helpers
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
+import { useCanSetWorkItemDates, useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
@@ -63,6 +64,12 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
   const cannotMove = disabled || !canMoveWorkItems;
   const cannotEdit = disabled || !canCreateWorkItems;
+  // project admins set start and due dates whatever their teamspace allows
+  const canSetDates = useCanSetWorkItemDates(workspaceSlug, projectId);
+  const cannotSetDates = disabled || !canSetDates;
+  // only project admins set modules and releases
+  const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
+  const cannotAdminEdit = disabled || !isProjectAdmin;
   // derived values
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
@@ -153,7 +160,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             placeholder={t("issue.add.start_date")}
             buttonVariant="transparent-with-text"
             maxDate={maxDate ?? undefined}
-            disabled={cannotEdit}
+            disabled={cannotSetDates}
             className="group w-full grow"
             buttonContainerClassName="w-full text-left h-7.5"
             buttonClassName={`text-body-xs-medium ${issue?.start_date ? "" : "text-placeholder"}`}
@@ -174,7 +181,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               placeholder={t("issue.add.due_date")}
               buttonVariant="transparent-with-text"
               minDate={minDate ?? undefined}
-              disabled={cannotEdit}
+              disabled={cannotSetDates}
               className="group w-full grow"
               buttonContainerClassName="w-full text-left h-7.5"
               buttonClassName={cn("text-body-xs-medium", {
@@ -215,7 +222,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               projectId={projectId}
               issueId={issueId}
               issueOperations={issueOperations}
-              disabled={disabled}
+              disabled={cannotAdminEdit}
             />
           </SidebarPropertyListItem>
         )}
@@ -226,7 +233,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               workspaceSlug={workspaceSlug}
               projectId={projectId}
               issueId={issueId}
-              disabled={disabled}
+              disabled={cannotAdminEdit}
             />
           </SidebarPropertyListItem>
         )}
