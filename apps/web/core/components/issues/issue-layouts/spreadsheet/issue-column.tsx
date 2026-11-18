@@ -7,18 +7,17 @@ import type { IIssueDisplayProperties, TIssue } from "@plane/types";
 import { SPREADSHEET_COLUMNS } from "../utils";
 // components
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
+import { useCanSetWorkItemDates, useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { shouldRenderColumn } from "@/helpers/issue-filter.helper";
 import { WithDisplayPropertiesHOC } from "../properties/with-display-properties-HOC";
 
 // columns a "move only" teamspace may change; the other editable ones need "create and edit"
 const MOVE_COLUMNS = new Set<keyof IIssueDisplayProperties>(["state", "assignee"]);
-const EDIT_COLUMNS = new Set<keyof IIssueDisplayProperties>([
-  "priority",
-  "start_date",
-  "due_date",
-  "estimate",
-  "labels",
-]);
+const EDIT_COLUMNS = new Set<keyof IIssueDisplayProperties>(["priority", "estimate", "labels"]);
+// only project admins set these
+const PROJECT_ADMIN_COLUMNS = new Set<keyof IIssueDisplayProperties>(["modules", "releases"]);
+// project admins set these whatever their teamspace allows
+const DATE_COLUMNS = new Set<keyof IIssueDisplayProperties>(["start_date", "due_date"]);
 
 type Props = {
   displayProperties: IIssueDisplayProperties;
@@ -36,10 +35,14 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
   const { workspaceSlug } = useParams();
   // what the person's teamspace may not change is shown read-only instead of failing when saved
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
+  const canSetDates = useCanSetWorkItemDates(workspaceSlug?.toString(), issueDetail.project_id);
+  const isProjectAdmin = useIsProjectAdmin(workspaceSlug?.toString(), issueDetail.project_id);
   const isDisabled =
     disableUserActions ||
     (MOVE_COLUMNS.has(property) && !canMoveWorkItems) ||
-    (EDIT_COLUMNS.has(property) && !canCreateWorkItems);
+    (EDIT_COLUMNS.has(property) && !canCreateWorkItems) ||
+    (DATE_COLUMNS.has(property) && !canSetDates) ||
+    (PROJECT_ADMIN_COLUMNS.has(property) && !isProjectAdmin);
 
   const shouldRenderProperty = shouldRenderColumn(property);
 
