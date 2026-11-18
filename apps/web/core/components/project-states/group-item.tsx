@@ -4,7 +4,7 @@ import { observer } from "mobx-react";
 // plane imports
 import { EIconSize, STATE_TRACKER_ELEMENTS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { PlusIcon, StateGroupIcon, ChevronDownIcon } from "@plane/propel/icons";
+import { PlusIcon, StateGroupIcon, ChevronDownIcon, ChevronUpIcon } from "@plane/propel/icons";
 import type { IState, TStateGroups, TStateOperationsCallbacks } from "@plane/types";
 import { cn } from "@plane/utils";
 // components
@@ -22,6 +22,10 @@ type TGroupItem = {
   stateItemClassName?: string;
   handleGroupCollapse: (groupKey: TStateGroups) => void;
   handleExpand: (groupKey: TStateGroups) => void;
+  /** moves the group one place up (-1) or down (1) in the project's order; not set where groups can't be reordered */
+  onMoveGroup?: (groupKey: TStateGroups, direction: -1 | 1) => void;
+  isFirstGroup?: boolean;
+  isLastGroup?: boolean;
 };
 
 export const GroupItem = observer(function GroupItem(props: TGroupItem) {
@@ -37,6 +41,9 @@ export const GroupItem = observer(function GroupItem(props: TGroupItem) {
     stateItemClassName,
     handleExpand,
     handleGroupCollapse,
+    onMoveGroup,
+    isFirstGroup = false,
+    isLastGroup = false,
   } = props;
   // refs
   const dropElementRef = useRef<HTMLDivElement | null>(null);
@@ -47,6 +54,7 @@ export const GroupItem = observer(function GroupItem(props: TGroupItem) {
   // derived values
   const currentStateExpanded = groupsExpanded.includes(groupKey);
   const shouldShowEmptyState = states.length === 0 && currentStateExpanded && !createState;
+  const toggleGroup = () => (currentStateExpanded ? handleGroupCollapse(groupKey) : handleExpand(groupKey));
 
   return (
     <div
@@ -54,11 +62,13 @@ export const GroupItem = observer(function GroupItem(props: TGroupItem) {
       ref={dropElementRef}
     >
       <div className="flex items-center justify-between gap-2">
-        <div
-          className="flex w-full cursor-pointer items-center py-1"
-          onClick={() => (!currentStateExpanded ? handleExpand(groupKey) : handleGroupCollapse(groupKey))}
+        <button
+          type="button"
+          aria-expanded={currentStateExpanded}
+          className="flex w-full cursor-pointer items-center py-1 text-left"
+          onClick={toggleGroup}
         >
-          <div
+          <span
             className={cn(
               "flex h-5 w-5 flex-shrink-0 items-center justify-center overflow-hidden rounded-sm transition-all",
               {
@@ -68,12 +78,36 @@ export const GroupItem = observer(function GroupItem(props: TGroupItem) {
             )}
           >
             <ChevronDownIcon className="h-4 w-4" />
-          </div>
-          <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center overflow-hidden rounded-sm">
+          </span>
+          <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center overflow-hidden rounded-sm">
             <StateGroupIcon stateGroup={groupKey} size={EIconSize.XL} />
+          </span>
+          <span className="px-1 text-14 font-medium text-secondary">{t(`workspace_projects.state.${groupKey}`)}</span>
+        </button>
+        {isEditable && onMoveGroup && (
+          <div className="flex flex-shrink-0 items-center">
+            <button
+              type="button"
+              aria-label="Move group up"
+              title="Move up"
+              className="flex h-6 w-6 items-center justify-center rounded-sm text-tertiary transition-colors hover:bg-layer-1 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              onClick={() => onMoveGroup(groupKey, -1)}
+              disabled={isFirstGroup}
+            >
+              <ChevronUpIcon className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Move group down"
+              title="Move down"
+              className="flex h-6 w-6 items-center justify-center rounded-sm text-tertiary transition-colors hover:bg-layer-1 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              onClick={() => onMoveGroup(groupKey, 1)}
+              disabled={isLastGroup}
+            >
+              <ChevronDownIcon className="h-4 w-4" />
+            </button>
           </div>
-          <div className="px-1 text-14 font-medium text-secondary capitalize">{groupKey}</div>
-        </div>
+        )}
         <button
           type="button"
           data-ph-element={STATE_TRACKER_ELEMENTS.STATE_GROUP_ADD_BUTTON}

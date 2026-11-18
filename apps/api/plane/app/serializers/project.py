@@ -10,6 +10,7 @@ from django.db.models import Max
 from plane.app.serializers.workspace import WorkspaceLiteSerializer
 from plane.app.serializers.user import UserLiteSerializer, UserAdminLiteSerializer
 from plane.db.models import (
+    StateGroup,
     Project,
     ProjectMember,
     ProjectMemberInvite,
@@ -76,6 +77,13 @@ class ProjectSerializer(BaseSerializer):
         # Teamspaces cannot be turned off once enabled: teamspaces, their pages and views would be orphaned.
         if self.instance is not None and self.instance.teamspace_view and not value:
             raise serializers.ValidationError("Teamspaces cannot be disabled once they have been enabled.")
+        return value
+
+    def validate_state_group_order(self, value):
+        """A reordering of the state groups: each group once, triage left out."""
+        groups = [group for group in StateGroup.values if group != StateGroup.TRIAGE.value]
+        if not isinstance(value, list) or sorted(value) != sorted(groups):
+            raise serializers.ValidationError(f"List every state group once: {', '.join(groups)}.")
         return value
 
     def validate(self, data):

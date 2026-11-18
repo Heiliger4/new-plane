@@ -2,10 +2,9 @@ import { set, groupBy } from "lodash-es";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 // plane imports
-import { STATE_GROUPS } from "@plane/constants";
-import type { IIntakeState, IState } from "@plane/types";
+import type { IIntakeState, IState, TStateGroups } from "@plane/types";
 // helpers
-import { sortStates } from "@plane/utils";
+import { getOrderedStateGroups, sortStates } from "@plane/utils";
 // plane web
 import { ProjectStateService } from "@/services/project/project-state.service";
 import type { RootStore } from "@/store/root.store";
@@ -25,6 +24,7 @@ export interface IStateStore {
   getStateById: (stateId: string | null | undefined) => IState | undefined;
   getIntakeStateById: (intakeStateId: string | null | undefined) => IIntakeState | undefined;
   getProjectStates: (projectId: string | null | undefined) => IState[] | undefined;
+  getStateGroupOrder: (projectId: string | null | undefined) => TStateGroups[] | undefined;
   getProjectIntakeState: (projectId: string | null | undefined) => IIntakeState | undefined;
   getProjectStateIds: (projectId: string | null | undefined) => string[] | undefined;
   getProjectIntakeStateIds: (projectId: string | null | undefined) => string[] | undefined;
@@ -105,7 +105,10 @@ export class StateStore implements IStateStore {
     const projectId = this.router.projectId;
     const workspaceSlug = this.router.workspaceSlug || "";
     if (!projectId || !(this.fetchedMap[projectId] || this.fetchedMap[workspaceSlug])) return;
-    return sortStates(Object.values(this.stateMap).filter((state) => state.project_id === projectId));
+    return sortStates(
+      Object.values(this.stateMap).filter((state) => state.project_id === projectId),
+      this.getStateGroupOrder(projectId)
+    );
   }
 
   /**
@@ -117,8 +120,8 @@ export class StateStore implements IStateStore {
     // First group the existing states
     const groupedStates = groupBy(this.projectStates, "group") as Record<string, IState[]>;
 
-    // Ensure all STATE_GROUPS are present
-    const allGroups = Object.keys(STATE_GROUPS).reduce(
+    // Every group, in the project's order
+    const allGroups = getOrderedStateGroups(this.getStateGroupOrder(this.router.projectId)).reduce(
       (acc, group) => ({
         // oxlint-disable-next-line oxc/no-accumulating-spread
         ...acc,
@@ -156,8 +159,15 @@ export class StateStore implements IStateStore {
   getProjectStates = computedFn((projectId: string | null | undefined) => {
     const workspaceSlug = this.router.workspaceSlug || "";
     if (!projectId || !(this.fetchedMap[projectId] || this.fetchedMap[workspaceSlug])) return;
-    return sortStates(Object.values(this.stateMap).filter((state) => state.project_id === projectId));
+    return sortStates(
+      Object.values(this.stateMap).filter((state) => state.project_id === projectId),
+      this.getStateGroupOrder(projectId)
+    );
   });
+
+  /** the project's saved state group order (empty or missing is the standard order) */
+  getStateGroupOrder = (projectId: string | null | undefined) =>
+    projectId ? this.rootStore.projectRoot.project.getProjectById(projectId)?.state_group_order : undefined;
 
   /**
    * Returns the intake state for a project by projectId

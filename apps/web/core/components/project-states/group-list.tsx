@@ -14,6 +14,8 @@ type TGroupList = {
   groupListClassName?: string;
   groupItemClassName?: string;
   stateItemClassName?: string;
+  /** saves the project's state group order with `groupKey` moved one place; leave out where groups can't be reordered */
+  onMoveGroup?: (groupKey: TStateGroups, direction: -1 | 1) => void;
 };
 
 export const GroupList = observer(function GroupList(props: TGroupList) {
@@ -25,6 +27,7 @@ export const GroupList = observer(function GroupList(props: TGroupList) {
     groupListClassName,
     groupItemClassName,
     stateItemClassName,
+    onMoveGroup,
   } = props;
   // states
   const [groupsExpanded, setGroupsExpanded] = useState<Partial<TStateGroups>[]>([
@@ -55,7 +58,7 @@ export const GroupList = observer(function GroupList(props: TGroupList) {
   };
   return (
     <div className={cn("space-y-5", groupListClassName)}>
-      {Object.entries(groupedStates).map(([key, value]) => {
+      {Object.entries(groupedStates).map(([key, value], index, groups) => {
         const groupKey = key as TStateGroups;
         const groupStates = value;
         return (
@@ -72,6 +75,9 @@ export const GroupList = observer(function GroupList(props: TGroupList) {
             handleExpand={handleExpand}
             groupItemClassName={groupItemClassName}
             stateItemClassName={stateItemClassName}
+            onMoveGroup={onMoveGroup}
+            isFirstGroup={index === 0}
+            isLastGroup={index === groups.length - 1}
           />
         );
       })}

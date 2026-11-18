@@ -42,7 +42,7 @@ import type {
 import { EIssuesStoreType } from "@plane/types";
 // plane ui
 import { Avatar } from "@plane/ui";
-import { renderFormattedDate, getFileURL } from "@plane/utils";
+import { renderFormattedDate, getFileURL, getOrderedStateGroups } from "@plane/utils";
 // store
 import { store } from "@/lib/store-context";
 import { ISSUE_FILTER_DEFAULT_DATA } from "@/store/issue/helpers/base-issues.store";
@@ -249,10 +249,12 @@ const getStateColumns = ({ projectId }: TGetColumns): IGroupByColumn[] | undefin
   }));
 };
 
-const getStateGroupColumns = (): IGroupByColumn[] => {
-  const stateGroups = STATE_GROUPS;
+const getStateGroupColumns = ({ projectId }: TGetColumns): IGroupByColumn[] => {
+  // in the project's order (the standard order across projects)
+  const { getStateGroupOrder } = store.state;
+  const stateGroups = getOrderedStateGroups(getStateGroupOrder(projectId)).map((group) => STATE_GROUPS[group]);
   // map state groups to group by columns
-  return Object.values(stateGroups).map((stateGroup) => ({
+  return stateGroups.map((stateGroup) => ({
     id: stateGroup.key,
     name: stateGroup.label,
     icon: (
