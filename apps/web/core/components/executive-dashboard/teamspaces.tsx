@@ -1,11 +1,18 @@
 import { Fragment, useState } from "react";
+import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
 import { AlertTriangle, ArrowRight, Ban, ChevronRight, Crown, Timer, Users } from "lucide-react";
 // plane imports
 import { PriorityIcon, StateGroupIcon } from "@plane/propel/icons";
-import type { IDashboardTeamspace, IDashboardWorkload, IDashboardWorkloadRow, IGlobalTeam } from "@plane/types";
+import type {
+  IDashboardProjectItems,
+  IDashboardTeamspace,
+  IDashboardWorkload,
+  IDashboardWorkloadRow,
+  IGlobalTeam,
+} from "@plane/types";
 import { CustomSelect } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 // components
@@ -25,10 +32,153 @@ import {
   Pill,
   RiskBadges,
   SPRINT_STATUS,
+  STAT_FILTER_LABEL,
   StatTile,
   errorMessage,
   formatCompletion,
 } from "./common";
+import type { TDashboardStatFilter } from "./common";
+
+type TProjectItem = IDashboardProjectItems["items"][number];
+
+function ProjectItemRow(props: { workspaceSlug: string; item: TProjectItem }) {
+  const { workspaceSlug, item } = props;
+  return (
+    <li>
+      <Link
+        href={`/${workspaceSlug}/browse/${item.identifier}/`}
+        className="flex items-center gap-3 rounded-md py-2 pr-2 pl-8 text-12 hover:bg-layer-1"
+      >
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-mono text-tertiary">{item.identifier}</span>{" "}
+          <span className="text-primary">{item.name}</span>
+        </span>
+        {item.assignee_ids.length > 0 ? (
+          <ButtonAvatars showTooltip userIds={item.assignee_ids} />
+        ) : (
+          <span className="text-tertiary">Unassigned</span>
+        )}
+        <span className="w-40 flex-shrink-0 truncate text-right text-tertiary">
+          {item.state_name}
+          {item.target_date ? ` · due ${renderFormattedDate(item.target_date)}` : ""}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+const inTeam = (team: IDashboardTeamspace, item: TProjectItem) =>
+  item.assignee_ids.some((id) => team.member_ids.includes(id));
+
+/**
+ * The work behind the picked stat card, grouped by teamspace: an item is a teamspace's when one of its assignees is
+ * a member (as in the teamspace counts), so an item shared across teamspaces shows under each. Unassigned items, and
+ * items whose people are in none of the project's teamspaces, come last.
+ */
+function FilteredItems(props: {
+  workspaceSlug: string;
+  projectId: string;
+  teams: IDashboardTeamspace[];
+  filter: TDashboardStatFilter;
+  onOpen: (teamId: string) => void;
+}) {
+  const { workspaceSlug, projectId, teams, filter, onOpen } = props;
+  const { data, error, mutate } = useSWR(`DASHBOARD_PROJECT_ITEMS_${projectId}_${filter}`, () =>
+    executiveDashboardService.getProjectItems(workspaceSlug, projectId, filter)
+  );
+  if (error) return <ErrorBlock message={errorMessage(error)} onRetry={() => void mutate()} />;
+  if (!data) return <LoadingBlock />;
+  if (data.total === 0) return <EmptyBlock title={`No ${STAT_FILTER_LABEL[filter]} work items in this project`} />;
+
+  const label = STAT_FILTER_LABEL[filter];
+  const outside = data.items.filter((item) => !teams.some((team) => inTeam(team, item)));
+  return (
+    <div className="space-y-2">
+      {data.total > data.items.length && (
+        <p className="text-12 text-tertiary">
+          Showing the first {data.items.length} of {data.total} {label} work items.
+        </p>
+      )}
+      <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
+        {teams.map((team) => {
+          const items = data.items.filter((item) => inTeam(team, item));
+          return items.length === 0 ? null : (
+            <TeamspaceRow
+              key={team.id}
+              team={team}
+              onOpen={() => onOpen(team.id)}
+              matching={{ label, items, workspaceSlug }}
+            />
+          );
+        })}
+        {outside.length > 0 && (
+          <GroupRow
+            title="Not in a teamspace"
+            subtitle="Unassigned, or with people in none of this project's teamspaces"
+            count={`${outside.length} ${label}`}
+            defaultOpen
+          >
+            <ItemsBody workspaceSlug={workspaceSlug} items={outside} />
+          </GroupRow>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ItemsBody(props: { workspaceSlug: string; items: TProjectItem[] }) {
+  const { workspaceSlug, items } = props;
+  return (
+    <ul className="py-1">
+      {items.map((item) => (
+        <ProjectItemRow key={item.id} workspaceSlug={workspaceSlug} item={item} />
+      ))}
+    </ul>
+  );
+}
+
+/** One collapsible row of the Teamspaces list: a teamspace, or the work that's in none of them. */
+function GroupRow(props: {
+  title: string;
+  subtitle: ReactNode;
+  count: string;
+  /** completion bar, risk badges and actions; left blank (columns kept) for work outside the teamspaces */
+  extra?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const { title, subtitle, count, extra, defaultOpen = false, children } = props;
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+  return (
+    <div className="border-b border-subtle last:border-b-0">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          aria-expanded={isOpen}
+        >
+          <ChevronRight
+            className={cn("h-4 w-4 flex-shrink-0 text-tertiary transition-transform", { "rotate-90": isOpen })}
+          />
+          <span className="min-w-0">
+            <span className="block truncate text-14 font-semibold text-primary">{title}</span>
+            <span className="flex items-center gap-1.5 text-12 text-tertiary">{subtitle}</span>
+          </span>
+        </button>
+        <span className="hidden w-28 text-right text-12 text-secondary md:block">{count}</span>
+        {extra ?? (
+          <>
+            <span className="hidden w-52 md:block" />
+            <span className="hidden w-40 lg:block" />
+            <span className="w-[8.5rem] flex-shrink-0" />
+          </>
+        )}
+      </div>
+      {isOpen && <div className="border-t border-subtle bg-layer-1/30 px-4 pb-2">{children}</div>}
+    </div>
+  );
+}
 
 function MemberLine(props: { member: IDashboardTeamspace["members"][number]; isLast: boolean }) {
   const { member, isLast } = props;
@@ -65,61 +215,57 @@ function MemberLine(props: { member: IDashboardTeamspace["members"][number]; isL
   );
 }
 
-const TeamspaceRow = observer(function TeamspaceRow(props: { team: IDashboardTeamspace; onOpen: () => void }) {
-  const { team, onOpen } = props;
-  const [isOpen, setIsOpen] = useState(false);
+const TeamspaceRow = observer(function TeamspaceRow(props: {
+  team: IDashboardTeamspace;
+  onOpen: () => void;
+  /** with a stat card picked: the team's matching items, shown (open) in place of its members */
+  matching?: { label: string; items: TProjectItem[]; workspaceSlug: string };
+}) {
+  const { team, onOpen, matching } = props;
   const { getUserDetails } = useMember();
   const lead = team.lead_id ? getUserDetails(team.lead_id) : undefined;
   const others = team.members.filter((member) => !member.is_lead);
   return (
-    <div className="border-b border-subtle last:border-b-0">
-      <div className="flex items-center gap-3 px-4 py-3">
-        <button
-          type="button"
-          onClick={() => setIsOpen((prev) => !prev)}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
-          aria-expanded={isOpen}
-        >
-          <ChevronRight
-            className={cn("h-4 w-4 flex-shrink-0 text-tertiary transition-transform", { "rotate-90": isOpen })}
-          />
-          <span className="min-w-0">
-            <span className="block truncate text-14 font-semibold text-primary">{team.name}</span>
-            <span className="flex items-center gap-1.5 text-12 text-tertiary">
-              <Crown className="h-3 w-3 text-warning-primary" />
-              {lead?.display_name ?? "No lead"} · {others.length} member{others.length === 1 ? "" : "s"}
-            </span>
+    <GroupRow
+      title={team.name}
+      subtitle={
+        <>
+          <Crown className="h-3 w-3 text-warning-primary" />
+          {lead?.display_name ?? "No lead"} · {others.length} member{others.length === 1 ? "" : "s"}
+        </>
+      }
+      count={
+        matching ? `${matching.items.length} ${matching.label}` : `${team.stats.completed}/${team.stats.total} items`
+      }
+      defaultOpen={!!matching}
+      extra={
+        <>
+          <span className="hidden w-52 md:block">
+            <CompletionBar stats={team.stats} size="sm" />
           </span>
-        </button>
-        <span className="hidden w-28 text-right text-12 text-secondary md:block">
-          {team.stats.completed}/{team.stats.total} items
-        </span>
-        <span className="hidden w-52 md:block">
-          <CompletionBar stats={team.stats} size="sm" />
-        </span>
-        <span className="hidden w-40 lg:block">
-          <RiskBadges stats={team.stats} />
-        </span>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="flex flex-shrink-0 items-center gap-1 rounded-md border border-subtle px-2.5 py-1 text-12 text-secondary hover:bg-layer-1 hover:text-primary"
-        >
-          Sprint workload <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      {isOpen && (
-        <div className="border-t border-subtle bg-layer-1/30 px-4 pb-2">
-          {team.members.length === 0 ? (
-            <p className="py-3 pl-8 text-12 text-tertiary">No members yet.</p>
-          ) : (
-            team.members.map((member, index) => (
-              <MemberLine key={member.member_id} member={member} isLast={index === team.members.length - 1} />
-            ))
-          )}
-        </div>
+          <span className="hidden w-40 lg:block">
+            <RiskBadges stats={team.stats} />
+          </span>
+          <button
+            type="button"
+            onClick={onOpen}
+            className="flex flex-shrink-0 items-center gap-1 rounded-md border border-subtle px-2.5 py-1 text-12 text-secondary hover:bg-layer-1 hover:text-primary"
+          >
+            Sprint workload <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </>
+      }
+    >
+      {matching ? (
+        <ItemsBody workspaceSlug={matching.workspaceSlug} items={matching.items} />
+      ) : team.members.length === 0 ? (
+        <p className="py-3 pl-8 text-12 text-tertiary">No members yet.</p>
+      ) : (
+        team.members.map((member, index) => (
+          <MemberLine key={member.member_id} member={member} isLast={index === team.members.length - 1} />
+        ))
       )}
-    </div>
+    </GroupRow>
   );
 });
 
@@ -156,8 +302,9 @@ export const DashboardProjectTeamspaces = observer(function DashboardProjectTeam
   workspaceSlug: string;
   projectId: string;
   onOpen: (teamId: string) => void;
+  filter?: TDashboardStatFilter | null;
 }) {
-  const { workspaceSlug, projectId, onOpen } = props;
+  const { workspaceSlug, projectId, onOpen, filter = null } = props;
   const { data, error, mutate } = useSWR(`DASHBOARD_TEAMSPACES_${workspaceSlug}`, () =>
     executiveDashboardService.getTeamspaces(workspaceSlug)
   );
@@ -170,6 +317,16 @@ export const DashboardProjectTeamspaces = observer(function DashboardProjectTeam
   if (!data) return <LoadingBlock />;
   const teams = data.teamspaces.filter((team) => team.project_id === projectId);
   const notInProject = (globalTeams?.teams ?? []).filter((team) => !team.project_ids.includes(projectId));
+  if (filter)
+    return (
+      <FilteredItems
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        teams={teams}
+        filter={filter}
+        onOpen={onOpen}
+      />
+    );
   if (teams.length === 0)
     return (
       <div className="space-y-3">

@@ -162,6 +162,10 @@ def empty_stats():
     return finish_stats(empty_raw())
 
 
+def unassigned_items(queryset):
+    return queryset.filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"), deleted_at__isnull=True)))
+
+
 # ---------------------------------------------------------------- sprints & modules
 
 
@@ -349,7 +353,8 @@ def project_detail(project):
     cycle_stats = cycle_stats_by_id([cycle.id for cycle in cycles])
     modules = list(project_modules([project.id]))
     module_stats = module_stats_by_id([module.id for module in modules])
-    project_stats = single_stats(work_items(project_id=project.id))
+    items = work_items(project_id=project.id)
+    project_stats = single_stats(items)
     sprints = [serialize_cycle(cycle, cycle_stats.get(cycle.id), now) for cycle in cycles]
     return {
         "id": str(project.id),
@@ -358,6 +363,8 @@ def project_detail(project):
         "logo_props": project.logo_props,
         "status": health(project_stats),
         "stats": project_stats,
+        # counted like "total": cancelled items are left out
+        "unassigned": unassigned_items(items).exclude(state__group=StateGroup.CANCELLED.value).count(),
         "cycles_enabled": project.cycle_view,
         "modules_enabled": project.module_view,
         "sprints": sprints,
@@ -379,6 +386,37 @@ def serialize_work_item(item):
     }
 
 
+PROJECT_ITEM_KINDS = ("completed", "in_progress", "not_started", "overdue", "blocked", "unassigned")
+
+
+def project_items(project, kind, limit=50):
+    """
+    The project's work items behind one of its stat cards (`kind` is one of PROJECT_ITEM_KINDS), counted by the same
+    rules as the card, with each item's assignees.
+    """
+    items = work_items(project_id=project.id)
+    open_items = items.exclude(state__group__in=DONE_GROUPS)
+    matching = {
+        "completed": lambda: items.filter(state__group=StateGroup.COMPLETED.value),
+        "in_progress": lambda: items.filter(state__group=StateGroup.STARTED.value),
+        "not_started": lambda: items.filter(state__group__in=(StateGroup.BACKLOG.value, StateGroup.UNSTARTED.value)),
+        "overdue": lambda: open_items.filter(target_date__lt=timezone.localdate()),
+        "blocked": lambda: open_items.annotate(is_blocked=blocked_condition()).filter(is_blocked=True),
+        "unassigned": lambda: unassigned_items(items).exclude(state__group=StateGroup.CANCELLED.value),
+    }[kind]()
+    page = list(matching.select_related("state", "project").order_by("sequence_id")[:limit])
+    assignees = defaultdict(list)
+    for issue_id, assignee_id in IssueAssignee.objects.filter(
+        issue_id__in=[item.id for item in page], deleted_at__isnull=True
+    ).values_list("issue_id", "assignee_id"):
+        assignees[issue_id].append(str(assignee_id))
+    return {
+        "kind": kind,
+        "total": matching.count(),
+        "items": [{**serialize_work_item(item), "assignee_ids": assignees[item.id]} for item in page],
+    }
+
+
 def item_breakdown(queryset, limit=25):
     """Per-assignee stats plus the overdue and blocked items, for a single sprint or module."""
     today = timezone.localdate()
@@ -388,9 +426,7 @@ def item_breakdown(queryset, limit=25):
         prefix="issue__",
         outer="issue_id",
     )
-    unassigned = single_stats(
-        queryset.filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"), deleted_at__isnull=True)))
-    )
+    unassigned = single_stats(unassigned_items(queryset))
     open_items = queryset.exclude(state__group__in=DONE_GROUPS).select_related("state", "project")
 
     def serialize_items(items):

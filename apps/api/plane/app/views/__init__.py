@@ -70,10 +70,12 @@ from .workspace.assistant import (
     CEOAssistantConversationDetailEndpoint,
     CEOAssistantConversationsEndpoint,
     CEOAssistantEndpoint,
+    CEOAssistantStopEndpoint,
 )
 from .workspace.executive_dashboard import (
     MyFeaturePermissionsEndpoint,
     DashboardProjectsEndpoint,
+    DashboardProjectItemsEndpoint,
     DashboardSprintEndpoint,
     DashboardModuleEndpoint,
     DashboardTeamspacesEndpoint,
