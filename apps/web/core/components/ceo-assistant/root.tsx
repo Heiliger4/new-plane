@@ -3,7 +3,7 @@ import useSWR from "swr";
 import { observer } from "mobx-react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
-import { ArrowUp, Lock, PanelLeft, ShieldCheck, SquarePen } from "lucide-react";
+import { ArrowUp, Lock, PanelLeft, ShieldCheck, Square, SquarePen } from "lucide-react";
 // plane imports
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
@@ -21,7 +21,8 @@ import { useUser } from "@/hooks/store/user";
 // services
 import { ceoAssistantService } from "@/services/ceo-assistant.service";
 
-type TMessage = { id: string; role: "user" | "assistant"; text: string; failed?: boolean };
+/** `stopped`: the question whose answer was stopped (it isn't saved, so it's gone after a reload). */
+type TMessage = { id: string; role: "user" | "assistant"; text: string; failed?: boolean; stopped?: boolean };
 
 const SUGGESTIONS = [
   "How are our projects doing this month?",
@@ -162,6 +163,8 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   const [isThinking, setIsThinking] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // the question being answered, so Stop can give it up
+  const pendingRef = useRef<{ requestId: string; controller: AbortController } | null>(null);
   const canUse = isLoaded && hasPermission(ASSISTANT_PERMISSION);
   const lastKey = user?.id ? lastOpenKey(workspaceSlug, user.id) : null;
 
@@ -234,22 +237,51 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   const send = async (text: string) => {
     const question = text.trim();
     if (!question || isThinking) return;
-    setMessages((prev) => [...prev, { id: newId(), role: "user", text: question }]);
+    const questionId = newId();
+    setMessages((prev) => [...prev, { id: questionId, role: "user", text: question }]);
     setDraft("");
     setIsThinking(true);
+    const pending = { requestId: `${newId()}${newId()}`, controller: new AbortController() };
+    pendingRef.current = pending;
+    const markStopped = () =>
+      setMessages((prev) =>
+        prev.map((message) => (message.id === questionId ? { ...message, stopped: true } : message))
+      );
     try {
-      const answer = await ceoAssistantService.ask(workspaceSlug, question, conversationId);
+      const answer = await ceoAssistantService.ask(workspaceSlug, question, conversationId, {
+        requestId: pending.requestId,
+        signal: pending.controller.signal,
+      });
+      if (answer.stopped) {
+        markStopped();
+        return;
+      }
       setMessages((prev) => [...prev, { id: newId(), role: "assistant", text: answer.reply }]);
       setConversationId(answer.conversation.id);
       if (lastKey) writeLastOpen(lastKey, answer.conversation.id);
       void refreshConversations();
     } catch (error) {
+      if (pending.controller.signal.aborted) {
+        markStopped();
+        return;
+      }
       const message = (error as { error?: string } | undefined)?.error ?? "Something went wrong. Try again.";
       setMessages((prev) => [...prev, { id: newId(), role: "assistant", text: message, failed: true }]);
     } finally {
+      pendingRef.current = null;
       setIsThinking(false);
       inputRef.current?.focus();
     }
+  };
+
+  /** Stop, like in other chat apps: stop waiting now, and tell the server to give up and not save the answer. */
+  const stop = () => {
+    const pending = pendingRef.current;
+    if (!pending) return;
+    pending.controller.abort();
+    ceoAssistantService.stop(workspaceSlug, pending.requestId).catch(() => {
+      // the answer may still be saved; nothing else to do
+    });
   };
 
   const firstName = user?.first_name || user?.display_name || "";
@@ -374,11 +406,14 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                   {messages.map((message) =>
                     message.role === "user" ? (
                       <div key={message.id} className="flex justify-end gap-3">
-                        <div
-                          className="max-w-[80%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-14 whitespace-pre-wrap text-white shadow-raised-200"
-                          style={{ background: `linear-gradient(135deg, ${rgb(BRAND.maroon)}, ${rgb(BRAND.wine)})` }}
-                        >
-                          {message.text}
+                        <div className="flex max-w-[80%] flex-col items-end gap-1">
+                          <div
+                            className="rounded-2xl rounded-tr-sm px-4 py-2.5 text-14 whitespace-pre-wrap text-white shadow-raised-200"
+                            style={{ background: `linear-gradient(135deg, ${rgb(BRAND.maroon)}, ${rgb(BRAND.wine)})` }}
+                          >
+                            {message.text}
+                          </div>
+                          {message.stopped && <p className="text-11 text-tertiary">You stopped this answer.</p>}
                         </div>
                         <Avatar src={getFileURL(user?.avatar_url ?? "")} name={user?.display_name} size="md" />
                       </div>
@@ -433,15 +468,28 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                   placeholder="Ask about projects, people, sprints, KPIs…"
                   className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-14 text-primary outline-none placeholder:text-placeholder"
                 />
-                <button
-                  type="submit"
-                  disabled={!draft.trim() || isThinking}
-                  className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-xl text-white transition-opacity disabled:opacity-35"
-                  style={{ background: `linear-gradient(135deg, ${rgb(BRAND.maroon)}, ${rgb(BRAND.rust)})` }}
-                  aria-label="Ask"
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
+                {isThinking ? (
+                  <button
+                    type="button"
+                    onClick={stop}
+                    className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-xl text-white"
+                    style={{ background: `linear-gradient(135deg, ${rgb(BRAND.maroon)}, ${rgb(BRAND.rust)})` }}
+                    aria-label="Stop"
+                    title="Stop"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!draft.trim()}
+                    className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-xl text-white transition-opacity disabled:opacity-35"
+                    style={{ background: `linear-gradient(135deg, ${rgb(BRAND.maroon)}, ${rgb(BRAND.rust)})` }}
+                    aria-label="Ask"
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                )}
               </form>
               <p className="mt-2 text-11 text-tertiary">
                 Answers come from live company data. Conversations are saved for you only.

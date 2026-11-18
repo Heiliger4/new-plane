@@ -1,4 +1,5 @@
 # Django imports
+from django.core.cache import cache
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -9,7 +10,7 @@ from rest_framework.response import Response
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import AssistantConversation, AssistantMessage, AssistantRule, Workspace
-from plane.utils.ceo_assistant.assistant import AssistantUnavailable, ask
+from plane.utils.ceo_assistant.assistant import AnswerStopped, AssistantUnavailable, ask
 from plane.utils.permissions.decorators import require_feature_permission
 from plane.utils.permissions.registry import ASSISTANT_USE
 
@@ -19,6 +20,23 @@ MAX_TURNS = 40
 MAX_TEXT = 4000
 MAX_RULE_TEXT = 4000
 MAX_CONVERSATIONS = 100
+# a Stop is remembered long enough to outlast the answer it stops
+STOP_CACHE_KEY = "griffin:stop:{user_id}:{request_id}"
+STOP_SECONDS = 300
+
+
+def stop_key(user, request_id):
+    """The cache key that marks one of this person's questions as stopped; None without a usable id."""
+    if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 64:
+        return None
+    return STOP_CACHE_KEY.format(user_id=user.id, request_id=request_id.strip())
+
+
+def is_marked_stopped(key):
+    try:
+        return bool(key and cache.get(key))
+    except Exception:  # no cache: the answer just runs to the end
+        return False
 
 
 def serialize_conversation(conversation):
@@ -43,6 +61,7 @@ class CEOAssistantEndpoint(BaseAPIView):
     """
     The C-Suite's AI assistant (Griffin): ask a question about the company's data. Read-only; C-Suite role only.
     Send `question` and, to continue a saved conversation, its `conversation_id`; every answered question is saved.
+    A `request_id` lets the asker stop the answer (see CEOAssistantStopEndpoint); a stopped answer isn't saved.
     """
 
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
@@ -68,10 +87,16 @@ class CEOAssistantEndpoint(BaseAPIView):
         turns = [{"role": item["role"], "text": item["text"][:MAX_TEXT]} for item in earlier]
         turns.append({"role": "user", "text": question})
 
+        key = stop_key(request.user, request.data.get("request_id"))
         try:
-            answer = ask(request.user, workspace, turns)
+            answer = ask(request.user, workspace, turns, is_stopped=lambda: is_marked_stopped(key))
         except AssistantUnavailable as error:
             return Response({"error": str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except AnswerStopped:
+            return Response({"stopped": True}, status=status.HTTP_200_OK)
+        # stopped while the last part of the answer was being written: drop it like the rest
+        if is_marked_stopped(key):
+            return Response({"stopped": True}, status=status.HTTP_200_OK)
 
         now = timezone.now()
         if conversation is None:
@@ -98,6 +123,19 @@ class CEOAssistantEndpoint(BaseAPIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class CEOAssistantStopEndpoint(BaseAPIView):
+    """Stop: the answer to the question sent with this `request_id` is given up and not saved."""
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def post(self, request, slug):
+        key = stop_key(request.user, request.data.get("request_id"))
+        if key is None:
+            return Response({"error": "Say which question to stop."}, status=status.HTTP_400_BAD_REQUEST)
+        cache.set(key, True, STOP_SECONDS)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class CEOAssistantConversationsEndpoint(BaseAPIView):

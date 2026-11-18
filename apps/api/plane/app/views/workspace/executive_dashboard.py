@@ -20,10 +20,12 @@ from plane.utils.executive_dashboard import (
     cycle_status,
     item_breakdown,
     member_sprint_items,
+    PROJECT_ITEM_KINDS,
     module_items,
     people_overview,
     project_cycles,
     project_detail,
+    project_items,
     project_overview,
     serialize_cycle,
     serialize_module,
@@ -91,6 +93,24 @@ class DashboardProjectsEndpoint(DashboardBase):
         if project is None:
             return not_found("Project")
         return Response(project_detail(project), status=status.HTTP_200_OK)
+
+
+class DashboardProjectItemsEndpoint(DashboardBase):
+    """The project's work items behind one stat card: ?kind=completed, in_progress, not_started, overdue, ..."""
+
+    @allow_permission(ALL_WORKSPACE_ROLES, level="WORKSPACE")
+    @require_feature_permission(EXECUTIVE_DASHBOARD_VIEW)
+    def get(self, request, slug, project_id):
+        kind = request.query_params.get("kind")
+        if kind not in PROJECT_ITEM_KINDS:
+            return Response(
+                {"error": f"kind must be one of: {', '.join(PROJECT_ITEM_KINDS)}."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        workspace = self.workspace(slug)
+        project = self.project(request, workspace, project_id)
+        if project is None:
+            return not_found("Project")
+        return Response(project_items(project, kind), status=status.HTTP_200_OK)
 
 
 class DashboardSprintEndpoint(DashboardBase):

@@ -322,6 +322,52 @@ class TestSavedConversations:
         assert not AssistantConversation.objects.filter(pk=conversation_id).exists()
 
     @pytest.mark.django_db
+    def test_a_stopped_answer_is_given_up_and_not_saved(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        url = f"/api/workspaces/{workspace.slug}/assistant/"
+        client = client_for(ceo)
+        lookup = gemini_reply([{"functionCall": {"name": "run_query", "args": {"sql": "SELECT 1 AS n"}}}])
+
+        def stop_after_the_first_lookup(*args, **kwargs):
+            # Stop is pressed while Griffin is still working
+            assert client.post(f"{url}stop/", {"request_id": "q-1"}, format="json").status_code == 204
+            return lookup
+
+        with mock.patch(
+            "plane.utils.ceo_assistant.assistant.requests.post", side_effect=stop_after_the_first_lookup
+        ) as post:
+            response = client.post(f"{url}ask/", {"question": "How many?", "request_id": "q-1"}, format="json")
+        assert response.status_code == status.HTTP_200_OK and response.data == {"stopped": True}
+        # no more calls to Gemini once stopped, and nothing saved
+        assert post.call_count == 1
+        assert not AssistantConversation.objects.filter(user=ceo).exists()
+
+        # a stop only reaches the question it names
+        with mock.patch(
+            "plane.utils.ceo_assistant.assistant.requests.post", return_value=gemini_reply([{"text": "One."}])
+        ):
+            response = client.post(f"{url}ask/", {"question": "How many?", "request_id": "q-2"}, format="json")
+        assert response.data["reply"] == "One."
+        assert AssistantConversation.objects.filter(user=ceo).count() == 1
+
+    @pytest.mark.django_db
+    def test_only_the_asker_can_stop_their_question(self, workspace, session_client, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        url = f"/api/workspaces/{workspace.slug}/assistant/"
+        # someone else's stop is theirs alone, and only the C-Suite can stop at all
+        other = make_member(
+            workspace, "ceo2", role=20, custom_role=next(r for r in ensure_roles(workspace.id) if r.key == "ceo")
+        )
+        assert client_for(other).post(f"{url}stop/", {"request_id": "q-1"}, format="json").status_code == 204
+        assert session_client.post(f"{url}stop/", {"request_id": "q-1"}, format="json").status_code == 403
+        assert client_for(ceo).post(f"{url}stop/", {}, format="json").status_code == 400
+        with mock.patch(
+            "plane.utils.ceo_assistant.assistant.requests.post", return_value=gemini_reply([{"text": "One."}])
+        ):
+            response = client_for(ceo).post(f"{url}ask/", {"question": "How many?", "request_id": "q-1"}, format="json")
+        assert response.data["reply"] == "One."
+
+    @pytest.mark.django_db
     def test_conversations_are_never_readable_by_the_assistant(self, workspace):
         with pytest.raises(readonly.QueryRefused):
             readonly.check_query("SELECT text FROM assistant_messages")

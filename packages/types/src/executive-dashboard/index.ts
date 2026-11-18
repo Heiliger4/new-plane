@@ -71,6 +71,10 @@ export interface IDashboardProjectDetail {
   logo_props: Record<string, unknown>;
   status: TDashboardProjectStatus;
   stats: IDashboardStats;
+  /** work items with no assignee, counted like `stats.total` (cancelled left out) */
+  unassigned: number;
+  /** those items (up to 25), oldest first */
+  unassigned_items: IDashboardWorkItem[];
   cycles_enabled: boolean;
   modules_enabled: boolean;
   sprints: IDashboardSprint[];
@@ -86,6 +90,15 @@ export interface IDashboardWorkItem {
   state_name: string | null;
   state_group: string | null;
   target_date: string | null;
+}
+
+/** The project's work items behind one of its stat cards (the first page of them), with their assignees */
+export type TDashboardItemKind = "completed" | "in_progress" | "not_started" | "overdue" | "blocked" | "unassigned";
+export interface IDashboardProjectItems {
+  kind: TDashboardItemKind;
+  /** every matching item; `items` holds the first of them */
+  total: number;
+  items: (IDashboardWorkItem & { assignee_ids: string[] })[];
 }
 
 /** A single sprint or module, with its per-assignee split and problem items */

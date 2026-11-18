@@ -5,7 +5,10 @@ export type TAssistantConversation = { id: string; title: string; last_message_a
 
 export type TAssistantMessage = { id: string; role: "user" | "assistant"; text: string; created_at: string };
 
-export type TAssistantAnswer = { reply: string; conversation: TAssistantConversation };
+/** `stopped` when the question was stopped before its answer was ready (nothing is saved then). */
+export type TAssistantAnswer =
+  | { stopped?: false; reply: string; conversation: TAssistantConversation }
+  | { stopped: true };
 
 export type TAssistantRule = { id: string; title: string; content: string; is_active: boolean; updated_at: string };
 
@@ -29,10 +32,24 @@ export class CEOAssistantService extends APIService {
       });
   }
 
-  ask(workspaceSlug: string, question: string, conversationId?: string | null): Promise<TAssistantAnswer> {
+  /** `requestId` names this question so `stop` can give it up; `signal` cancels the wait in the browser. */
+  ask(
+    workspaceSlug: string,
+    question: string,
+    conversationId: string | null,
+    options: { requestId: string; signal: AbortSignal }
+  ): Promise<TAssistantAnswer> {
     return this.unwrap(
-      this.post(`${this.base(workspaceSlug)}/ask/`, { question, conversation_id: conversationId ?? undefined })
+      this.post(
+        `${this.base(workspaceSlug)}/ask/`,
+        { question, conversation_id: conversationId ?? undefined, request_id: options.requestId },
+        { signal: options.signal }
+      )
     );
+  }
+
+  stop(workspaceSlug: string, requestId: string): Promise<void> {
+    return this.unwrap(this.post(`${this.base(workspaceSlug)}/stop/`, { request_id: requestId }));
   }
 
   listConversations(workspaceSlug: string): Promise<TAssistantConversation[]> {

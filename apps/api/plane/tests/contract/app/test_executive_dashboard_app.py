@@ -236,9 +236,76 @@ class TestDashboardFigures:
         assert [item["id"] for item in sprint_detail["overdue_items"]] == [str(late.id)]
 
     @pytest.mark.django_db
+    def test_project_unassigned_count(self, session_client, workspace, project, states, people):
+        # counted: open, completed and archived items with nobody on them, and one whose assignee was removed
+        open_item = make_item(project, states["unstarted"])
+        done_item = make_item(project, states["completed"])
+        archived_item = make_item(project, states["started"], archived_at=timezone.now())
+        unassigned_later = make_item(project, states["started"], [people["dev"]])
+        IssueAssignee.objects.filter(issue=unassigned_later).update(deleted_at=timezone.now())
+        # not counted: assigned, cancelled, drafts, deleted and triage items
+        make_item(project, states["started"], [people["qa"]])
+        make_item(project, states["cancelled"])
+        make_item(project, states["backlog"], is_draft=True)
+        deleted = make_item(project, states["backlog"])
+        Issue.objects.filter(pk=deleted.pk).update(deleted_at=timezone.now())
+        triage = State.objects.create(name="Triage", project=project, workspace=workspace, group="triage")
+        make_item(project, triage)
+
+        detail = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data
+        assert detail["unassigned"] == 4
+        assert detail["stats"]["total"] == 5
+        # the card's items: the same ones, oldest first
+        listed = session_client.get(url(workspace, f"dashboard/projects/{project.id}/items/?kind=unassigned")).data
+        assert listed["total"] == 4
+        assert [item["id"] for item in listed["items"]] == [
+            str(item.id) for item in (open_item, done_item, archived_item, unassigned_later)
+        ]
+        assert all(item["assignee_ids"] == [] for item in listed["items"])
+
+    @pytest.mark.django_db
+    def test_project_items_behind_each_card(self, session_client, workspace, project, states, people):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        done = make_item(project, states["completed"], [people["dev"]])
+        late = make_item(project, states["started"], [people["dev"], people["qa"]], target_date=yesterday)
+        waiting = make_item(project, states["unstarted"])
+        backlog = make_item(project, states["backlog"], [people["lead"]])
+        IssueRelation.objects.create(issue=waiting, related_issue=late, relation_type="blocked_by", project=project)
+        make_item(project, states["cancelled"])
+
+        def items(kind):
+            response = session_client.get(url(workspace, f"dashboard/projects/{project.id}/items/?kind={kind}"))
+            assert response.status_code == status.HTTP_200_OK
+            return response.data
+
+        detail = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data
+        # every card's list matches its number
+        for kind in ("completed", "in_progress", "not_started", "overdue", "blocked", "unassigned"):
+            expected = detail["unassigned"] if kind == "unassigned" else detail["stats"][kind]
+            assert items(kind)["total"] == expected == len(items(kind)["items"])
+        assert [item["id"] for item in items("not_started")["items"]] == [str(waiting.id), str(backlog.id)]
+        assert [item["id"] for item in items("blocked")["items"]] == [str(waiting.id)]
+        overdue = items("overdue")["items"]
+        assert [item["id"] for item in overdue] == [str(late.id)]
+        assert sorted(overdue[0]["assignee_ids"]) == sorted([str(people["dev"].id), str(people["qa"].id)])
+        assert [item["id"] for item in items("completed")["items"]] == [str(done.id)]
+
+    @pytest.mark.django_db
+    def test_project_items_needs_a_known_kind_and_a_visible_project(self, session_client, workspace, project, people):
+        response = session_client.get(url(workspace, f"dashboard/projects/{project.id}/items/?kind=everything"))
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        grant(workspace, "member", [PERMISSION])
+        # a member with the permission but not in the project gets nothing
+        outsider = client_for(people["viewer"])
+        response = outsider.get(url(workspace, f"dashboard/projects/{project.id}/items/?kind=completed"))
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.django_db
     def test_empty_projects_report_no_data_not_zero(self, session_client, workspace, project):
         card = session_client.get(url(workspace, "dashboard/projects/")).data["projects"][0]
         assert card["stats"]["completion"] is None and card["status"] == "not_started"
+        detail = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data
+        assert detail["unassigned"] == 0
 
 
 @pytest.mark.contract

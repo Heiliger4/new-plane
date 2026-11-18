@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -21,11 +22,13 @@ import {
   Pill,
   RiskBadges,
   SPRINT_STATUS,
+  STAT_FILTER_LABEL,
   StatsTiles,
   errorMessage,
   formatCompletion,
   moduleStatusLabel,
 } from "./common";
+import type { TDashboardStatFilter } from "./common";
 import { DashboardProjectTeamspaces } from "./teamspaces";
 
 export type TProjectDetailView = "modules" | "sprints";
@@ -188,6 +191,8 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
   const { data, error, mutate } = useSWR(`DASHBOARD_PROJECT_${projectId}`, () =>
     executiveDashboardService.getProject(workspaceSlug, projectId)
   );
+  // the stat card picked above the Teamspaces list, which it narrows to that kind of work
+  const [filter, setFilter] = useState<TDashboardStatFilter | null>(null);
   const { data: breakdown, error: breakdownError } = useSWR(selectedId ? `DASHBOARD_${view}_${selectedId}` : null, () =>
     view === "sprints"
       ? executiveDashboardService.getSprint(workspaceSlug, projectId, selectedId as string)
@@ -214,7 +219,7 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
           </span>
         )}
       </div>
-      <StatsTiles stats={data.stats} />
+      <StatsTiles stats={data.stats} unassigned={data.unassigned} filter={filter} onFilterChange={setFilter} />
 
       <div className="flex w-fit items-center gap-1 self-start rounded-lg border border-subtle bg-layer-1/50 p-1">
         {(["sprints", "modules"] as const).map((key) => (
@@ -285,11 +290,29 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
           <h3 className="flex items-center gap-2 text-16 font-semibold text-primary">
             <Users className="h-4 w-4 text-accent-primary" /> Teamspaces
           </h3>
-          <p className="text-12 text-tertiary">
-            Expand a teamspace to see its lead and members; open the sprint workload for per-person progress.
-          </p>
+          {filter ? (
+            <p className="text-12 text-tertiary">
+              Showing only {STAT_FILTER_LABEL[filter]} work.{" "}
+              <button
+                type="button"
+                onClick={() => setFilter(null)}
+                className="font-medium text-accent-primary hover:underline"
+              >
+                Show all
+              </button>
+            </p>
+          ) : (
+            <p className="text-12 text-tertiary">
+              Expand a teamspace to see its lead and members; open the sprint workload for per-person progress.
+            </p>
+          )}
         </div>
-        <DashboardProjectTeamspaces workspaceSlug={workspaceSlug} projectId={projectId} onOpen={onOpenTeamspace} />
+        <DashboardProjectTeamspaces
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          onOpen={onOpenTeamspace}
+          filter={filter}
+        />
       </section>
     </div>
   );

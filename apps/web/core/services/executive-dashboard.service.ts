@@ -4,10 +4,12 @@ import type {
   IDashboardPerson,
   IDashboardProjectCard,
   IDashboardProjectDetail,
+  IDashboardProjectItems,
   IDashboardTeamspace,
   IDashboardTeamspaceDetail,
   IDashboardWorkItem,
   IDashboardWorkload,
+  TDashboardItemKind,
   TStateGroups,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
@@ -44,6 +46,10 @@ export class ExecutiveDashboardService extends APIService {
 
   getProject(workspaceSlug: string, projectId: string): Promise<IDashboardProjectDetail> {
     return this.unwrap(this.get(`${this.url(workspaceSlug)}/projects/${projectId}/`));
+  }
+
+  getProjectItems(workspaceSlug: string, projectId: string, kind: TDashboardItemKind): Promise<IDashboardProjectItems> {
+    return this.unwrap(this.get(`${this.url(workspaceSlug)}/projects/${projectId}/items/`, { params: { kind } }));
   }
 
   getSprint(workspaceSlug: string, projectId: string, sprintId: string): Promise<IDashboardBreakdown> {

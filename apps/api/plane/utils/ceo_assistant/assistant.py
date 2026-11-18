@@ -72,6 +72,10 @@ class AssistantUnavailable(RuntimeError):
     """The assistant isn't configured or Gemini didn't answer."""
 
 
+class AnswerStopped(RuntimeError):
+    """The C-Suite pressed Stop: give up on this answer."""
+
+
 class ModelBusy(RuntimeError):
     """One model can't answer right now (rate limited or overloaded); another may."""
 
@@ -331,10 +335,11 @@ def unavailable_message():
     return "All the AI models are busy right now. Try again in a minute."
 
 
-def ask(user, workspace, history):
+def ask(user, workspace, history, is_stopped=None):
     """
     `history` is the conversation so far: [{"role": "user" | "assistant", "text": "..."}], ending with the
     C-Suite's question. Returns {"reply": str, "queries": [{"sql", "row_count", "error"}], "model": str}.
+    `is_stopped`, when given, is checked before every call to Gemini; once it's true, AnswerStopped is raised.
     """
     api_key = os.environ.get("GEMINI_API_KEY", "")
     if not api_key:
@@ -356,6 +361,8 @@ def ask(user, workspace, history):
     model = models.pop(0)
     for _ in range(MAX_TOOL_ROUNDS):
         while True:
+            if is_stopped and is_stopped():
+                raise AnswerStopped()
             try:
                 body = generate(
                     api_key, model, {"systemInstruction": instruction, "contents": contents, "tools": TOOLS}, deadline

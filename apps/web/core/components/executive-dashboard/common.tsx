@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 // plane imports
-import type { IDashboardStats, TDashboardProjectStatus, TDashboardSprintStatus } from "@plane/types";
+import type {
+  IDashboardStats,
+  TDashboardItemKind,
+  TDashboardProjectStatus,
+  TDashboardSprintStatus,
+} from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 
@@ -128,37 +133,123 @@ export function ProgressRing(props: { value: number | null; size?: number; strok
   );
 }
 
-export function StatTile(props: { label: string; value: ReactNode; hint?: string; tone?: "danger" | "warning" }) {
-  return (
-    <div className="rounded-lg border border-subtle bg-surface-1 px-4 py-3">
-      <p className="text-11 tracking-wide text-tertiary uppercase">{props.label}</p>
+export function StatTile(props: {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+  tone?: "danger" | "warning";
+  selected?: boolean;
+  onClick?: () => void;
+}) {
+  const { label, value, hint, tone, selected, onClick } = props;
+  const content = (
+    <>
+      <p className="text-11 tracking-wide text-tertiary uppercase">{label}</p>
       <p
         className={cn("mt-1 text-20 font-semibold text-primary", {
-          "text-danger-primary": props.tone === "danger",
-          "text-warning-primary": props.tone === "warning",
+          "text-danger-primary": tone === "danger",
+          "text-warning-primary": tone === "warning",
         })}
       >
-        {props.value}
+        {value}
       </p>
-      {props.hint && <p className="text-11 text-tertiary">{props.hint}</p>}
-    </div>
+      {hint && <p className="text-11 text-tertiary">{hint}</p>}
+    </>
+  );
+  const className = "rounded-lg border border-subtle bg-surface-1 px-4 py-3";
+  if (!onClick) return <div className={className}>{content}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cn(className, "text-left transition-colors hover:border-strong", {
+        "border-accent-strong ring-1 ring-accent-strong": selected,
+      })}
+    >
+      {content}
+    </button>
   );
 }
 
-export function StatsTiles(props: { stats: IDashboardStats }) {
-  const { stats } = props;
+/** A stat card that narrows the project's Teamspaces section to that kind of work. */
+export type TDashboardStatFilter = TDashboardItemKind;
+
+export const STAT_FILTER_LABEL: Record<TDashboardStatFilter, string> = {
+  completed: "completed",
+  in_progress: "in progress",
+  not_started: "not started",
+  overdue: "overdue",
+  blocked: "blocked",
+  unassigned: "unassigned",
+};
+
+export function StatsTiles(props: {
+  stats: IDashboardStats;
+  unassigned?: number;
+  filter?: TDashboardStatFilter | null;
+  onFilterChange?: (filter: TDashboardStatFilter | null) => void;
+}) {
+  const { stats, unassigned, filter, onFilterChange } = props;
+  const withUnassigned = unassigned !== undefined;
+  // only clickable when there is something to filter; the selected card (or Total) clears the filter
+  const select = (key: TDashboardStatFilter) =>
+    onFilterChange ? () => onFilterChange(filter === key ? null : key) : undefined;
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    <div
+      className={cn(
+        "grid grid-cols-2 gap-3",
+        withUnassigned ? "sm:grid-cols-4 xl:grid-cols-7" : "md:grid-cols-3 xl:grid-cols-6"
+      )}
+    >
       <StatTile
         label="Total"
         value={stats.total}
         hint={stats.cancelled ? `${stats.cancelled} cancelled not counted` : undefined}
+        selected={onFilterChange ? !filter : undefined}
+        onClick={onFilterChange ? () => onFilterChange(null) : undefined}
       />
-      <StatTile label="Completed" value={stats.completed} hint={formatCompletion(stats.completion)} />
-      <StatTile label="In progress" value={stats.in_progress} />
-      <StatTile label="Not started" value={stats.not_started} />
-      <StatTile label="Overdue" value={stats.overdue} tone={stats.overdue ? "danger" : undefined} />
-      <StatTile label="Blocked" value={stats.blocked} tone={stats.blocked ? "warning" : undefined} />
+      <StatTile
+        label="Completed"
+        value={stats.completed}
+        hint={formatCompletion(stats.completion)}
+        selected={filter === "completed"}
+        onClick={select("completed")}
+      />
+      <StatTile
+        label="In progress"
+        value={stats.in_progress}
+        selected={filter === "in_progress"}
+        onClick={select("in_progress")}
+      />
+      <StatTile
+        label="Not started"
+        value={stats.not_started}
+        selected={filter === "not_started"}
+        onClick={select("not_started")}
+      />
+      <StatTile
+        label="Overdue"
+        value={stats.overdue}
+        tone={stats.overdue ? "danger" : undefined}
+        selected={filter === "overdue"}
+        onClick={select("overdue")}
+      />
+      <StatTile
+        label="Blocked"
+        value={stats.blocked}
+        tone={stats.blocked ? "warning" : undefined}
+        selected={filter === "blocked"}
+        onClick={select("blocked")}
+      />
+      {withUnassigned && (
+        <StatTile
+          label="Unassigned"
+          value={unassigned}
+          selected={filter === "unassigned"}
+          onClick={select("unassigned")}
+        />
+      )}
     </div>
   );
 }
