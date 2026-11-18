@@ -14,7 +14,7 @@ import type {
   TWorkItemFilterExpression,
   TSupportedFilterForUpdate,
 } from "@plane/types";
-import { EIssuesStoreType } from "@plane/types";
+import { EIssueLayoutTypes, EIssuesStoreType } from "@plane/types";
 import { handleIssueQueryParamsByLayout } from "@plane/utils";
 import { IssueFiltersService } from "@/services/issue_filter.service";
 import type { IBaseIssueFilterStore } from "../helpers/issue-filter-helper.store";
@@ -134,7 +134,9 @@ export class ArchivedIssuesFilter extends IssueFilterHelperStore implements IArc
     const _filters = this.handleIssuesLocalFilters.get(EIssuesStoreType.ARCHIVED, workspaceSlug, projectId, undefined);
 
     const richFilters: TWorkItemFilterExpression = _filters?.richFilters;
+    // archived work items are always a list
     const displayFilters: IIssueDisplayFilterOptions = this.computedDisplayFilters({
+      layout: EIssueLayoutTypes.LIST,
       ..._filters?.display_filters,
       sub_issue: true,
     });
