@@ -176,6 +176,7 @@
       "backlog": "Bekleme Listesi",
       "unstarted": "Başlatılmadı",
       "started": "Başlatıldı",
+      "on_hold": "Beklemede",
       "completed": "Tamamlandı",
       "cancelled": "İptal Edildi"
     },

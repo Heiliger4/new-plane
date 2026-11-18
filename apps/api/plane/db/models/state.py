@@ -13,6 +13,8 @@ class StateGroup(models.TextChoices):
     STARTED = "started", "Started"
     COMPLETED = "completed", "Completed"
     CANCELLED = "cancelled", "Cancelled"
+    # Paused work: still open (counted as pending), shown between Started and Completed
+    ON_HOLD = "on_hold", "On Hold"
     TRIAGE = "triage", "Triage"
 
 
@@ -36,6 +38,24 @@ DEFAULT_STATES = [
         "color": "#F59E0B",
         "sequence": 35000,
         "group": StateGroup.STARTED.value,
+    },
+    {
+        "name": "Internal On Hold",
+        "color": "#A855F7",
+        "sequence": 40000,
+        "group": StateGroup.ON_HOLD.value,
+    },
+    {
+        "name": "3rd Party On Hold",
+        "color": "#8B5CF6",
+        "sequence": 41000,
+        "group": StateGroup.ON_HOLD.value,
+    },
+    {
+        "name": "Parked",
+        "color": "#7C6FA0",
+        "sequence": 42000,
+        "group": StateGroup.ON_HOLD.value,
     },
     {
         "name": "Done",

@@ -31,6 +31,8 @@ class GlobalTeam(BaseModel):
     can_move_work_items = models.BooleanField(default=True)
     # Whether its people accept or decline intake work items in the projects the teamspace works on (admins always can)
     can_decide_intake = models.BooleanField(default=False)
+    # Whether the teamspace appears on the dashboard; off until an admin switches it on
+    appear_on_dashboard = models.BooleanField(default=False)
     # Rates the leads of its project teamspaces; set in Settings, Directors and shared by every project
     director = models.ForeignKey(
         settings.AUTH_USER_MODEL,

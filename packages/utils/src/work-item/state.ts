@@ -5,13 +5,16 @@ import type { IState, IStateResponse } from "@plane/types";
 
 export const orderStateGroups = (unorderedStateGroups: IStateResponse | undefined): IStateResponse | undefined => {
   if (!unorderedStateGroups) return undefined;
-  return Object.assign({ backlog: [], unstarted: [], started: [], completed: [], cancelled: [] }, unorderedStateGroups);
+  return Object.assign(
+    { backlog: [], unstarted: [], started: [], on_hold: [], completed: [], cancelled: [] },
+    unorderedStateGroups
+  );
 };
 
 export const sortStates = (states: IState[]) => {
   if (!states || states.length === 0) return;
 
-  return states.sort((stateA, stateB) => {
+  return states.toSorted((stateA, stateB) => {
     if (stateA.group === stateB.group) {
       return stateA.sequence - stateB.sequence;
     }

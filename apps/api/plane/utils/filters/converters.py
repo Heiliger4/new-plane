@@ -37,7 +37,7 @@ class LegacyToRichFiltersConverter:
 
     # Default valid choices for choice fields
     DEFAULT_VALID_CHOICES = {
-        "state_group": ["backlog", "unstarted", "started", "completed", "cancelled"],
+        "state_group": ["backlog", "unstarted", "started", "on_hold", "completed", "cancelled"],
         "priority": ["urgent", "high", "medium", "low", "none"],
     }
 

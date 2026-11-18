@@ -2,7 +2,7 @@ from django.db.models import Case, CharField, Min, Value, When
 
 # Custom ordering for priority and state
 PRIORITY_ORDER = ["urgent", "high", "medium", "low", "none"]
-STATE_ORDER = ["backlog", "unstarted", "started", "completed", "cancelled"]
+STATE_ORDER = ["backlog", "unstarted", "started", "on_hold", "completed", "cancelled"]
 
 # ---------------------------------------------------------------------------
 # order_by allowlists — one per model/endpoint family

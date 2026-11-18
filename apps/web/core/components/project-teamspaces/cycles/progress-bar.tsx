@@ -1,7 +1,7 @@
 import { STATE_GROUPS } from "@plane/constants";
 import type { IProjectTeamCycle, TStateGroups } from "@plane/types";
 
-const GROUPS: TStateGroups[] = ["completed", "started", "unstarted", "backlog", "cancelled"];
+const GROUPS: TStateGroups[] = ["completed", "started", "on_hold", "unstarted", "backlog", "cancelled"];
 
 /** Stacked state-group bar for a cycle, computed only from team work items. */
 export function TeamCycleProgressBar(props: { cycle: IProjectTeamCycle }) {

@@ -650,6 +650,20 @@ class TestGlobalTeamspaces:
         assert guest.status_code == status.HTTP_400_BAD_REQUEST
 
     @pytest.mark.django_db
+    def test_appear_on_dashboard_is_off_until_switched_on(self, session_client, workspace, frontend):
+        assert frontend.appear_on_dashboard is False
+        created = session_client.post(self.url(workspace), {"name": "Data"}, format="json")
+        assert next(item for item in created.data["teams"] if item["name"] == "Data")["appear_on_dashboard"] is False
+
+        response = session_client.patch(self.url(workspace, frontend), {"appear_on_dashboard": True}, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        frontend.refresh_from_db()
+        assert frontend.appear_on_dashboard is True
+
+        invalid = session_client.patch(self.url(workspace, frontend), {"appear_on_dashboard": "yes"}, format="json")
+        assert invalid.status_code == status.HTTP_400_BAD_REQUEST
+
+    @pytest.mark.django_db
     def test_only_one_default_and_renames_reach_projects(self, session_client, workspace, members, frontend, team):
         backend = GlobalTeam.objects.create(workspace=workspace, name="Backend", is_default=True)
         response = session_client.patch(

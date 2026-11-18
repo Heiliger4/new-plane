@@ -31,6 +31,12 @@ export const STATE_GROUPS: {
     defaultStateName: "In Progress",
     color: "#f59e0b",
   },
+  on_hold: {
+    key: "on_hold",
+    label: "On Hold",
+    defaultStateName: "Internal On Hold",
+    color: "#a855f7",
+  },
   completed: {
     key: "completed",
     label: "Completed",
@@ -51,6 +57,7 @@ export const PENDING_STATE_GROUPS = [
   STATE_GROUPS.backlog.key,
   STATE_GROUPS.unstarted.key,
   STATE_GROUPS.started.key,
+  STATE_GROUPS.on_hold.key,
   STATE_GROUPS.cancelled.key,
 ];
 

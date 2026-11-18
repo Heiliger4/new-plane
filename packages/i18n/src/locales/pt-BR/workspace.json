@@ -176,6 +176,7 @@
       "backlog": "Backlog",
       "unstarted": "Não iniciado",
       "started": "Iniciado",
+      "on_hold": "Em espera",
       "completed": "Concluído",
       "cancelled": "Cancelado"
     },

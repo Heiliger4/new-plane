@@ -9,7 +9,7 @@ from plane.db.models import IssueTimeTracking, IssueTimeTrackingLog, StateTimerC
 from plane.db.models.state import StateGroup
 
 FALLBACK_START_GROUPS = {StateGroup.STARTED.value}
-FALLBACK_STOP_GROUPS = {StateGroup.COMPLETED.value, StateGroup.CANCELLED.value}
+FALLBACK_STOP_GROUPS = {StateGroup.ON_HOLD.value, StateGroup.COMPLETED.value, StateGroup.CANCELLED.value}
 
 
 def get_timer_state_ids(project_id):
@@ -29,7 +29,7 @@ def resolve_timer_action(state):
     """
     Return "start", "stop" or None for a work item entering `state`.
     A configured flag wins; without one the project falls back to the state group
-    (Started starts the timer, Completed/Cancelled stop it).
+    (Started starts the timer, On Hold/Completed/Cancelled stop it).
     """
     if state is None:
         return None

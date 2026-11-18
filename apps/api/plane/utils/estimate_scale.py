@@ -34,7 +34,12 @@ MANAGED_ESTIMATE_NAME = "Workspace estimate scale"
 MAX_NAME_LENGTH = 20
 MAX_POINTS = 100
 # Once work starts the estimate is locked (workspace admins can still correct it)
-LOCKED_STATE_GROUPS = (StateGroup.STARTED.value, StateGroup.COMPLETED.value, StateGroup.CANCELLED.value)
+LOCKED_STATE_GROUPS = (
+    StateGroup.STARTED.value,
+    StateGroup.ON_HOLD.value,
+    StateGroup.COMPLETED.value,
+    StateGroup.CANCELLED.value,
+)
 
 TEMPLATES = {
     "t_shirt_sizes": {"title": "T-Shirt Sizes", "type": "categories", "names": ["XS", "S", "M", "L", "XL", "XXL"]},

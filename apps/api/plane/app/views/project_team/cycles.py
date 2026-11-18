@@ -21,7 +21,7 @@ from plane.utils.timezone_converter import user_timezone_converter
 from .. import BaseAPIView
 from .helpers import get_project_team, team_issue_ids, team_member_ids
 
-STATE_GROUPS = ["backlog", "unstarted", "started", "completed", "cancelled"]
+STATE_GROUPS = ["backlog", "unstarted", "started", "on_hold", "completed", "cancelled"]
 CYCLE_FIELDS = [
     "id",
     "name",

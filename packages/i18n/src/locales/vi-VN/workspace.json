@@ -176,6 +176,7 @@
       "backlog": "Tồn đọng",
       "unstarted": "Chưa bắt đầu",
       "started": "Đang tiến hành",
+      "on_hold": "Tạm hoãn",
       "completed": "Đã hoàn thành",
       "cancelled": "Đã hủy"
     },

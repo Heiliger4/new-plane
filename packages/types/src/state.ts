@@ -1,4 +1,4 @@
-export type TStateGroups = "backlog" | "unstarted" | "started" | "completed" | "cancelled";
+export type TStateGroups = "backlog" | "unstarted" | "started" | "on_hold" | "completed" | "cancelled";
 
 export interface IState {
   readonly id: string;

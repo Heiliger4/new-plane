@@ -4,6 +4,7 @@ import { EIconSize } from "@plane/constants";
 import { BacklogGroupIcon } from "./backlog-group-icon";
 import { CancelledGroupIcon } from "./cancelled-group-icon";
 import { CompletedGroupIcon } from "./completed-group-icon";
+import { OnHoldGroupIcon } from "./on-hold-group-icon";
 import type { IStateGroupIcon } from "./helper";
 import { STATE_GROUP_COLORS, STATE_GROUP_SIZES } from "./helper";
 import { StartedGroupIcon } from "./started-group-icon";
@@ -13,6 +14,7 @@ const iconComponents = {
   backlog: BacklogGroupIcon,
   cancelled: CancelledGroupIcon,
   completed: CompletedGroupIcon,
+  on_hold: OnHoldGroupIcon,
   started: StartedGroupIcon,
   unstarted: UnstartedGroupIcon,
 };

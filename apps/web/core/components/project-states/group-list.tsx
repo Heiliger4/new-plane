@@ -31,6 +31,7 @@ export const GroupList = observer(function GroupList(props: TGroupList) {
     "backlog",
     "unstarted",
     "started",
+    "on_hold",
     "completed",
     "cancelled",
   ]);

@@ -28,7 +28,7 @@ type Props = { workspaceSlug: string; projectId: string; releaseId: string };
 type TLayout = "list" | "board";
 
 const issueService = new IssueService();
-const BOARD_GROUPS: TStateGroups[] = ["backlog", "unstarted", "started", "completed", "cancelled"];
+const BOARD_GROUPS: TStateGroups[] = ["backlog", "unstarted", "started", "on_hold", "completed", "cancelled"];
 
 function ScopeIssueIdentifier(props: { issue: IProjectReleaseIssue }) {
   const { issue } = props;

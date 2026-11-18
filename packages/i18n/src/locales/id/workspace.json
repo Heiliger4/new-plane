@@ -176,6 +176,7 @@
       "backlog": "Backlog",
       "unstarted": "Belum dimulai",
       "started": "Dimulai",
+      "on_hold": "Ditunda",
       "completed": "Selesai",
       "cancelled": "Dibatalkan"
     },

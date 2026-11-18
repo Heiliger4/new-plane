@@ -176,6 +176,7 @@
       "backlog": "バックログ",
       "unstarted": "未開始",
       "started": "開始済み",
+      "on_hold": "保留中",
       "completed": "完了",
       "cancelled": "キャンセル"
     },
