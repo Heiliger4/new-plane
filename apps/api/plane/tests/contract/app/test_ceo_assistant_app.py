@@ -801,3 +801,34 @@ class TestAskStream:
         got, read_so_far = asyncio.run(first_two())
         # the iterator is read piece by piece, not all at once before sending
         assert got == ["a", "b"] and read_so_far == ["a", "b"]
+
+
+@pytest.mark.contract
+class TestStreamEncoding:
+    @pytest.mark.django_db
+    def test_amharic_arrives_intact(self, workspace, ceo, monkeypatch):
+        """Gemini's stream is UTF-8 with no charset named; read as Latin-1, every Amharic letter turned to junk."""
+        import io
+        import json as jsonlib
+
+        import requests
+
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        answer = "ማጠቃለያ፡ 13 ሥራዎች ዘግይተዋል — ትኩረት ይፈልጋል።"
+        pieces = [answer[:9], answer[9:]]
+        chunks = [{"candidates": [{"content": {"parts": [{"text": piece}]}}]} for piece in pieces]
+        body = "".join(f"data: {jsonlib.dumps(chunk, ensure_ascii=False)}\r\n\r\n" for chunk in chunks).encode()
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "text/event-stream"
+        # as requests sets it for a real response: no charset named, so it guesses Latin-1
+        response.encoding = requests.utils.get_encoding_from_headers(response.headers)
+        response.raw = io.BytesIO(body)
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=response):
+            reply = client_for(ceo).post(
+                f"/api/workspaces/{workspace.slug}/assistant/ask/stream/", {"question": "ሁኔታው?"}, format="json"
+            )
+            events = [jsonlib.loads(line) for line in b"".join(reply.streaming_content).decode().splitlines() if line]
+        assert [event["text"] for event in events if event["type"] == "delta"] == pieces
+        assert events[-1]["reply"] == answer
+        assert AssistantConversation.objects.get(user=ceo).messages.get(role="assistant").text == answer

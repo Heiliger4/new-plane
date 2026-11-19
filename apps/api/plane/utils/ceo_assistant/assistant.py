@@ -304,7 +304,10 @@ def generate_stream(api_key, model, payload, deadline, is_stopped=None):
         parts = []
         try:
             with response:
-                for line in response.iter_lines(decode_unicode=True):
+                # read as bytes and decode each whole line as UTF-8: the stream doesn't name its charset, and
+                # requests would then take it for Latin-1, turning every Amharic letter (and dash) into junk
+                for raw_line in response.iter_lines():
+                    line = raw_line.decode("utf-8") if isinstance(raw_line, bytes) else raw_line
                     if not line or not line.startswith("data:"):
                         continue
                     if is_stopped and is_stopped():
@@ -314,7 +317,7 @@ def generate_stream(api_key, model, payload, deadline, is_stopped=None):
                         parts.append(part)
                         if part.get("text") and not part.get("thought"):
                             yield {"type": "delta", "text": part["text"]}
-        except (requests.RequestException, ValueError) as error:
+        except (requests.RequestException, ValueError) as error:  # UnicodeDecodeError is a ValueError
             logger.warning("Gemini %s broke off its answer: %s", model, type(error).__name__)
             raise ModelBusy(model) from None
         return parts
