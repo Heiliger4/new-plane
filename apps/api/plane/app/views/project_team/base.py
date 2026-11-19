@@ -75,6 +75,12 @@ def serialize_teams(teams):
             if state_group == "completed":
                 completed_issue_ids.add(issue_id)
 
+    on_dashboard = set(
+        GlobalTeam.objects.filter(
+            pk__in={team.global_team_id for team in teams if team.global_team_id}, appear_on_dashboard=True
+        ).values_list("id", flat=True)
+    )
+
     data = []
     for team in teams:
         member_ids = members_by_team.get(team.id, [])
@@ -83,6 +89,8 @@ def serialize_teams(teams):
             {
                 "id": str(team.id),
                 "global_team_id": str(team.global_team_id) if team.global_team_id else None,
+                # its global teamspace appears on the dashboard; the project picks its lead in Settings, Members
+                "appear_on_dashboard": team.global_team_id in on_dashboard,
                 "name": team.name,
                 "description": team.description,
                 "description_html": team.description_html,

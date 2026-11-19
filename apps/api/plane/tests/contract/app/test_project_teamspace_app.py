@@ -172,6 +172,20 @@ class TestTeamspaceCrud:
         assert WorkspaceMember.objects.get(workspace=workspace, member=members["carol"]).role == 15
 
     @pytest.mark.django_db
+    def test_teamspaces_say_whether_they_appear_on_the_dashboard(
+        self, session_client, workspace, project, members, frontend, team
+    ):
+        # the project's members page shows a lead picker for each teamspace on the dashboard
+        url = base_url(workspace, project)
+        assert session_client.get(url).data[0]["appear_on_dashboard"] is False
+        GlobalTeam.objects.filter(pk=frontend.pk).update(appear_on_dashboard=True)
+        assert session_client.get(url).data[0]["appear_on_dashboard"] is True
+        response = session_client.patch(f"{url}{team.id}/", {"lead_id": str(members["bob"].id)}, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["appear_on_dashboard"] is True
+        assert response.data["lead_id"] == str(members["bob"].id)
+
+    @pytest.mark.django_db
     def test_project_level_teamspaces_cannot_be_made_up(self, session_client, workspace, project, create_user):
         # no global teamspace: refused, whatever the name
         response = session_client.post(base_url(workspace, project), {"name": "Made up"}, format="json")

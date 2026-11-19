@@ -12,7 +12,9 @@ import { Loader, ToggleSwitch } from "@plane/ui";
 // constants
 import { PROJECT_DETAILS } from "@plane/constants";
 // hooks
+import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
+import { useProjectTeamspace } from "@/hooks/store/use-project-teamspace";
 import { useUserPermissions } from "@/hooks/store/user";
 // local imports
 import { MemberSelect } from "./member-select";
@@ -39,6 +41,51 @@ function DefaultSettingItem({ title, description, children }: TDefaultSettingIte
     </div>
   );
 }
+
+type TTeamspaceLeadsProps = {
+  workspaceSlug: string;
+  projectId: string;
+  isAdmin: boolean;
+};
+
+/** A lead picker per teamspace on the dashboard, like the project lead; the lead is one of the teamspace's people. */
+const TeamspaceLeads = observer(function TeamspaceLeads(props: TTeamspaceLeadsProps) {
+  const { workspaceSlug, projectId, isAdmin } = props;
+  const { getProjectTeamspaceIds, getTeamspaceById, fetchTeamspaces, updateTeamspace } = useProjectTeamspace();
+  const {
+    workspace: { isDirector },
+  } = useMember();
+  useSWR(`PROJECT_TEAMSPACES_${workspaceSlug}_${projectId}`, () => fetchTeamspaces(workspaceSlug, projectId));
+  const teamspaces = (getProjectTeamspaceIds(projectId) ?? [])
+    .map((teamspaceId) => getTeamspaceById(teamspaceId))
+    .filter((teamspace) => teamspace?.appear_on_dashboard);
+
+  const handleLeadChange = async (teamspaceId: string, leadId: string) => {
+    try {
+      await updateTeamspace(workspaceSlug, projectId, teamspaceId, { lead_id: leadId === "none" ? null : leadId });
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: "Error!", message: "The lead could not be updated." });
+    }
+  };
+
+  return teamspaces.map(
+    (teamspace) =>
+      teamspace && (
+        <DefaultSettingItem
+          key={teamspace.id}
+          title={`${teamspace.name} Lead`}
+          description={`Leads the ${teamspace.name} teamspace.`}
+        >
+          <MemberSelect
+            value={teamspace.lead_id}
+            onChange={(val: string) => void handleLeadChange(teamspace.id, val)}
+            isDisabled={!isAdmin}
+            memberIds={teamspace.member_ids.filter((memberId) => !isDirector(memberId))}
+          />
+        </DefaultSettingItem>
+      )
+  );
+});
 
 type TProjectSettingsMemberDefaultsProps = {
   workspaceSlug: string;
@@ -93,47 +140,45 @@ export const ProjectSettingsMemberDefaults = observer(function ProjectSettingsMe
       ...formData,
     });
 
-    await updateProject(workspaceSlug, projectId, {
-      default_assignee:
-        formData.default_assignee === "none"
-          ? null
-          : (formData.default_assignee ?? currentProjectDetails?.default_assignee),
-      project_lead:
-        formData.project_lead === "none" ? null : (formData.project_lead ?? currentProjectDetails?.project_lead),
-    })
-      .then(() => {
-        setToast({
-          title: `${t("success")}!`,
-          type: TOAST_TYPE.SUCCESS,
-          message: t("project_settings.general.toast.success"),
-        });
-      })
-      .catch((err) => {
-        console.error(err);
+    try {
+      await updateProject(workspaceSlug, projectId, {
+        default_assignee:
+          formData.default_assignee === "none"
+            ? null
+            : (formData.default_assignee ?? currentProjectDetails?.default_assignee),
+        project_lead:
+          formData.project_lead === "none" ? null : (formData.project_lead ?? currentProjectDetails?.project_lead),
       });
+      setToast({
+        title: `${t("success")}!`,
+        type: TOAST_TYPE.SUCCESS,
+        message: t("project_settings.general.toast.success"),
+      });
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const toggleGuestViewAllIssues = async (value: boolean) => {
     if (!workspaceSlug || !projectId) return;
 
-    updateProject(workspaceSlug, projectId, {
-      guest_view_all_features: value,
-    })
-      .then(() => {
-        setToast({
-          title: `${t("success")}!`,
-          type: TOAST_TYPE.SUCCESS,
-          message: t("project_settings.general.toast.success"),
-        });
-      })
-      .catch((err) => {
-        console.error(err);
+    try {
+      await updateProject(workspaceSlug, projectId, {
+        guest_view_all_features: value,
       });
+      setToast({
+        title: `${t("success")}!`,
+        type: TOAST_TYPE.SUCCESS,
+        message: t("project_settings.general.toast.success"),
+      });
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   return (
     <div className="my-6 flex flex-col gap-y-6">
-      <DefaultSettingItem title="Project Lead" description="Select the project lead for the project.">
+      <DefaultSettingItem title="Project Lead" description="Leads the project.">
         {currentProjectDetails ? (
           <Controller
             control={control}
@@ -154,7 +199,10 @@ export const ProjectSettingsMemberDefaults = observer(function ProjectSettingsMe
           </Loader>
         )}
       </DefaultSettingItem>
-      <DefaultSettingItem title="Default Assignee" description="Select the default assignee for the project.">
+      {currentProjectDetails?.teamspace_view && (
+        <TeamspaceLeads workspaceSlug={workspaceSlug} projectId={projectId} isAdmin={isAdmin} />
+      )}
+      <DefaultSettingItem title="Default Assignee" description="New work items go to them.">
         {currentProjectDetails ? (
           <Controller
             control={control}
@@ -176,10 +224,7 @@ export const ProjectSettingsMemberDefaults = observer(function ProjectSettingsMe
         )}
       </DefaultSettingItem>
       {currentProjectDetails && (
-        <DefaultSettingItem
-          title="Guest access"
-          description="This will allow guests to have view access to all the project work items."
-        >
+        <DefaultSettingItem title="Guest access" description="Guests can view all work items.">
           <div className="flex items-center justify-end">
             <ToggleSwitch
               value={!!currentProjectDetails?.guest_view_all_features}

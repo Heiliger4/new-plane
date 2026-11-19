@@ -56,6 +56,8 @@ export interface IProjectTeam {
   id: string;
   /** the global teamspace this project teamspace was enabled from; it carries its name */
   global_team_id: string | null;
+  /** its global teamspace appears on the dashboard */
+  appear_on_dashboard: boolean;
   name: string;
   description: string;
   description_html: string;

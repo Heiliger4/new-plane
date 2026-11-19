@@ -14,10 +14,12 @@ type Props = {
   value: any;
   onChange: (val: string) => void;
   isDisabled?: boolean;
+  /** limits the choices to these people (they are project members too); leave out to offer every project member */
+  memberIds?: string[];
 };
 
 export const MemberSelect = observer(function MemberSelect(props: Props) {
-  const { value, onChange, isDisabled = false } = props;
+  const { value, onChange, isDisabled = false, memberIds } = props;
   // router
   const { projectId } = useParams();
   // store hooks
@@ -25,7 +27,7 @@ export const MemberSelect = observer(function MemberSelect(props: Props) {
     project: { projectMemberIds, getProjectMemberDetails },
   } = useMember();
 
-  const options = projectMemberIds
+  const options = (memberIds ? projectMemberIds?.filter((userId) => memberIds.includes(userId)) : projectMemberIds)
     ?.map((userId) => {
       const memberDetails = projectId ? getProjectMemberDetails(userId, projectId.toString()) : null;
 
@@ -73,7 +75,6 @@ export const MemberSelect = observer(function MemberSelect(props: Props) {
       }
       buttonClassName="!px-3 !py-2 bg-surface-1"
       options={
-        options &&
         options && [
           ...options,
           {
