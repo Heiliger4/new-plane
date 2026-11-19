@@ -578,3 +578,100 @@ class TestAskByVoice:
         assert client.post(self.url(workspace), {"audio": not_audio}, format="multipart").status_code == 400
         monkeypatch.setattr("plane.app.views.workspace.assistant.MAX_AUDIO_BYTES", 4)
         assert client.post(self.url(workspace), {"audio": self.recording()}, format="multipart").status_code == 400
+
+
+@pytest.mark.contract
+class TestLiveOverview:
+    """Griffin's live overview: read from the database at question time, this workspace only."""
+
+    @staticmethod
+    def build(workspace, owner):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from plane.db.models import IssueAssignee, IssueRelation
+
+        today = timezone.localdate()
+        project = Project.objects.create(name="Core Banking", identifier="CORE", workspace=workspace, created_by=owner)
+        Project.objects.create(name="Quiet Project", identifier="QUIET", workspace=workspace, created_by=owner)
+        states = {
+            group: State.objects.create(name=group.title(), project=project, workspace=workspace, group=group)
+            for group in ("unstarted", "started", "on_hold", "completed")
+        }
+        late = Issue.objects.create(
+            name="Security sign-off", project=project, state=states["started"], target_date=today - timedelta(days=4)
+        )
+        nobody = Issue.objects.create(
+            name="Vendor review", project=project, state=states["on_hold"], target_date=today - timedelta(days=9)
+        )
+        Issue.objects.create(name="Go-live checklist", project=project, state=states["unstarted"])
+        done = Issue.objects.create(name="Dry run", project=project, state=states["completed"])
+        Issue.objects.filter(pk=done.pk).update(completed_at=timezone.now())
+        abebe = make_member(workspace, "abebe")
+        IssueAssignee.objects.create(issue=late, assignee=abebe, project=project, workspace=workspace)
+        IssueRelation.objects.create(
+            issue=late, related_issue=nobody, relation_type="blocked_by", project=project, workspace=workspace
+        )
+        return project, abebe
+
+    @pytest.mark.django_db
+    def test_the_numbers_are_read_live(self, workspace, create_user):
+        from plane.utils.ceo_assistant.live_overview import live_overview
+
+        project, abebe = self.build(workspace, create_user)
+        text = live_overview(workspace.id)
+        assert "Core Banking (CORE): 3 open (1 in progress, 1 not started, 1 on hold), 2 overdue" in text
+        assert "done this month 1" in text
+        # an idle project is listed too
+        assert "Quiet Project (QUIET): 0 open" in text and "last activity never" in text
+        assert f"{abebe.display_name}: 1 open, 1 in progress, 1 overdue (the oldest 4 days late)" in text
+        assert "CORE-2 Vendor review (Core Banking, On_Hold): 9 days late, unassigned" in text
+        assert "CORE-1 Security sign-off is waiting on CORE-2 Vendor review (unassigned)" in text
+        assert "Open work items with nobody assigned: 2" in text
+
+        # nothing is stored: a change shows on the very next read
+        Issue.objects.filter(project=project, name="Go-live checklist").update(deleted_at=project.created_at)
+        assert "Core Banking (CORE): 2 open" in live_overview(workspace.id)
+
+    @pytest.mark.django_db
+    def test_another_workspaces_data_never_shows(self, workspace, create_user):
+        from plane.db.models import Workspace
+        from plane.utils.ceo_assistant.live_overview import live_overview
+
+        other = Workspace.objects.create(name="Other", owner=create_user, slug="other-ws")
+        self.build(other, create_user)
+        text = live_overview(workspace.id)
+        assert "Core Banking" not in text and "Vendor review" not in text
+
+    @pytest.mark.django_db
+    def test_a_part_that_fails_is_left_out(self, workspace, create_user):
+        from plane.utils.ceo_assistant import live_overview as overview
+
+        self.build(workspace, create_user)
+        real = overview.run_readonly_query
+
+        def failing_sprints(sql, workspace_id):
+            if "FROM cycles" in sql:
+                raise DatabaseError("boom")
+            return real(sql, workspace_id)
+
+        with mock.patch.object(overview, "run_readonly_query", side_effect=failing_sprints):
+            text = overview.live_overview(workspace.id)
+        assert "Current sprints" not in text and "Core Banking (CORE)" in text
+
+    @pytest.mark.django_db
+    def test_griffin_gets_it_with_every_question(self, workspace, ceo, monkeypatch):
+        self.build(workspace, ceo)
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        with mock.patch(
+            "plane.utils.ceo_assistant.assistant.requests.post", return_value=gemini_reply([{"text": "Two overdue."}])
+        ) as post:
+            response = client_for(ceo).post(
+                f"/api/workspaces/{workspace.slug}/assistant/ask/", {"question": "What's overdue?"}, format="json"
+            )
+        assert response.data["reply"] == "Two overdue."
+        prompt = post.call_args.kwargs["json"]["systemInstruction"]["parts"][0]["text"]
+        assert "Live overview, read from the database at" in prompt and "CORE-2 Vendor review" in prompt
+        # answered in one step: no lookups were needed
+        assert post.call_count == 1

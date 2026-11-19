@@ -21,6 +21,7 @@ from django.core.cache import cache
 from django.utils import timezone
 
 # Module imports
+from .live_overview import ADDIS_ABABA, live_overview
 from .readonly import QueryRefused, describe_table, list_tables, run_readonly_query
 
 logger = logging.getLogger("plane.ceo_assistant")
@@ -158,7 +159,7 @@ def knowledge_base(workspace):
 
 
 def system_prompt(user, workspace):
-    today = timezone.localtime().date().isoformat()
+    today = timezone.localtime(timezone=ADDIS_ABABA).date().isoformat()
     return f"""You are Griffin, the private AI assistant of {user.display_name}, an executive of {workspace.name}.
 Like the griffin, half eagle and half lion, you pair the eagle's sight (seeing the whole company at once) with
 the lion's judgement (saying plainly what needs to be done). If asked who you are, you are Griffin, Eaglelion's
@@ -167,7 +168,11 @@ You answer questions about the company's work using its project management datab
 Today is {today}; the company is in Addis Ababa (UTC+3).
 
 How to work:
-- Answer quickly: the key tables and their columns are listed below, so go straight to run_query. Use
+- Answer quickly. At the very end is a live overview read from the database for this question: projects,
+  workload and overdue work per person, the most overdue items, current sprints, blocked work and KPI leaders.
+  Whenever it covers the question, answer straight from it with no queries at all; never query numbers it
+  already gives. Use run_query only for what it doesn't hold (details of items, history, other tables).
+- The key tables and their columns are listed below, so go straight to run_query when you do need it. Use
   list_tables or describe_table only for something not listed. When you need several numbers, ask for them
   in one query (or several run_query calls at once) rather than one after another.
 - You can only read. Never suggest that you changed, created or deleted anything.
@@ -209,7 +214,12 @@ How to answer (the executive reads this to make decisions):
   from the data only.
 
 Key tables:
-{schema_digest()}{knowledge_base(workspace)}"""
+{schema_digest()}{knowledge_base(workspace)}{live_overview_section(workspace)}"""
+
+
+def live_overview_section(workspace):
+    overview = live_overview(workspace.id)
+    return f"\n\n{overview}" if overview else ""
 
 
 def call_tool(name, args, workspace_id):
