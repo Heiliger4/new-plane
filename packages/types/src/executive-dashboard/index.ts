@@ -165,6 +165,8 @@ export interface IDashboardWorkload {
 /** One person's work across all the projects the viewer can see */
 export interface IDashboardPerson {
   member_id: string;
+  display_name: string;
+  avatar_url: string | null;
   role: string;
   stats: IDashboardStats;
   projects: { project_id: string; project_name: string; stats: IDashboardStats }[];

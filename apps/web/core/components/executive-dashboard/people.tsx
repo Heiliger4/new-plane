@@ -5,18 +5,16 @@ import { sortBy } from "lodash-es";
 import { ArrowRight, ArrowUpDown, ChevronRight, Crown } from "lucide-react";
 // plane imports
 import type { IDashboardPerson } from "@plane/types";
-import { CustomSelect } from "@plane/ui";
-import { cn } from "@plane/utils";
-// components
-import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
-// hooks
-import { useMember } from "@/hooks/store/use-member";
+import { Avatar, CustomSelect } from "@plane/ui";
+import { cn, getFileURL } from "@plane/utils";
 // services
 import { executiveDashboardService } from "@/services/executive-dashboard.service";
 // local imports
 import { CompletionBar, EmptyBlock, ErrorBlock, LoadingBlock, Pill, RiskBadges, errorMessage } from "./common";
 
 type TPersonFlag = "idle" | "no_teamspace" | "no_project";
+
+const nameOf = (person: IDashboardPerson) => person.display_name.toLowerCase();
 
 /** No visible project; in a project but nothing open (idle); in no teamspace. A person can have several. */
 const personFlags = (person: IDashboardPerson): TPersonFlag[] => {
@@ -52,7 +50,6 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
   onOpenProject: (projectId: string) => void;
 }) {
   const { workspaceSlug, onOpenTeamspace, onOpenProject } = props;
-  const { getUserDetails } = useMember();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [filter, setFilter] = useState<TFilter>("all");
   const [sort, setSort] = useState<TSort>("most_open");
@@ -66,7 +63,6 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
     return <EmptyBlock title="No people yet" description="Workspace members appear here." />;
 
   const maxOpen = Math.max(1, ...data.people.map((person) => person.stats.remaining));
-  const nameOf = (person: IDashboardPerson) => (getUserDetails(person.member_id)?.display_name ?? "").toLowerCase();
   const flagsById = new Map(data.people.map((person) => [person.member_id, personFlags(person)]));
   const count = (flag: TPersonFlag) =>
     data.people.filter((person) => flagsById.get(person.member_id)?.includes(flag)).length;
@@ -166,14 +162,25 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
             )}
             {rows.map((person) => {
               const isOpen = expanded === person.member_id;
-              const user = getUserDetails(person.member_id);
               const flags = flagsById.get(person.member_id) ?? [];
-              const canOpen = person.projects.length > 0;
+              // several projects unfold into one row each; a single project opens straight away
+              const canOpen = person.projects.length > 1;
+              const onlyProject = person.projects.length === 1 ? person.projects[0] : null;
+              const openProject = (projectId: string) => {
+                const team = person.teamspaces.find((item) => item.project_id === projectId);
+                if (team) onOpenTeamspace(projectId, team.id);
+                else onOpenProject(projectId);
+              };
+              const onRowClick = canOpen
+                ? () => setExpanded(isOpen ? null : person.member_id)
+                : onlyProject
+                  ? () => openProject(onlyProject.project_id)
+                  : undefined;
               return (
                 <Fragment key={person.member_id}>
                   <tr
-                    className={cn("whitespace-nowrap", canOpen && "cursor-pointer hover:bg-layer-1/50")}
-                    onClick={canOpen ? () => setExpanded(isOpen ? null : person.member_id) : undefined}
+                    className={cn("whitespace-nowrap", onRowClick && "cursor-pointer hover:bg-layer-1/50")}
+                    onClick={onRowClick}
                     aria-expanded={canOpen ? isOpen : undefined}
                   >
                     <td className="px-4 py-3">
@@ -184,10 +191,10 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                             invisible: !canOpen,
                           })}
                         />
-                        <ButtonAvatars showTooltip={false} userIds={person.member_id} />
+                        <Avatar name={person.display_name} src={getFileURL(person.avatar_url ?? "")} size="md" />
                         <span className="flex flex-col">
                           <span className="flex items-center gap-1.5">
-                            <span className="text-primary">{user?.display_name ?? "Member"}</span>
+                            <span className="text-primary">{person.display_name}</span>
                             {flags
                               .filter((flag) => flag !== "no_teamspace")
                               .map((flag) => (
@@ -196,10 +203,11 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                                 </Pill>
                               ))}
                           </span>
-                          <span className="text-11 text-tertiary">
-                            {person.role || "Member"} · {person.projects.length} project
-                            {person.projects.length === 1 ? "" : "s"}
-                          </span>
+                          {person.projects.length > 0 && (
+                            <span className="text-11 text-tertiary">
+                              {onlyProject ? onlyProject.project_name : `${person.projects.length} projects`}
+                            </span>
+                          )}
                         </span>
                       </span>
                     </td>
@@ -241,10 +249,7 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                   {isOpen &&
                     person.projects.map((project) => {
                       const teams = person.teamspaces.filter((team) => team.project_id === project.project_id);
-                      const open = () =>
-                        teams.length
-                          ? onOpenTeamspace(project.project_id, teams[0].id)
-                          : onOpenProject(project.project_id);
+                      const open = () => openProject(project.project_id);
                       return (
                         <tr
                           key={project.project_id}

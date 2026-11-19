@@ -434,12 +434,39 @@ class TestPeopleAcrossProjects:
         rows = {row["member_id"]: row for row in session_client.get(url(workspace, "dashboard/people/")).data["people"]}
         # qa belongs to the project but has nothing assigned: idle, with the project listed empty
         qa = rows[str(people["qa"].id)]
+        # the name comes with the row
+        people["qa"].refresh_from_db()
+        assert qa["display_name"] == people["qa"].display_name and qa["display_name"]
         assert qa["stats"]["total"] == 0
         assert [(item["project_name"], item["stats"]["total"]) for item in qa["projects"]] == [("Wallet", 0)]
         # viewer is in the workspace but in no project
         assert rows[str(people["viewer"].id)]["projects"] == []
         # most open work still comes first
         assert next(iter(rows)) == str(people["dev"].id)
+
+    @pytest.mark.django_db
+    def test_only_people_with_the_member_role_are_listed(
+        self, session_client, workspace, project, states, people, create_user
+    ):
+        ensure_roles(workspace.id)
+        roles = {role.key: role for role in WorkspaceRole.objects.filter(workspace=workspace)}
+        managers = WorkspaceRole.objects.create(workspace=workspace, key="managers", name="Managers", base_role=15)
+        others = {}
+        for key, base_role, custom_role in [
+            ("ceo", 20, roles["ceo"]),
+            ("director", 20, roles["director"]),
+            ("guest", 5, None),
+            ("manager", 15, managers),
+        ]:
+            user = make_user(key)
+            WorkspaceMember.objects.create(workspace=workspace, member=user, role=base_role, custom_role=custom_role)
+            ProjectMember.objects.create(project=project, member=user, role=base_role, is_active=True)
+            others[key] = user
+        # assigned work doesn't bring someone without the Member role in either
+        make_item(project, states["started"], [others["ceo"], create_user, people["dev"]])
+
+        listed = {row["member_id"] for row in session_client.get(url(workspace, "dashboard/people/")).data["people"]}
+        assert listed == {str(person.id) for person in people.values()}
 
     @pytest.mark.django_db
     def test_people_view_needs_the_permission_and_stays_in_scope(self, workspace, project, states, people, create_user):

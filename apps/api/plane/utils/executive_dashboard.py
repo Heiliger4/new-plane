@@ -35,6 +35,7 @@ from plane.db.models import (
     ProjectTeam,
     ProjectTeamMember,
     State,
+    User,
     WorkspaceMember,
 )
 from plane.db.models.state import StateGroup
@@ -644,15 +645,32 @@ def teamspace_summary(team, member_ids=None):
     }
 
 
+def workspace_role_member_ids(workspace):
+    """Active people whose workspace role is the built-in Member role."""
+    from plane.utils.permissions.access import effective_role, ensure_roles
+
+    roles_by_key = {role.key: role for role in ensure_roles(workspace.id)}
+    return [
+        member.member_id
+        for member in WorkspaceMember.objects.filter(
+            workspace=workspace, is_active=True, member__is_bot=False
+        ).select_related("custom_role")
+        if (role := effective_role(member, roles_by_key)) is not None and role.key == "member"
+    ]
+
+
 def people_overview(user, workspace, member_ids=None):
     """
     Everyone's work across all the projects the viewer can see: totals per person and per project,
     plus their teamspaces. A developer on several projects shows their whole load in one place.
 
-    Every active workspace member is listed, including people with no assigned work (idle) and people
-    in no visible project or teamspace, so those gaps can be found too. A project a person belongs to
-    but has no work in is listed with empty stats.
+    Everyone whose workspace role is Member is listed (not admins, the C-Suite, directors, guests or other
+    custom roles), including people with no assigned work (idle) and people in no visible project or teamspace,
+    so those gaps can be found too. A project a person belongs to but has no work in is listed with empty stats.
+    `member_ids` asks for those people instead, whatever their role.
     """
+    if member_ids is None:
+        member_ids = workspace_role_member_ids(workspace)
     project_ids = visible_project_ids(user, workspace)
     links = IssueAssignee.objects.filter(
         deleted_at__isnull=True,
@@ -706,9 +724,13 @@ def people_overview(user, workspace, member_ids=None):
     }
     everyone = set(workspace_members.values_list("member_id", flat=True)) | {pid for pid in totals if pid}
     titles = member_roles(workspace, list(everyone))
+    # names come with the rows, so people who joined after the page loaded its member list still show by name
+    users = {user.id: user for user in User.objects.filter(id__in=everyone).select_related("avatar_asset")}
     people = [
         {
             "member_id": str(member_id),
+            "display_name": users[member_id].display_name if member_id in users else "",
+            "avatar_url": users[member_id].avatar_url if member_id in users else None,
             "role": titles.get(member_id, ""),
             "stats": totals.get(member_id) or empty_stats(),
             "projects": sorted(
