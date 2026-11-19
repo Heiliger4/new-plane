@@ -189,34 +189,21 @@ function Row(props: {
   );
 }
 
-/** The project lead and the lead of each teamspace on the dashboard, with their own work in the project. */
+/** The project lead and the lead of each teamspace on the dashboard. */
 const LeadCards = observer(function LeadCards(props: { leads: IDashboardLead[] }) {
   const { getUserDetails } = useMember();
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {props.leads.map((lead) => {
         const person = lead.member_id ? getUserDetails(lead.member_id) : undefined;
-        const { remaining, overdue, total } = lead.stats;
         return (
           <div key={lead.key} className="space-y-3 rounded-lg border border-subtle bg-surface-1 p-4">
             <p className="text-11 font-medium tracking-wide text-tertiary uppercase">{lead.title}</p>
             {lead.member_id ? (
               <span className="flex items-center gap-2.5">
                 <ButtonAvatars showTooltip={false} userIds={lead.member_id} size="lg" />
-                <span className="min-w-0">
-                  <span className="block truncate text-14 font-semibold text-primary">
-                    {person?.display_name ?? "Someone"}
-                  </span>
-                  <span className="block text-12 text-tertiary">
-                    {total ? (
-                      <>
-                        {remaining} open
-                        {overdue ? <span className="text-danger-primary"> · {overdue} overdue</span> : null}
-                      </>
-                    ) : (
-                      "No work in this project"
-                    )}
-                  </span>
+                <span className="min-w-0 truncate text-14 font-semibold text-primary">
+                  {person?.display_name ?? "Someone"}
                 </span>
               </span>
             ) : (

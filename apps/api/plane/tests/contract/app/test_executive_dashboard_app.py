@@ -582,8 +582,6 @@ class TestSummaryCards:
         pm = ProjectTeam.objects.create(project=project, global_team=on_dashboard, name="Project Management")
         ProjectTeam.objects.create(project=project, global_team=hidden, name="Backend", lead=people["qa"])
         ProjectTeam.objects.filter(pk=pm.pk).update(lead=people["dev"])
-        make_item(project, states["started"], [people["dev"]], target_date=timezone.localdate() - timedelta(2))
-        make_item(project, states["completed"], [people["dev"]])
 
         leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
         # the project lead first, then only the teamspaces on the dashboard
@@ -591,8 +589,6 @@ class TestSummaryCards:
             ("project", "Project lead", str(people["lead"].id)),
             (str(pm.id), "Project Management lead", str(people["dev"].id)),
         ]
-        assert leads[0]["stats"]["total"] == 0
-        assert (leads[1]["stats"]["remaining"], leads[1]["stats"]["overdue"]) == (1, 1)
         # a role with nobody in it is still listed
         ProjectTeam.objects.filter(pk=pm.pk).update(lead=None)
         Project.objects.filter(pk=project.pk).update(project_lead=None)

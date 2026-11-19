@@ -375,15 +375,12 @@ def project_detail(project):
         "sprints": sprints,
         "sprints_delivered": sprint_summary(sprints),
         "modules": [serialize_module(module, module_stats.get(module.id)) for module in modules],
-        "leads": project_leads(project, items),
+        "leads": project_leads(project),
     }
 
 
-def project_leads(project, items):
-    """
-    The project lead, then the lead of each of the project's teamspaces that appears on the dashboard, each with
-    their own work in the project. A role with nobody in it is listed with no member.
-    """
+def project_leads(project):
+    """The project lead, then the lead of each of the project's teamspaces that appears on the dashboard."""
     leads = [{"key": "project", "title": "Project lead", "member_id": project.project_lead_id}]
     for team in (
         ProjectTeam.objects.filter(project=project, global_team__appear_on_dashboard=True)
@@ -391,21 +388,8 @@ def project_leads(project, items):
         .order_by("global_team__sort_order", "name")
     ):
         leads.append({"key": str(team.id), "title": f"{team.name} lead", "member_id": team.lead_id})
-    member_ids = {lead["member_id"] for lead in leads if lead["member_id"]}
-    stats = grouped_stats(
-        IssueAssignee.objects.filter(assignee_id__in=member_ids, deleted_at__isnull=True, issue__in=items),
-        "assignee_id",
-        prefix="issue__",
-        outer="issue_id",
-    )
-    return [
-        {
-            **lead,
-            "member_id": str(lead["member_id"]) if lead["member_id"] else None,
-            "stats": stats.get(lead["member_id"]) or empty_stats(),
-        }
-        for lead in leads
-    ]
+    # a role with nobody in it is listed with no member
+    return [{**lead, "member_id": str(lead["member_id"]) if lead["member_id"] else None} for lead in leads]
 
 
 def serialize_work_item(item):

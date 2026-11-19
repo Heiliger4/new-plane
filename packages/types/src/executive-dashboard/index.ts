@@ -84,13 +84,12 @@ export interface IDashboardProjectDetail {
   leads: IDashboardLead[];
 }
 
-/** A lead role in a project, the person in it (if any) and their own work in the project */
+/** A lead role in a project and the person in it, if any */
 export interface IDashboardLead {
   /** "project" for the project lead, else the project teamspace's id */
   key: string;
   title: string;
   member_id: string | null;
-  stats: IDashboardStats;
 }
 
 export interface IDashboardWorkItem {
