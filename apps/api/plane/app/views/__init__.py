@@ -82,6 +82,7 @@ from .workspace.executive_dashboard import (
     DashboardTeamspaceWorkloadEndpoint,
     DashboardMemberSprintItemsEndpoint,
     DashboardPeopleEndpoint,
+    DashboardPersonItemsEndpoint,
     DashboardOnHoldEndpoint,
     DashboardOverdueEndpoint,
 )

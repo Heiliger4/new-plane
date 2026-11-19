@@ -4,6 +4,7 @@ import type {
   IDashboardOnHold,
   IDashboardOverdue,
   IDashboardPerson,
+  IDashboardPersonItem,
   IDashboardProjectCard,
   IDashboardProjectDetail,
   IDashboardProjectItems,
@@ -72,6 +73,10 @@ export class ExecutiveDashboardService extends APIService {
 
   getPeople(workspaceSlug: string): Promise<{ people: IDashboardPerson[] }> {
     return this.unwrap(this.get(`${this.url(workspaceSlug)}/people/`));
+  }
+
+  getPersonItems(workspaceSlug: string, memberId: string): Promise<{ items: IDashboardPersonItem[] }> {
+    return this.unwrap(this.get(`${this.url(workspaceSlug)}/people/${memberId}/items/`));
   }
 
   getOverdue(workspaceSlug: string): Promise<IDashboardOverdue> {

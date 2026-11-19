@@ -169,6 +169,7 @@ class TestDashboardAccess:
             f"dashboard/teamspaces/{team.id}/sprints/{cycle.id}/workload/{people['dev'].id}/items/",
             "dashboard/overdue/",
             "dashboard/on-hold/",
+            f"dashboard/people/{people['dev'].id}/items/",
         ):
             assert client.get(url(workspace, path)).status_code == status.HTTP_403_FORBIDDEN, path
 
@@ -467,6 +468,31 @@ class TestPeopleAcrossProjects:
 
         listed = {row["member_id"] for row in session_client.get(url(workspace, "dashboard/people/")).data["people"]}
         assert listed == {str(person.id) for person in people.values()}
+
+    @pytest.mark.django_db
+    def test_a_persons_work_items_open_first(self, session_client, workspace, project, states, people, create_user):
+        today = timezone.localdate()
+        dev = people["dev"]
+        done = make_item(project, states["completed"], [dev], name="Done")
+        later = make_item(project, states["started"], [dev], name="Later", target_date=today + timedelta(5))
+        late = make_item(project, states["unstarted"], [dev], name="Late", target_date=today - timedelta(3))
+        undated = make_item(project, states["backlog"], [dev], name="Undated")
+        make_item(project, states["cancelled"], [dev], name="Cancelled")
+        make_item(project, states["started"], [people["qa"]], name="Someone else's")
+        secret = Project.objects.create(name="Secret", identifier="SEC", workspace=workspace, created_by=create_user)
+        secret_state = State.objects.create(name="Todo", project=secret, workspace=workspace, group="unstarted")
+        make_item(secret, secret_state, [dev], name="Hidden")
+
+        items = session_client.get(url(workspace, f"dashboard/people/{dev.id}/items/")).data["items"]
+        # open work first (overdue, then soonest due, then undated), done work last; cancelled and unseen left out
+        assert [item["id"] for item in items] == [str(late.id), str(later.id), str(undated.id), str(done.id)]
+        assert (items[0]["is_overdue"], items[0]["project_name"], items[0]["state_name"]) == (
+            True,
+            "Wallet",
+            "Unstarted",
+        )
+        assert items[-1]["is_done"] is True and items[-1]["is_overdue"] is False
+        assert session_client.get(url(workspace, f"dashboard/people/{uuid4()}/items/")).status_code == 404
 
     @pytest.mark.django_db
     def test_people_view_needs_the_permission_and_stays_in_scope(self, workspace, project, states, people, create_user):

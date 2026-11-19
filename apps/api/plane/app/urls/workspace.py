@@ -29,6 +29,7 @@ from plane.app.views import (
     DashboardTeamspaceWorkloadEndpoint,
     DashboardMemberSprintItemsEndpoint,
     DashboardPeopleEndpoint,
+    DashboardPersonItemsEndpoint,
     DashboardOnHoldEndpoint,
     DashboardOverdueEndpoint,
     WorkspaceRoleEndpoint,
@@ -251,6 +252,11 @@ urlpatterns = [
         name="dashboard-project-module",
     ),
     path("workspaces/<str:slug>/dashboard/people/", DashboardPeopleEndpoint.as_view(), name="dashboard-people"),
+    path(
+        "workspaces/<str:slug>/dashboard/people/<uuid:member_id>/items/",
+        DashboardPersonItemsEndpoint.as_view(),
+        name="dashboard-person-items",
+    ),
     path("workspaces/<str:slug>/dashboard/overdue/", DashboardOverdueEndpoint.as_view(), name="dashboard-overdue"),
     path("workspaces/<str:slug>/dashboard/on-hold/", DashboardOnHoldEndpoint.as_view(), name="dashboard-on-hold"),
     path(

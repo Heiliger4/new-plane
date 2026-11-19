@@ -14,7 +14,7 @@ from plane.utils.permissions.work_items import (
     is_workspace_admin,
 )
 from plane.app.permissions import ROLE, allow_permission
-from plane.db.models import Cycle, Module, Project, Workspace
+from plane.db.models import Cycle, Module, Project, Workspace, WorkspaceMember
 from plane.utils.executive_dashboard import (
     cycle_items,
     cycle_status,
@@ -25,6 +25,7 @@ from plane.utils.executive_dashboard import (
     on_hold_overview,
     overdue_overview,
     people_overview,
+    person_items,
     project_cycles,
     project_detail,
     project_items,
@@ -211,6 +212,18 @@ class DashboardPeopleEndpoint(DashboardBase):
     def get(self, request, slug):
         workspace = self.workspace(slug)
         return Response({"people": people_overview(request.user, workspace)}, status=status.HTTP_200_OK)
+
+
+class DashboardPersonItemsEndpoint(DashboardBase):
+    """One person's work items in the projects the viewer can see, for their row on the People page."""
+
+    @allow_permission(ALL_WORKSPACE_ROLES, level="WORKSPACE")
+    @require_feature_permission(EXECUTIVE_DASHBOARD_VIEW)
+    def get(self, request, slug, member_id):
+        workspace = self.workspace(slug)
+        if not WorkspaceMember.objects.filter(workspace=workspace, member_id=member_id, is_active=True).exists():
+            return not_found("Person")
+        return Response({"items": person_items(request.user, workspace, member_id)}, status=status.HTTP_200_OK)
 
 
 class DashboardMemberSprintItemsEndpoint(DashboardBase):

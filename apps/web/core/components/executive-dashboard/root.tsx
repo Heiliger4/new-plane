@@ -152,13 +152,7 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
           </div>
         )}
 
-        {section === "people" && (
-          <DashboardPeople
-            workspaceSlug={workspaceSlug}
-            onOpenTeamspace={(id, team) => navigate({ project: id, team })}
-            onOpenProject={(id) => navigate({ project: id })}
-          />
-        )}
+        {section === "people" && <DashboardPeople workspaceSlug={workspaceSlug} />}
 
         {section === "overview" && !projectId && (
           <DashboardOverview

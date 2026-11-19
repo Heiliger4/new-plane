@@ -1,16 +1,18 @@
 import { Fragment, useState } from "react";
 import { observer } from "mobx-react";
-import useSWR from "swr";
+import Link from "next/link";
+import useSWR, { preload } from "swr";
 import { sortBy } from "lodash-es";
-import { ArrowRight, ArrowUpDown, ChevronRight, Crown } from "lucide-react";
+import { ArrowUpDown, ChevronRight, Crown } from "lucide-react";
 // plane imports
 import type { IDashboardPerson } from "@plane/types";
-import { Avatar, CustomSelect } from "@plane/ui";
-import { cn, getFileURL } from "@plane/utils";
+import { Avatar, CustomSelect, Loader } from "@plane/ui";
+import { cn, getFileURL, renderFormattedDate } from "@plane/utils";
 // services
 import { executiveDashboardService } from "@/services/executive-dashboard.service";
 // local imports
 import { CompletionBar, EmptyBlock, ErrorBlock, LoadingBlock, Pill, RiskBadges, errorMessage } from "./common";
+import { StateBadge } from "./follow-up";
 
 type TPersonFlag = "idle" | "no_teamspace" | "no_project";
 
@@ -43,14 +45,119 @@ const SORTS: { key: TSort; label: string }[] = [
   { key: "name", label: "Name (A to Z)" },
 ];
 
-/** Everyone's work across all projects: one row per person, expandable to each project they work in. */
-export const DashboardPeople = observer(function DashboardPeople(props: {
-  workspaceSlug: string;
-  onOpenTeamspace: (projectId: string, teamId: string) => void;
-  onOpenProject: (projectId: string) => void;
-}) {
-  const { workspaceSlug, onOpenTeamspace, onOpenProject } = props;
-  const [expanded, setExpanded] = useState<string | null>(null);
+const DAY = 24 * 60 * 60 * 1000;
+
+/** "3 days late" for an overdue item, from its due date. */
+const lateBy = (targetDate: string) => {
+  const days = Math.max(1, Math.round((Date.now() - new Date(targetDate).getTime()) / DAY));
+  return `${days} day${days === 1 ? "" : "s"} late`;
+};
+
+// the order state groups appear in on boards
+const GROUP_ORDER = ["backlog", "unstarted", "started", "on_hold", "completed"];
+
+const personItemsKey = (memberId: string) => `DASHBOARD_PERSON_ITEMS_${memberId}`;
+const fetchPersonItems = (workspaceSlug: string, memberId: string) => () =>
+  executiveDashboardService.getPersonItems(workspaceSlug, memberId);
+
+/** A person's work items, shown when their row unfolds: grouped by project, then by state. */
+function PersonItems(props: { workspaceSlug: string; memberId: string }) {
+  const { workspaceSlug, memberId } = props;
+  const { data, error } = useSWR(personItemsKey(memberId), fetchPersonItems(workspaceSlug, memberId));
+  if (error) return <p className="px-4 py-3 text-12 text-danger-primary">{errorMessage(error) ?? "Couldn't load."}</p>;
+  if (!data)
+    return (
+      <Loader className="space-y-2 p-3">
+        <Loader.Item height="36px" />
+        <Loader.Item height="36px" />
+      </Loader>
+    );
+  if (data.items.length === 0) return <p className="px-4 py-3 text-12 text-tertiary">No work items assigned.</p>;
+
+  const items = sortBy(data.items, [
+    (item) => item.project_name.toLowerCase(),
+    (item) => GROUP_ORDER.indexOf(item.state_group ?? ""),
+    (item) => item.state_name ?? "",
+    (item) => item.target_date ?? "9999",
+    (item) => item.identifier,
+  ]);
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-subtle bg-surface-1">
+      <table className="w-full table-fixed text-12">
+        <thead className="bg-layer-1/60 text-left text-11 tracking-wide text-tertiary uppercase">
+          <tr>
+            <th className="w-[18%] px-4 py-2 font-medium">Project</th>
+            <th className="w-[17%] px-3 py-2 font-medium">State</th>
+            <th className="px-3 py-2 font-medium">Work item</th>
+            <th className="w-[16%] px-3 py-2 font-medium">Module</th>
+            <th className="w-36 px-4 py-2 text-right font-medium">Due</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item, index) => {
+            const previous = items[index - 1];
+            const newProject = !previous || previous.project_id !== item.project_id;
+            const newState = newProject || previous.state_name !== item.state_name;
+            return (
+              <tr
+                key={item.id}
+                className={cn("border-subtle hover:bg-layer-1", index > 0 && (newProject ? "border-t-2" : "border-t"))}
+              >
+                {/* a project and a state are named once, at the top of their group */}
+                <td className="truncate px-4 py-2.5 font-medium text-primary">{newProject ? item.project_name : ""}</td>
+                <td className="px-3 py-2.5">
+                  {newState && <StateBadge name={item.state_name} color={item.state_color} />}
+                </td>
+                <td className="px-3 py-2.5">
+                  <Link
+                    href={`/${workspaceSlug}/browse/${item.identifier}/`}
+                    className="flex min-w-0 items-baseline gap-2 hover:underline"
+                  >
+                    <span className="font-mono flex-shrink-0 text-11 text-tertiary">{item.identifier}</span>
+                    <span className={cn("truncate", item.is_done ? "text-tertiary line-through" : "text-primary")}>
+                      {item.name}
+                    </span>
+                  </Link>
+                </td>
+                <td className="truncate px-3 py-2.5 text-secondary">
+                  {item.modules.length ? item.modules.map((module) => module.name).join(", ") : "—"}
+                </td>
+                <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                  {item.is_overdue && item.target_date ? (
+                    <span
+                      className="rounded-full bg-danger-subtle px-2 py-0.5 font-medium text-danger-primary"
+                      title={`Due ${renderFormattedDate(item.target_date)}`}
+                    >
+                      {lateBy(item.target_date)}
+                    </span>
+                  ) : item.target_date ? (
+                    <span className="text-secondary">{renderFormattedDate(item.target_date)}</span>
+                  ) : (
+                    <span className="text-tertiary">—</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Everyone's work across all projects: one row per person, unfolding to their work items. */
+export const DashboardPeople = observer(function DashboardPeople(props: { workspaceSlug: string }) {
+  const { workspaceSlug } = props;
+  // several people can be open at once, so opening one never collapses another under the pointer
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggle = (memberId: string) =>
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(memberId)) next.delete(memberId);
+      else next.add(memberId);
+      return next;
+    });
   const [filter, setFilter] = useState<TFilter>("all");
   const [sort, setSort] = useState<TSort>("most_open");
   const { data, error, mutate } = useSWR(`DASHBOARD_PEOPLE_${workspaceSlug}`, () =>
@@ -141,13 +248,14 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
         </CustomSelect>
       </div>
       <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <table className="w-full min-w-[900px] text-13">
+        {/* fixed column widths, so opening a row never resizes the columns */}
+        <table className="w-full min-w-[960px] table-fixed text-13">
           <thead className="bg-layer-1 text-left text-11 tracking-wide whitespace-nowrap text-tertiary uppercase">
             <tr>
-              <th className="px-4 py-2.5 font-medium">Person</th>
-              <th className="px-3 py-2.5 font-medium">Teamspaces</th>
-              <th className="px-3 py-2.5 font-medium">Open work</th>
-              <th className="px-3 py-2.5 text-right font-medium">Done</th>
+              <th className="w-[24%] px-4 py-2.5 font-medium">Person</th>
+              <th className="w-[16%] px-3 py-2.5 font-medium">Teamspaces</th>
+              <th className="w-[14%] px-3 py-2.5 font-medium">Open work</th>
+              <th className="w-20 px-3 py-2.5 text-right font-medium">Done</th>
               <th className="w-60 px-4 py-2.5 font-medium">Progress</th>
               <th className="px-3 py-2.5 font-medium">Attention</th>
             </tr>
@@ -161,26 +269,25 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
               </tr>
             )}
             {rows.map((person) => {
-              const isOpen = expanded === person.member_id;
+              const isOpen = expanded.has(person.member_id);
               const flags = flagsById.get(person.member_id) ?? [];
-              // several projects unfold into one row each; a single project opens straight away
-              const canOpen = person.projects.length > 1;
-              const onlyProject = person.projects.length === 1 ? person.projects[0] : null;
-              const openProject = (projectId: string) => {
-                const team = person.teamspaces.find((item) => item.project_id === projectId);
-                if (team) onOpenTeamspace(projectId, team.id);
-                else onOpenProject(projectId);
-              };
-              const onRowClick = canOpen
-                ? () => setExpanded(isOpen ? null : person.member_id)
-                : onlyProject
-                  ? () => openProject(onlyProject.project_id)
-                  : undefined;
+              // anyone with work unfolds to it, even a single work item
+              const canOpen = person.stats.total > 0;
               return (
                 <Fragment key={person.member_id}>
                   <tr
-                    className={cn("whitespace-nowrap", onRowClick && "cursor-pointer hover:bg-layer-1/50")}
-                    onClick={onRowClick}
+                    className={cn("whitespace-nowrap", canOpen && "cursor-pointer hover:bg-layer-1/50")}
+                    onClick={canOpen ? () => toggle(person.member_id) : undefined}
+                    // start loading their work items on hover, so the row opens with them already there
+                    onMouseEnter={
+                      canOpen
+                        ? () =>
+                            void preload(
+                              personItemsKey(person.member_id),
+                              fetchPersonItems(workspaceSlug, person.member_id)
+                            )
+                        : undefined
+                    }
                     aria-expanded={canOpen ? isOpen : undefined}
                   >
                     <td className="px-4 py-3">
@@ -192,23 +299,14 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                           })}
                         />
                         <Avatar name={person.display_name} src={getFileURL(person.avatar_url ?? "")} size="md" />
-                        <span className="flex flex-col">
-                          <span className="flex items-center gap-1.5">
-                            <span className="text-primary">{person.display_name}</span>
-                            {flags
-                              .filter((flag) => flag !== "no_teamspace")
-                              .map((flag) => (
-                                <Pill key={flag} className={FLAGS[flag].className}>
-                                  {FLAGS[flag].label}
-                                </Pill>
-                              ))}
-                          </span>
-                          {person.projects.length > 0 && (
-                            <span className="text-11 text-tertiary">
-                              {onlyProject ? onlyProject.project_name : `${person.projects.length} projects`}
-                            </span>
-                          )}
-                        </span>
+                        <span className="truncate text-primary">{person.display_name}</span>
+                        {flags
+                          .filter((flag) => flag !== "no_teamspace")
+                          .map((flag) => (
+                            <Pill key={flag} className={FLAGS[flag].className}>
+                              {FLAGS[flag].label}
+                            </Pill>
+                          ))}
                       </span>
                     </td>
                     <td className="px-3 py-3">
@@ -246,56 +344,13 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                       <RiskBadges stats={person.stats} />
                     </td>
                   </tr>
-                  {isOpen &&
-                    person.projects.map((project) => {
-                      const teams = person.teamspaces.filter((team) => team.project_id === project.project_id);
-                      const open = () => openProject(project.project_id);
-                      return (
-                        <tr
-                          key={project.project_id}
-                          className="group cursor-pointer bg-layer-1/30 whitespace-nowrap hover:bg-layer-1"
-                          onClick={open}
-                          title={teams.length ? "Open the teamspace workload" : "Open the project"}
-                        >
-                          <td className="py-2 pr-3 pl-16 text-12">
-                            <span className="flex items-center gap-1.5 font-medium text-primary">
-                              {project.project_name}
-                              <ArrowRight className="h-3 w-3 text-tertiary opacity-0 transition-opacity group-hover:opacity-100" />
-                            </span>
-                          </td>
-                          <td className="px-3 py-2">
-                            <span className="flex max-w-56 flex-wrap gap-1">
-                              {teams.length === 0 && <span className="text-12 text-tertiary">No teamspace</span>}
-                              {teams.map((team) => (
-                                <button
-                                  key={team.id}
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    onOpenTeamspace(project.project_id, team.id);
-                                  }}
-                                  className="rounded-sm bg-layer-1 px-1.5 py-0.5 text-11 font-medium text-secondary hover:text-accent-primary"
-                                >
-                                  {team.name}
-                                </button>
-                              ))}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-12 text-secondary">
-                            {project.stats.total ? `${project.stats.remaining} open` : "No work assigned"}
-                          </td>
-                          <td className="px-3 py-2 text-right text-12 text-secondary">
-                            {project.stats.completed}/{project.stats.total}
-                          </td>
-                          <td className="px-4 py-2">
-                            {project.stats.total > 0 && <CompletionBar stats={project.stats} size="sm" />}
-                          </td>
-                          <td className="px-3 py-2">
-                            <RiskBadges stats={project.stats} />
-                          </td>
-                        </tr>
-                      );
-                    })}
+                  {isOpen && (
+                    <tr className="bg-layer-1/40">
+                      <td colSpan={6} className="py-3 pr-4 pl-14">
+                        <PersonItems workspaceSlug={workspaceSlug} memberId={person.member_id} />
+                      </td>
+                    </tr>
+                  )}
                 </Fragment>
               );
             })}

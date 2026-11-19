@@ -215,3 +215,10 @@ export interface IDashboardOnHold {
     }[];
   })[];
 }
+
+/** A work item on a person's row of the People page */
+export interface IDashboardPersonItem extends IDashboardDetailedItem {
+  project_name: string;
+  is_done: boolean;
+  is_overdue: boolean;
+}

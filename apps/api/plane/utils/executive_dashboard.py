@@ -746,6 +746,34 @@ def people_overview(user, workspace, member_ids=None):
     return people
 
 
+def person_items(user, workspace, member_id):
+    """
+    The work items assigned to one person in the projects the viewer can see (cancelled left out, as in their
+    counts): open work first, overdue and soonest due first, then done work.
+    """
+    today = timezone.localdate()
+    items = list(
+        work_items(project_id__in=visible_project_ids(user, workspace), id__in=assigned_to([member_id]))
+        .exclude(state__group=StateGroup.CANCELLED.value)
+        .select_related("state", "project")
+    )
+    rows = []
+    for row, item in zip(detailed_items(items), items):
+        done = item.state is not None and item.state.group in DONE_GROUPS
+        rows.append(
+            {
+                **row,
+                "project_name": item.project.name,
+                "is_done": done,
+                "is_overdue": bool(item.target_date and item.target_date < today and not done),
+            }
+        )
+    rows.sort(
+        key=lambda row: (row["is_done"], row["target_date"] is None, row["target_date"] or today, row["identifier"])
+    )
+    return rows
+
+
 def all_projects_summary(person):
     """A person's open work across every visible project, for spotting people stretched over projects."""
     if person is None:
