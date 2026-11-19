@@ -11,6 +11,8 @@ export interface IState {
   sequence: number;
   workspace_id: string;
   order: number;
+  /** set on built-in states (the On Hold group's three), which can be reordered but not changed or deleted */
+  system_key?: string | null;
 }
 
 export interface IStateLite {

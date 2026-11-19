@@ -41,7 +41,7 @@ export const StateItem = observer(function StateItem(props: TStateItem) {
   const [isDraggedOver, setIsDraggedOver] = useState(false);
   const [closestEdge, setClosestEdge] = useState<string | null>(null);
   // derived values
-  const isDraggable = totalStates === 1 ? false : true;
+  const isDraggable = totalStates !== 1;
   const commonStateItemListProps = {
     stateCount: totalStates,
     state: state,
@@ -62,7 +62,7 @@ export const StateItem = observer(function StateItem(props: TStateItem) {
 
   useEffect(() => {
     const elementRef = draggableElementRef.current;
-    const initialData: TDraggableData = { groupKey: groupKey, id: state.id };
+    const initialData: TDraggableData = { groupKey: groupKey, id: state.id, isLocked: !!state.system_key };
 
     if (elementRef && state) {
       combine(
@@ -75,6 +75,11 @@ export const StateItem = observer(function StateItem(props: TStateItem) {
         }),
         dropTargetForElements({
           element: elementRef,
+          // built-in states can be reordered within their group but not moved to another one
+          canDrop: ({ source }) => {
+            const sourceData = source.data as TDraggableData;
+            return !sourceData.isLocked || sourceData.groupKey === groupKey;
+          },
           getData: ({ input, element }) =>
             attachClosestEdge(initialData, {
               input,

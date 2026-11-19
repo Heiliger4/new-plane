@@ -10,6 +10,7 @@ from drf_spectacular.utils import OpenApiResponse, OpenApiRequest
 from plane.api.serializers import StateSerializer
 from plane.app.permissions import ProjectEntityPermission
 from plane.db.models import Issue, State
+from plane.db.models.state import LOCKED_STATE_ERROR
 from .base import BaseAPIView
 from plane.utils.openapi import (
     state_docs,
@@ -226,6 +227,9 @@ class StateDetailAPIEndpoint(BaseAPIView):
         """
         state = State.objects.get(is_triage=False, pk=state_id, project_id=project_id, workspace__slug=slug)
 
+        if state.system_key:
+            return Response({"error": LOCKED_STATE_ERROR}, status=status.HTTP_400_BAD_REQUEST)
+
         if state.default:
             return Response(
                 {"error": "Default state cannot be deleted"},
@@ -272,6 +276,8 @@ class StateDetailAPIEndpoint(BaseAPIView):
         Validates external ID uniqueness if provided.
         """
         state = State.objects.get(workspace__slug=slug, project_id=project_id, pk=state_id)
+        if state.refuses_change(request.data):
+            return Response({"error": LOCKED_STATE_ERROR}, status=status.HTTP_400_BAD_REQUEST)
         serializer = StateSerializer(state, data=request.data, partial=True)
         if serializer.is_valid():
             if (

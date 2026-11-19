@@ -21,8 +21,9 @@ class StateSerializer(BaseSerializer):
             "description",
             "sequence",
             "order",
+            "system_key",
         ]
-        read_only_fields = ["workspace", "project"]
+        read_only_fields = ["workspace", "project", "system_key"]
 
     def validate(self, attrs):
         if attrs.get("group") == StateGroup.TRIAGE.value:

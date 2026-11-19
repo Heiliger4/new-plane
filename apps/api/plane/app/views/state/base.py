@@ -14,6 +14,7 @@ from .. import BaseViewSet, BaseAPIView
 from plane.app.serializers import StateSerializer
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import State, Issue
+from plane.db.models.state import LOCKED_STATE_ERROR
 from plane.utils.cache import invalidate_cache
 
 
@@ -59,6 +60,8 @@ class StateViewSet(BaseViewSet):
     def partial_update(self, request, slug, project_id, pk):
         try:
             state = State.objects.get(pk=pk, project_id=project_id, workspace__slug=slug)
+            if state.refuses_change(request.data):
+                return Response({"error": LOCKED_STATE_ERROR}, status=status.HTTP_400_BAD_REQUEST)
             serializer = StateSerializer(state, data=request.data, partial=True)
             if serializer.is_valid():
                 serializer.save()
@@ -110,6 +113,9 @@ class StateViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN])
     def destroy(self, request, slug, project_id, pk):
         state = State.objects.get(is_triage=False, pk=pk, project_id=project_id, workspace__slug=slug)
+
+        if state.system_key:
+            return Response({"error": LOCKED_STATE_ERROR}, status=status.HTTP_400_BAD_REQUEST)
 
         if state.default:
             return Response(

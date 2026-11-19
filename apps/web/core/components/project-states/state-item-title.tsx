@@ -3,7 +3,8 @@ import { observer } from "mobx-react";
 import { GripVertical } from "lucide-react";
 import { EIconSize, STATE_TRACKER_ELEMENTS } from "@plane/constants";
 // plane imports
-import { EditIcon, StateGroupIcon } from "@plane/propel/icons";
+import { EditIcon, LockIcon, StateGroupIcon } from "@plane/propel/icons";
+import { Tooltip } from "@plane/propel/tooltip";
 import type { IState, TStateOperationsCallbacks } from "@plane/types";
 // local imports
 import { useProjectState } from "@/hooks/store/use-project-state";
@@ -61,26 +62,34 @@ export const StateItemTitle = observer(function StateItemTitle(props: TStateItem
           <div className="flex-shrink-0 text-11 transition-all">
             <StateMarksAsDefault
               stateId={state.id}
-              isDefault={state.default ? true : false}
+              isDefault={!!state.default}
               markStateAsDefaultCallback={props.stateOperationsCallbacks.markStateAsDefault}
             />
           </div>
-          {/* state edit options */}
-          <div className="flex items-center gap-1 transition-all">
-            <button
-              className="flex h-5 w-5 flex-shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-sm text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
-              onClick={() => setUpdateStateModal(true)}
-              data-ph-element={STATE_TRACKER_ELEMENTS.STATE_LIST_EDIT_BUTTON}
-            >
-              <EditIcon className="h-3 w-3" />
-            </button>
-            <StateDelete
-              totalStates={stateCount}
-              state={state}
-              deleteStateCallback={props.stateOperationsCallbacks.deleteState}
-              shouldTrackEvents={props.shouldTrackEvents}
-            />
-          </div>
+          {/* built-in states (system_key) can't be changed or deleted */}
+          {state.system_key ? (
+            <Tooltip tooltipContent="Built-in state: it can be reordered but not changed or deleted.">
+              <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center text-tertiary">
+                <LockIcon className="h-3 w-3" />
+              </span>
+            </Tooltip>
+          ) : (
+            <div className="flex items-center gap-1 transition-all">
+              <button
+                className="flex h-5 w-5 flex-shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-sm text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
+                onClick={() => setUpdateStateModal(true)}
+                data-ph-element={STATE_TRACKER_ELEMENTS.STATE_LIST_EDIT_BUTTON}
+              >
+                <EditIcon className="h-3 w-3" />
+              </button>
+              <StateDelete
+                totalStates={stateCount}
+                state={state}
+                deleteStateCallback={props.stateOperationsCallbacks.deleteState}
+                shouldTrackEvents={props.shouldTrackEvents}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -3,6 +3,8 @@ import type { TStateGroups } from "@plane/types";
 export type TDraggableData = {
   groupKey: TStateGroups;
   id: string;
+  /** a built-in state: it stays in its own group */
+  isLocked?: boolean;
 };
 
 export const STATE_GROUPS: {

@@ -48,6 +48,7 @@ class StateSerializer(BaseSerializer):
             "deleted_at",
             "slug",
             "is_triage",
+            "system_key",
         ]
 
 
