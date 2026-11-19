@@ -104,7 +104,7 @@ const PROJECT_COLORS = {
 const OVERDUE_COLORS = ["#F08A8A", "#E5484D", "#A1282C"];
 const ON_HOLD_COLORS = ["#F5A623", "#8B7CF6", "#B8B8B0"];
 
-/** The Projects & people, Overdue and On hold cards, in one row under the headline. */
+/** The Projects, Overdue and On hold cards, in one row under the headline. */
 export const DashboardSummaryCards = observer(function DashboardSummaryCards(props: {
   workspaceSlug: string;
   projects: IDashboardProjectCard[];
@@ -134,7 +134,7 @@ export const DashboardSummaryCards = observer(function DashboardSummaryCards(pro
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <SummaryCard
-        label="Projects & people"
+        label="Projects"
         value={projects.length}
         extra={`${people.length} ${people.length === 1 ? "person" : "people"}`}
         caption={`active projects, ${teamspaceCount} teamspace${teamspaceCount === 1 ? "" : "s"}`}

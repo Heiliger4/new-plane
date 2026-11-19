@@ -539,7 +539,7 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
   );
 });
 
-/** The Projects section on a page of its own, opened from the Projects & people card. */
+/** The Projects section on a page of its own, opened from the Projects card. */
 export const DashboardProjectsPage = observer(function DashboardProjectsPage(props: {
   workspaceSlug: string;
   onOpenProject: (projectId: string) => void;
