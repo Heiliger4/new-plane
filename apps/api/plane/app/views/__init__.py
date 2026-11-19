@@ -69,6 +69,7 @@ from .workspace.assistant import (
     AssistantRulesEndpoint,
     CEOAssistantConversationDetailEndpoint,
     CEOAssistantConversationsEndpoint,
+    CEOAssistantAskStreamEndpoint,
     CEOAssistantEndpoint,
     CEOAssistantSpeakEndpoint,
     CEOAssistantStopEndpoint,

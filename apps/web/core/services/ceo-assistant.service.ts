@@ -13,6 +13,15 @@ export type TAssistantAnswer =
 /** One part of an answer read aloud: base64 audio, and how many parts the whole answer has. */
 export type TAssistantSpeech = { part: number; parts: number; mime_type: string; audio: string };
 
+/** What arrives while Griffin writes its answer (see `askStream`). */
+export type TAssistantStreamEvent = { type: "delta"; text: string } | { type: "reset" } | { type: "lookup" };
+
+type TAssistantStreamLine =
+  | TAssistantStreamEvent
+  | { type: "done"; reply: string; conversation: TAssistantConversation }
+  | { type: "stopped" }
+  | { type: "error"; error: string };
+
 export type TAssistantRule = { id: string; title: string; content: string; is_active: boolean; updated_at: string };
 
 export type TAssistantRuleInput = Partial<Pick<TAssistantRule, "title" | "content" | "is_active">>;
@@ -49,6 +58,54 @@ export class CEOAssistantService extends APIService {
         { signal: options.signal }
       )
     );
+  }
+
+  /**
+   * Like `ask`, but the answer is shown while it's written: `onEvent` gets each piece (`delta`), a `reset` when the
+   * text so far must be dropped, and `lookup` while Griffin looks something up. Rejects with `{ error }` like `ask`.
+   * Uses fetch, not axios, because only fetch can read a response as it arrives.
+   */
+  async askStream(
+    workspaceSlug: string,
+    question: string,
+    conversationId: string | null,
+    options: { requestId: string; signal: AbortSignal; onEvent: (event: TAssistantStreamEvent) => void }
+  ): Promise<TAssistantAnswer> {
+    const response = await fetch(`${API_BASE_URL}${this.base(workspaceSlug)}/ask/stream/`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question,
+        conversation_id: conversationId ?? undefined,
+        request_id: options.requestId,
+      }),
+      signal: options.signal,
+    });
+    if (!response.ok || !response.body) {
+      const failure = (await response.json().catch(() => null)) as { error?: string } | null;
+      throw { error: failure?.error };
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffered = "";
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- the pieces are read one after another as they arrive
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffered += value;
+      const lines = buffered.split("\n");
+      buffered = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line) as TAssistantStreamLine;
+        if (event.type === "done") return { reply: event.reply, conversation: event.conversation };
+        if (event.type === "stopped") return { stopped: true };
+        if (event.type === "error") throw { error: event.error };
+        options.onEvent(event);
+      }
+    }
+    // the stream ended without an answer (the connection dropped)
+    throw { error: undefined };
   }
 
   stop(workspaceSlug: string, requestId: string): Promise<void> {

@@ -675,3 +675,129 @@ class TestLiveOverview:
         assert "Live overview, read from the database at" in prompt and "CORE-2 Vendor review" in prompt
         # answered in one step: no lookups were needed
         assert post.call_count == 1
+
+
+def gemini_stream(*chunks):
+    """A streamed Gemini answer: one server-sent event per chunk of parts."""
+    import json as jsonlib
+
+    response = mock.MagicMock(status_code=200)
+    response.__enter__.return_value = response
+    response.iter_lines.return_value = [
+        line
+        for parts in chunks
+        for line in (f"data: {jsonlib.dumps({'candidates': [{'content': {'role': 'model', 'parts': parts}}]})}", "")
+    ]
+    return response
+
+
+@pytest.mark.contract
+class TestAskStream:
+    @staticmethod
+    def url(workspace):
+        return f"/api/workspaces/{workspace.slug}/assistant/ask/stream/"
+
+    @staticmethod
+    def events(response):
+        import json as jsonlib
+
+        body = b"".join(response.streaming_content).decode()
+        return [jsonlib.loads(line) for line in body.splitlines() if line]
+
+    @pytest.mark.django_db
+    def test_only_the_ceo_can_ask(self, workspace, session_client):
+        assert session_client.post(self.url(workspace), {"question": "Hi"}, format="json").status_code == 403
+
+    @pytest.mark.django_db
+    def test_the_answer_arrives_in_pieces_and_is_saved(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        stream = gemini_stream([{"text": "**Bottom line**: "}], [{"text": "on track."}])
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=stream) as post:
+            response = client_for(ceo).post(
+                self.url(workspace), {"question": "How are we doing?"}, format="json", HTTP_ACCEPT_ENCODING="gzip"
+            )
+            # the answer is made while the response is read, so read it while Gemini is mocked
+            events = self.events(response)
+        assert response.status_code == 200
+        assert response["Content-Type"] == "application/x-ndjson"
+        # pieces must not wait in gzip's buffer
+        assert not response.has_header("Content-Encoding")
+        assert [event["type"] for event in events] == ["delta", "delta", "done"]
+        assert events[0]["text"] == "**Bottom line**: " and events[-1]["reply"] == "**Bottom line**: on track."
+        assert ":streamGenerateContent" in post.call_args.args[0] and post.call_args.kwargs["stream"] is True
+        conversation = AssistantConversation.objects.get(user=ceo)
+        assert events[-1]["conversation"]["id"] == str(conversation.id)
+        assert [m.text for m in conversation.messages.order_by("created_at")] == [
+            "How are we doing?",
+            "**Bottom line**: on track.",
+        ]
+
+    @pytest.mark.django_db
+    def test_a_lookup_drops_early_text_and_then_answers(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        lookup = gemini_stream(
+            [{"text": "Let me check."}],
+            [{"functionCall": {"name": "run_query", "args": {"sql": "SELECT 1 AS n"}}, "thoughtSignature": "sig"}],
+        )
+        answer = gemini_stream([{"text": "It's 1."}])
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", side_effect=[lookup, answer]) as post:
+            events = self.events(client_for(ceo).post(self.url(workspace), {"question": "1?"}, format="json"))
+        assert [event["type"] for event in events] == ["delta", "reset", "lookup", "delta", "done"]
+        assert events[-1]["reply"] == "It's 1."
+        # the model's turn went back with its thought signature, and the query result after it
+        second = post.call_args_list[1].kwargs["json"]["contents"]
+        assert second[-2]["parts"][-1]["thoughtSignature"] == "sig"
+        assert second[-1]["parts"][0]["functionResponse"]["response"]["rows"] == [[1]]
+
+    @pytest.mark.django_db
+    def test_a_stopped_answer_is_not_saved(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        stream = gemini_stream([{"text": "Half an "}], [{"text": "answer"}])
+        with (
+            mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=stream),
+            mock.patch("plane.app.views.workspace.assistant.is_marked_stopped", side_effect=[False, False, True]),
+        ):
+            events = self.events(
+                client_for(ceo).post(self.url(workspace), {"question": "Hi", "request_id": "r1"}, format="json")
+            )
+        assert events[-1] == {"type": "stopped"}
+        assert not AssistantConversation.objects.filter(user=ceo).exists()
+
+    @pytest.mark.django_db
+    def test_problems_come_back_as_events_or_errors(self, workspace, ceo, monkeypatch):
+        client = client_for(ceo)
+        assert client.post(self.url(workspace), {"question": " "}, format="json").status_code == 400
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        events = self.events(client.post(self.url(workspace), {"question": "Hi"}, format="json"))
+        assert events[-1]["type"] == "error" and events[-1]["error"]
+
+    @pytest.mark.django_db
+    def test_other_responses_are_still_compressed(self, workspace, ceo):
+        AssistantConversation.objects.bulk_create(
+            [AssistantConversation(workspace=workspace, user=ceo, title=f"Conversation number {n}") for n in range(30)]
+        )
+        response = client_for(ceo).get(
+            f"/api/workspaces/{workspace.slug}/assistant/conversations/", HTTP_ACCEPT_ENCODING="gzip"
+        )
+        assert response["Content-Encoding"] == "gzip"
+
+    def test_under_asgi_the_pieces_go_out_one_by_one(self):
+        import asyncio
+
+        from plane.app.views.workspace.assistant import as_async
+
+        taken = []
+
+        def pieces():
+            for piece in ("a", "b", "c"):
+                taken.append(piece)
+                yield piece
+
+        async def first_two():
+            stream = as_async(pieces())
+            got = [await stream.__anext__(), await stream.__anext__()]
+            return got, list(taken)
+
+        got, read_so_far = asyncio.run(first_two())
+        # the iterator is read piece by piece, not all at once before sending
+        assert got == ["a", "b"] and read_so_far == ["a", "b"]

@@ -22,9 +22,20 @@ import { ASSISTANT_PERMISSION, useFeaturePermissions } from "@/components/worksp
 import { useUser } from "@/hooks/store/user";
 // services
 import { ceoAssistantService } from "@/services/ceo-assistant.service";
+import type { TAssistantStreamEvent } from "@/services/ceo-assistant.service";
 
-/** `stopped`: the question whose answer was stopped (it isn't saved, so it's gone after a reload). */
-type TMessage = { id: string; role: "user" | "assistant"; text: string; failed?: boolean; stopped?: boolean };
+/**
+ * `stopped`: the question whose answer was stopped (it isn't saved, so it's gone after a reload).
+ * `streaming`: the answer Griffin is still writing.
+ */
+type TMessage = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  failed?: boolean;
+  stopped?: boolean;
+  streaming?: boolean;
+};
 
 const SUGGESTIONS = [
   "How are our projects doing this month?",
@@ -253,20 +264,39 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
     setIsThinking(true);
     const pending = { requestId: `${newId()}${newId()}`, controller: new AbortController() };
     pendingRef.current = pending;
-    const markStopped = () =>
+    // the answer appears in its own bubble as soon as Griffin starts writing it
+    const answerId = newId();
+    const dropAnswer = () => setMessages((prev) => prev.filter((message) => message.id !== answerId));
+    const markStopped = () => {
+      dropAnswer();
       setMessages((prev) =>
         prev.map((message) => (message.id === questionId ? { ...message, stopped: true } : message))
       );
+    };
+    const onEvent = (event: TAssistantStreamEvent) => {
+      if (event.type === "reset") dropAnswer();
+      if (event.type !== "delta") return;
+      setMessages((prev) =>
+        prev.some((message) => message.id === answerId)
+          ? prev.map((message) => (message.id === answerId ? { ...message, text: message.text + event.text } : message))
+          : [...prev, { id: answerId, role: "assistant", text: event.text, streaming: true }]
+      );
+    };
     try {
-      const answer = await ceoAssistantService.ask(workspaceSlug, question, conversationId, {
+      const answer = await ceoAssistantService.askStream(workspaceSlug, question, conversationId, {
         requestId: pending.requestId,
         signal: pending.controller.signal,
+        onEvent,
       });
       if (answer.stopped) {
         markStopped();
         return;
       }
-      setMessages((prev) => [...prev, { id: newId(), role: "assistant", text: answer.reply }]);
+      const reply = answer.reply;
+      setMessages((prev) => [
+        ...prev.filter((message) => message.id !== answerId),
+        { id: answerId, role: "assistant", text: reply },
+      ]);
       setConversationId(answer.conversation.id);
       if (lastKey) writeLastOpen(lastKey, answer.conversation.id);
       void refreshConversations();
@@ -276,7 +306,10 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
         return;
       }
       const message = (error as { error?: string } | undefined)?.error ?? "Something went wrong. Try again.";
-      setMessages((prev) => [...prev, { id: newId(), role: "assistant", text: message, failed: true }]);
+      setMessages((prev) => [
+        ...prev.filter((item) => item.id !== answerId),
+        { id: newId(), role: "assistant", text: message, failed: true },
+      ]);
     } finally {
       pendingRef.current = null;
       setIsThinking(false);
@@ -444,14 +477,14 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                           >
                             <ReactMarkdown components={MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
                           </div>
-                          {!message.failed && (
+                          {!message.failed && !message.streaming && (
                             <ReadAloudControls readAloud={readAloud} messageId={message.id} text={message.text} />
                           )}
                         </div>
                       </div>
                     )
                   )}
-                  {isThinking && <Thinking />}
+                  {isThinking && !messages.some((message) => message.streaming) && <Thinking />}
                 </div>
               )}
               <div ref={bottomRef} />

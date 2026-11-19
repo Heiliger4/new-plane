@@ -27,6 +27,8 @@ from .readonly import QueryRefused, describe_table, list_tables, run_readonly_qu
 logger = logging.getLogger("plane.ceo_assistant")
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+# the same call, answered piece by piece as server-sent events, so the answer can be shown while it's written
+STREAM_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
 # Fastest, most available models first; each has its own rate limit, so a busy one is skipped for the next.
 # GEMINI_MODEL (optional) moves a model to the front.
 MODELS = (
@@ -269,6 +271,56 @@ def generate(api_key, model, payload, deadline, request_timeout=REQUEST_TIMEOUT_
     raise ModelBusy(model)
 
 
+def generate_stream(api_key, model, payload, deadline, is_stopped=None):
+    """
+    One Gemini call answered as it's written: yields {"type": "delta", "text"} for each piece of the answer and
+    returns all the parts of the model's turn (text, function calls, thought signatures). Errors are handled as in
+    `generate`; a stream that breaks off partway raises ModelBusy, so the caller starts over on another model.
+    """
+    for attempt in range(2):
+        timeout = min(REQUEST_TIMEOUT_SECONDS, max(5, deadline - time.monotonic()))
+        try:
+            response = requests.post(
+                STREAM_URL.format(model=model),
+                params={"key": api_key, "alt": "sse"},
+                json=payload,
+                timeout=timeout,
+                stream=True,
+            )
+        except requests.RequestException as error:
+            logger.warning("Gemini %s didn't answer (attempt %s): %s", model, attempt + 1, type(error).__name__)
+            if attempt == 1:
+                rest_model(model, TIMEOUT_REST_SECONDS, "timeout")
+            continue
+        if response.status_code != 200:
+            logger.warning("Gemini %s returned %s: %s", model, response.status_code, response.text[:200])
+            if response.status_code == 429:
+                seconds, is_daily = quota_rest_seconds(response)
+                rest_model(model, seconds, "daily_quota" if is_daily else "rate_limit")
+                raise ModelBusy(model)
+            if response.status_code not in RETRYABLE_STATUS:
+                raise AssistantUnavailable(f"Gemini refused the request ({response.status_code}).")
+            continue
+        parts = []
+        try:
+            with response:
+                for line in response.iter_lines(decode_unicode=True):
+                    if not line or not line.startswith("data:"):
+                        continue
+                    if is_stopped and is_stopped():
+                        raise AnswerStopped()
+                    chunk = json.loads(line[len("data:") :])
+                    for part in ((chunk.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []:
+                        parts.append(part)
+                        if part.get("text") and not part.get("thought"):
+                            yield {"type": "delta", "text": part["text"]}
+        except (requests.RequestException, ValueError) as error:
+            logger.warning("Gemini %s broke off its answer: %s", model, type(error).__name__)
+            raise ModelBusy(model) from None
+        return parts
+    raise ModelBusy(model)
+
+
 def plain_contents(contents):
     """
     The conversation with this answer's lookups written out as text, so a different model can carry on
@@ -358,6 +410,19 @@ def ask(user, workspace, history, is_stopped=None):
     C-Suite's question. Returns {"reply": str, "queries": [{"sql", "row_count", "error"}], "model": str}.
     `is_stopped`, when given, is checked before every call to Gemini; once it's true, AnswerStopped is raised.
     """
+    for event in answer_events(user, workspace, history, is_stopped):
+        if event["type"] == "done":
+            return event["answer"]
+    raise AssistantUnavailable("Griffin couldn't answer that.")
+
+
+def answer_events(user, workspace, history, is_stopped=None, stream=False):
+    """
+    The answer as it's made, as events: {"type": "delta", "text"} while it's written (only with `stream`),
+    {"type": "lookup"} when the model looks something up, {"type": "reset"} when text already sent must be
+    dropped (a model that started writing and then looked something up, or broke off and was replaced), and last
+    {"type": "done", "answer": {"reply", "queries", "model"}}. Raises AssistantUnavailable and AnswerStopped as ask.
+    """
     api_key = os.environ.get("GEMINI_API_KEY", "")
     if not api_key:
         # which setting is missing is for the server log, not for the people using the app
@@ -388,24 +453,35 @@ def ask(user, workspace, history, is_stopped=None):
             if is_stopped and is_stopped():
                 raise AnswerStopped()
             try:
-                body = generate(api_key, model, dict(payload, contents=contents), deadline)
+                if stream:
+                    parts = yield from generate_stream(
+                        api_key, model, dict(payload, contents=contents), deadline, is_stopped
+                    )
+                else:
+                    body = generate(api_key, model, dict(payload, contents=contents), deadline)
+                    candidate = (body.get("candidates") or [{}])[0]
+                    parts = (candidate.get("content") or {}).get("parts") or []
                 break
             except ModelBusy:
+                if stream:
+                    yield {"type": "reset"}
                 if not models or time.monotonic() > deadline:
                     raise AssistantUnavailable(unavailable_message()) from None
                 # carry on with the next model, with this answer's lookups so far written out
                 model = models.pop(0)
                 contents = plain_contents(contents)
 
-        candidate = (body.get("candidates") or [{}])[0]
-        content = candidate.get("content") or {"role": "model", "parts": []}
-        parts = content.get("parts") or []
         calls = [part["functionCall"] for part in parts if "functionCall" in part]
         if not calls:
             text = "".join(part.get("text", "") for part in parts if not part.get("thought")).strip()
-            return {"reply": text or "I couldn't find an answer to that.", "queries": queries, "model": model}
+            reply = text or "I couldn't find an answer to that."
+            yield {"type": "done", "answer": {"reply": reply, "queries": queries, "model": model}}
+            return
 
         # keep the model's turn as-is (it carries thought signatures the API needs back)
+        if stream:
+            yield {"type": "reset"}
+            yield {"type": "lookup"}
         contents.append({"role": "model", "parts": parts})
         results = []
         for call in calls:
@@ -420,8 +496,11 @@ def ask(user, workspace, history, is_stopped=None):
             )
         contents.append({"role": "user", "parts": results})
 
-    return {
-        "reply": "That needed more lookups than I'm allowed in one answer. Try asking a narrower question.",
-        "queries": queries,
-        "model": model,
+    yield {
+        "type": "done",
+        "answer": {
+            "reply": "That needed more lookups than I'm allowed in one answer. Try asking a narrower question.",
+            "queries": queries,
+            "model": model,
+        },
     }
