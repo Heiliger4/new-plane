@@ -129,7 +129,11 @@ export function HydrateFallback() {
   if (!isMounted || resolvedTheme === undefined) return <div />;
 
   return (
-    <div className="relative flex h-screen w-full items-center justify-center bg-canvas">
+    // laid out inline too: this shows before the app's stylesheet has loaded
+    <div
+      className="bg-canvas"
+      style={{ display: "flex", height: "100vh", width: "100%", alignItems: "center", justifyContent: "center" }}
+    >
       <LogoSpinner />
     </div>
   );
