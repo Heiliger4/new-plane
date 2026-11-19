@@ -15,6 +15,8 @@ import { BRAND, rgb } from "@/components/branding/eaglelion";
 import { AnswerChart } from "@/components/ceo-assistant/answer-chart";
 import { GriffinIcon } from "@/components/ceo-assistant/griffin-icon";
 import { AssistantHistory } from "@/components/ceo-assistant/history";
+import { ReadAloudControls, useReadAloud } from "@/components/ceo-assistant/read-aloud";
+import { VoiceQuestionButton, useVoiceQuestion } from "@/components/ceo-assistant/voice-question";
 import { ASSISTANT_PERMISSION, useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 // hooks
 import { useUser } from "@/hooks/store/user";
@@ -165,6 +167,12 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // the question being answered, so Stop can give it up
   const pendingRef = useRef<{ requestId: string; controller: AbortController } | null>(null);
+  const readAloud = useReadAloud(workspaceSlug);
+  // a spoken question lands in the box, to check (or add to) before sending
+  const voice = useVoiceQuestion(workspaceSlug, (text) => {
+    setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+    inputRef.current?.focus();
+  });
   const canUse = isLoaded && hasPermission(ASSISTANT_PERMISSION);
   const lastKey = user?.id ? lastOpenKey(workspaceSlug, user.id) : null;
 
@@ -177,6 +185,7 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   const openConversation = async (id: string) => {
     if (id === conversationId || isThinking) return;
     setIsOpening(true);
+    readAloud.stop();
     try {
       const conversation = await ceoAssistantService.getConversation(workspaceSlug, id);
       setConversationId(conversation.id);
@@ -194,6 +203,7 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
 
   const startNew = () => {
     if (isThinking) return;
+    readAloud.stop();
     setConversationId(null);
     setMessages([]);
     if (lastKey) writeLastOpen(lastKey, null);
@@ -434,6 +444,9 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                           >
                             <ReactMarkdown components={MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
                           </div>
+                          {!message.failed && (
+                            <ReadAloudControls readAloud={readAloud} messageId={message.id} text={message.text} />
+                          )}
                         </div>
                       </div>
                     )
@@ -468,6 +481,17 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                   placeholder="Ask about projects, people, sprints, KPIs…"
                   className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-14 text-primary outline-none placeholder:text-placeholder"
                 />
+                <VoiceQuestionButton
+                  voice={{
+                    ...voice,
+                    // Griffin stops talking while you speak
+                    start: () => {
+                      readAloud.stop();
+                      voice.start();
+                    },
+                  }}
+                  disabled={isThinking}
+                />
                 {isThinking ? (
                   <button
                     type="button"
@@ -491,9 +515,14 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                   </button>
                 )}
               </form>
-              <p className="mt-2 text-11 text-tertiary">
-                Answers come from live company data. Conversations are saved for you only.
-              </p>
+              {voice.error ? (
+                <p className="mt-2 text-11 text-danger-primary">{voice.error}</p>
+              ) : (
+                <p className="mt-2 text-11 text-tertiary">
+                  Answers come from live company data. Conversations are saved for you only. Tap the microphone to ask
+                  in Amharic or English.
+                </p>
+              )}
             </div>
           </div>
         </div>

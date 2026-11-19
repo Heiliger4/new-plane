@@ -20,7 +20,9 @@ from plane.app.views import (
     CEOAssistantConversationDetailEndpoint,
     CEOAssistantConversationsEndpoint,
     CEOAssistantEndpoint,
+    CEOAssistantSpeakEndpoint,
     CEOAssistantStopEndpoint,
+    CEOAssistantTranscribeEndpoint,
     DashboardProjectsEndpoint,
     DashboardProjectItemsEndpoint,
     DashboardSprintEndpoint,
@@ -209,6 +211,12 @@ urlpatterns = [
     ),
     path("workspaces/<str:slug>/assistant/ask/", CEOAssistantEndpoint.as_view(), name="ceo-assistant-ask"),
     path("workspaces/<str:slug>/assistant/stop/", CEOAssistantStopEndpoint.as_view(), name="ceo-assistant-stop"),
+    path("workspaces/<str:slug>/assistant/speak/", CEOAssistantSpeakEndpoint.as_view(), name="ceo-assistant-speak"),
+    path(
+        "workspaces/<str:slug>/assistant/transcribe/",
+        CEOAssistantTranscribeEndpoint.as_view(),
+        name="ceo-assistant-transcribe",
+    ),
     path(
         "workspaces/<str:slug>/assistant/conversations/",
         CEOAssistantConversationsEndpoint.as_view(),

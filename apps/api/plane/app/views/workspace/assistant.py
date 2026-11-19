@@ -1,3 +1,6 @@
+# Python imports
+import base64
+
 # Django imports
 from django.core.cache import cache
 from django.shortcuts import get_object_or_404
@@ -5,12 +8,14 @@ from django.utils import timezone
 
 # Third party imports
 from rest_framework import status
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import AssistantConversation, AssistantMessage, AssistantRule, Workspace
 from plane.utils.ceo_assistant.assistant import AnswerStopped, AssistantUnavailable, ask
+from plane.utils.ceo_assistant.voice import speak, speakable_text, speech_parts, transcribe
 from plane.utils.permissions.decorators import require_feature_permission
 from plane.utils.permissions.registry import ASSISTANT_USE
 
@@ -20,6 +25,10 @@ MAX_TURNS = 40
 MAX_TEXT = 4000
 MAX_RULE_TEXT = 4000
 MAX_CONVERSATIONS = 100
+# a long answer is still read in full; this only keeps the endpoint from reading out anything at all
+MAX_SPEECH_TEXT = 20000
+# a spoken question of a few minutes; the browser stops recording well before this
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
 # a Stop is remembered long enough to outlast the answer it stops
 STOP_CACHE_KEY = "griffin:stop:{user_id}:{request_id}"
 STOP_SECONDS = 300
@@ -136,6 +145,68 @@ class CEOAssistantStopEndpoint(BaseAPIView):
             return Response({"error": "Say which question to stop."}, status=status.HTTP_400_BAD_REQUEST)
         cache.set(key, True, STOP_SECONDS)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CEOAssistantSpeakEndpoint(BaseAPIView):
+    """
+    Read aloud: one part of an answer's `text` (its Markdown) said by Gemini's voice. Send `part` (0 first) and
+    keep asking for the next while it plays, until `part` reaches `parts`. The audio comes back base64 encoded.
+    When Gemini's voice can't read (out of quota, busy), the 503 carries `fallback_parts`: this part and the ones
+    after it as plain text, for the browser's own voice.
+    """
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def post(self, request, slug):
+        text = request.data.get("text")
+        part = request.data.get("part", 0)
+        if not isinstance(text, str) or not text.strip():
+            return Response({"error": "Nothing to read aloud."}, status=status.HTTP_400_BAD_REQUEST)
+        parts = speech_parts(speakable_text(text[:MAX_SPEECH_TEXT]))
+        if not parts:
+            return Response({"error": "Nothing to read aloud."}, status=status.HTTP_400_BAD_REQUEST)
+        if isinstance(part, bool) or not isinstance(part, int) or not 0 <= part < len(parts):
+            return Response({"error": "There's no such part."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            speech = speak(parts[part])
+        except AssistantUnavailable as error:
+            # the rest of the text, so the browser's own voice can read it instead
+            return Response(
+                {"error": str(error), "fallback_parts": parts[part:]}, status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+        return Response(
+            {
+                "part": part,
+                "parts": len(parts),
+                "mime_type": speech["mime_type"],
+                "audio": base64.b64encode(speech["audio"]).decode("ascii"),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class CEOAssistantTranscribeEndpoint(BaseAPIView):
+    """
+    Ask by speaking: the recorded question (`audio`, a file) as text, in Amharic, English or both. The text goes back
+    to the asker to check before it's sent, so nothing is asked or saved here.
+    """
+
+    parser_classes = (MultiPartParser,)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    @require_feature_permission(ASSISTANT_USE)
+    def post(self, request, slug):
+        upload = request.FILES.get("audio")
+        mime_type = (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+        if upload is None or not upload.size or not mime_type.startswith("audio/"):
+            return Response({"error": "Record your question first."}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > MAX_AUDIO_BYTES:
+            return Response({"error": "That recording is too long."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            text = transcribe(upload.read(), mime_type)
+        except AssistantUnavailable as error:
+            return Response({"error": str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({"text": text}, status=status.HTTP_200_OK)
 
 
 class CEOAssistantConversationsEndpoint(BaseAPIView):

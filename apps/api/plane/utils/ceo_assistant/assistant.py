@@ -38,6 +38,10 @@ MODELS = (
 # busy or broken on Google's side: worth trying again / elsewhere
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 MAX_TOOL_ROUNDS = 8
+# How long the model thinks before each step. Gemini's default ("high") spent up to 25 seconds per step and made a
+# data question take over a minute; "low" answers the same questions in about a third of the time.
+# GEMINI_THINKING_LEVEL (optional): low, medium or high.
+DEFAULT_THINKING_LEVEL = "low"
 REQUEST_TIMEOUT_SECONDS = 30
 # a whole answer, all models and retries included, gives up after this
 ANSWER_BUDGET_SECONDS = 100
@@ -181,6 +185,9 @@ How to work:
   any risk (who is overloaded, which items are overdue or blocked and for how long).
 
 How to answer (the executive reads this to make decisions):
+- Answer in the language of the question: in Amharic (Ethiopic script) when asked in Amharic, in English when
+  asked in English; if the question mixes both, answer in the one it mostly uses. Keep names of people, projects
+  and work items as they are in the data.
 - Write like a sharp chief of staff briefing an executive, in Markdown, in this order:
   1. **Bottom line**: one or two sentences with the verdict (on track, at risk, behind) and the single most
      important number.
@@ -220,13 +227,13 @@ def call_tool(name, args, workspace_id):
         return {"error": str(error).splitlines()[0][:300]}
 
 
-def generate(api_key, model, payload, deadline):
+def generate(api_key, model, payload, deadline, request_timeout=REQUEST_TIMEOUT_SECONDS):
     """
     One Gemini call, retried once if the model hiccups (5xx, timeout). Raises ModelBusy when this model can't
     answer right now (rate limited, overloaded) so the caller can move to another model.
     """
     for attempt in range(2):
-        timeout = min(REQUEST_TIMEOUT_SECONDS, max(5, deadline - time.monotonic()))
+        timeout = min(request_timeout, max(5, deadline - time.monotonic()))
         try:
             response = requests.post(
                 API_URL.format(model=model), params={"key": api_key}, json=payload, timeout=timeout
@@ -351,6 +358,9 @@ def ask(user, workspace, history, is_stopped=None):
     if not models:
         raise AssistantUnavailable(unavailable_message())
     instruction = {"parts": [{"text": system_prompt(user, workspace)}]}
+    thinking = {
+        "thinkingConfig": {"thinkingLevel": os.environ.get("GEMINI_THINKING_LEVEL", "") or DEFAULT_THINKING_LEVEL}
+    }
 
     contents = [
         {"role": "model" if turn["role"] == "assistant" else "user", "parts": [{"text": turn["text"]}]}
@@ -359,14 +369,16 @@ def ask(user, workspace, history, is_stopped=None):
     ]
     queries = []
     model = models.pop(0)
-    for _ in range(MAX_TOOL_ROUNDS):
+    for round_number in range(MAX_TOOL_ROUNDS):
+        payload = {"systemInstruction": instruction, "contents": contents, "tools": TOOLS, "generationConfig": thinking}
+        if round_number == MAX_TOOL_ROUNDS - 1:
+            # the last round: answer with what's been found rather than look further
+            payload["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
         while True:
             if is_stopped and is_stopped():
                 raise AnswerStopped()
             try:
-                body = generate(
-                    api_key, model, {"systemInstruction": instruction, "contents": contents, "tools": TOOLS}, deadline
-                )
+                body = generate(api_key, model, dict(payload, contents=contents), deadline)
                 break
             except ModelBusy:
                 if not models or time.monotonic() > deadline:

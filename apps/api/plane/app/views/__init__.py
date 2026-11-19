@@ -70,7 +70,9 @@ from .workspace.assistant import (
     CEOAssistantConversationDetailEndpoint,
     CEOAssistantConversationsEndpoint,
     CEOAssistantEndpoint,
+    CEOAssistantSpeakEndpoint,
     CEOAssistantStopEndpoint,
+    CEOAssistantTranscribeEndpoint,
 )
 from .workspace.executive_dashboard import (
     MyFeaturePermissionsEndpoint,

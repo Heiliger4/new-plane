@@ -10,6 +10,9 @@ export type TAssistantAnswer =
   | { stopped?: false; reply: string; conversation: TAssistantConversation }
   | { stopped: true };
 
+/** One part of an answer read aloud: base64 audio, and how many parts the whole answer has. */
+export type TAssistantSpeech = { part: number; parts: number; mime_type: string; audio: string };
+
 export type TAssistantRule = { id: string; title: string; content: string; is_active: boolean; updated_at: string };
 
 export type TAssistantRuleInput = Partial<Pick<TAssistantRule, "title" | "content" | "is_active">>;
@@ -50,6 +53,23 @@ export class CEOAssistantService extends APIService {
 
   stop(workspaceSlug: string, requestId: string): Promise<void> {
     return this.unwrap(this.post(`${this.base(workspaceSlug)}/stop/`, { request_id: requestId }));
+  }
+
+  /** Part `part` (0 first) of the answer `text` (its Markdown), said aloud by Griffin's voice. */
+  speak(workspaceSlug: string, text: string, part: number, signal: AbortSignal): Promise<TAssistantSpeech> {
+    return this.unwrap(this.post(`${this.base(workspaceSlug)}/speak/`, { text, part }, { signal }));
+  }
+
+  /** A spoken question (Amharic, English or both) as text, to check before it's sent. */
+  transcribe(workspaceSlug: string, audio: Blob, signal: AbortSignal): Promise<{ text: string }> {
+    const data = new FormData();
+    data.append("audio", audio, "question");
+    return this.unwrap(
+      this.post(`${this.base(workspaceSlug)}/transcribe/`, data, {
+        headers: { "Content-Type": "multipart/form-data" },
+        signal,
+      })
+    );
   }
 
   listConversations(workspaceSlug: string): Promise<TAssistantConversation[]> {

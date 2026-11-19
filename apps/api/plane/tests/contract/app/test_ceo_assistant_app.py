@@ -485,3 +485,96 @@ class TestAssistantTools:
         assert "error" in call_tool("run_query", {"sql": "DELETE FROM issues"}, workspace.id)
         broken = call_tool("run_query", {"sql": "SELECT nonexistent_column FROM issues"}, workspace.id)
         assert "error" in broken and "\n" not in broken["error"] and len(broken["error"]) <= 300
+
+
+@pytest.mark.contract
+class TestReadAloud:
+    @staticmethod
+    def url(workspace):
+        return f"/api/workspaces/{workspace.slug}/assistant/speak/"
+
+    @staticmethod
+    def tts_reply():
+        response = mock.Mock(status_code=200)
+        response.json.return_value = {
+            "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/wav", "data": "UklGRg=="}}]}}]
+        }
+        return response
+
+    @pytest.mark.django_db
+    def test_only_the_ceo_can_listen(self, workspace, session_client):
+        assert session_client.post(self.url(workspace), {"text": "Hi"}, format="json").status_code == 403
+
+    @pytest.mark.django_db
+    def test_the_answer_is_said_part_by_part(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        answer = "**Bottom line**: on track.\n\n" + "\n".join(f"- Project {index} is fine" for index in range(80))
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=self.tts_reply()) as post:
+            response = client_for(ceo).post(self.url(workspace), {"text": answer, "part": 0}, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["part"] == 0 and response.data["parts"] > 1
+        assert response.data["mime_type"] == "audio/wav" and response.data["audio"] == "UklGRg=="
+        said = post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+        assert said.startswith("Bottom line: on track.") and "**" not in said
+
+    @pytest.mark.django_db
+    def test_bad_requests(self, workspace, ceo):
+        client = client_for(ceo)
+        for payload in (
+            {},
+            {"text": "   "},
+            {"text": "```\ncode\n```"},
+            {"text": "Hi", "part": 5},
+            {"text": "Hi", "part": "0"},
+        ):
+            assert client.post(self.url(workspace), payload, format="json").status_code == 400
+
+    @pytest.mark.django_db
+    def test_without_a_voice_it_says_so(self, workspace, ceo, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        response = client_for(ceo).post(self.url(workspace), {"text": "**Hi** there"}, format="json")
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        # the text comes back plain, for the browser's own voice to read instead
+        assert response.data["fallback_parts"] == ["Hi there."]
+
+
+@pytest.mark.contract
+class TestAskByVoice:
+    @staticmethod
+    def url(workspace):
+        return f"/api/workspaces/{workspace.slug}/assistant/transcribe/"
+
+    @staticmethod
+    def recording(content=b"webm-bytes", content_type="audio/webm;codecs=opus"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return SimpleUploadedFile("question", content, content_type=content_type)
+
+    @pytest.mark.django_db
+    def test_only_the_ceo_can_ask_by_voice(self, workspace, session_client):
+        response = session_client.post(self.url(workspace), {"audio": self.recording()}, format="multipart")
+        assert response.status_code == 403
+
+    @pytest.mark.django_db
+    def test_the_spoken_question_comes_back_as_text(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        with mock.patch(
+            "plane.utils.ceo_assistant.assistant.requests.post",
+            return_value=gemini_reply([{"text": "ስንት ፕሮጀክቶች ዘግይተዋል?"}]),
+        ) as post:
+            response = client_for(ceo).post(self.url(workspace), {"audio": self.recording()}, format="multipart")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data == {"text": "ስንት ፕሮጀክቶች ዘግይተዋል?"}
+        # the codec is dropped from the type Gemini is told
+        assert post.call_args.kwargs["json"]["contents"][0]["parts"][0]["inlineData"]["mimeType"] == "audio/webm"
+        # nothing is asked or saved: the text goes back to be checked first
+        assert not AssistantConversation.objects.filter(user=ceo).exists()
+
+    @pytest.mark.django_db
+    def test_bad_recordings(self, workspace, ceo, monkeypatch):
+        client = client_for(ceo)
+        assert client.post(self.url(workspace), {}, format="multipart").status_code == 400
+        not_audio = self.recording(content_type="text/plain")
+        assert client.post(self.url(workspace), {"audio": not_audio}, format="multipart").status_code == 400
+        monkeypatch.setattr("plane.app.views.workspace.assistant.MAX_AUDIO_BYTES", 4)
+        assert client.post(self.url(workspace), {"audio": self.recording()}, format="multipart").status_code == 400
