@@ -569,3 +569,32 @@ class TestSummaryCards:
         assert [item["id"] for item in row["sections"][1]["items"]] == [str(vendor.id)]
         assert row["sections"][2]["items"] == []
         assert row["sections"][0]["color"] == "#A855F7"
+
+    @pytest.mark.django_db
+    def test_project_detail_lists_the_project_lead_and_dashboard_teamspace_leads(
+        self, session_client, workspace, project, states, people
+    ):
+        Project.objects.filter(pk=project.pk).update(project_lead=people["lead"])
+        on_dashboard = GlobalTeam.objects.create(
+            workspace=workspace, name="Project Management", appear_on_dashboard=True
+        )
+        hidden = GlobalTeam.objects.create(workspace=workspace, name="Backend")
+        pm = ProjectTeam.objects.create(project=project, global_team=on_dashboard, name="Project Management")
+        ProjectTeam.objects.create(project=project, global_team=hidden, name="Backend", lead=people["qa"])
+        ProjectTeam.objects.filter(pk=pm.pk).update(lead=people["dev"])
+        make_item(project, states["started"], [people["dev"]], target_date=timezone.localdate() - timedelta(2))
+        make_item(project, states["completed"], [people["dev"]])
+
+        leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
+        # the project lead first, then only the teamspaces on the dashboard
+        assert [(lead["key"], lead["title"], lead["member_id"]) for lead in leads] == [
+            ("project", "Project lead", str(people["lead"].id)),
+            (str(pm.id), "Project Management lead", str(people["dev"].id)),
+        ]
+        assert leads[0]["stats"]["total"] == 0
+        assert (leads[1]["stats"]["remaining"], leads[1]["stats"]["overdue"]) == (1, 1)
+        # a role with nobody in it is still listed
+        ProjectTeam.objects.filter(pk=pm.pk).update(lead=None)
+        Project.objects.filter(pk=project.pk).update(project_lead=None)
+        leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
+        assert [lead["member_id"] for lead in leads] == [None, None]

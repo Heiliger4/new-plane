@@ -80,6 +80,17 @@ export interface IDashboardProjectDetail {
   sprints: IDashboardSprint[];
   sprints_delivered: IDashboardSprintsDelivered;
   modules: IDashboardModule[];
+  /** the project lead, then the lead of each teamspace on the dashboard */
+  leads: IDashboardLead[];
+}
+
+/** A lead role in a project, the person in it (if any) and their own work in the project */
+export interface IDashboardLead {
+  /** "project" for the project lead, else the project teamspace's id */
+  key: string;
+  title: string;
+  member_id: string | null;
+  stats: IDashboardStats;
 }
 
 export interface IDashboardWorkItem {
