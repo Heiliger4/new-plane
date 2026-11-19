@@ -162,3 +162,44 @@ export interface IDashboardPerson {
   /** the workspace-wide teamspace they belong to (Frontend, Backend...), if any */
   global_team: { id: string; name: string } | null;
 }
+
+/** A work item on the Overdue and On hold pages, with what it needs to be followed up */
+export interface IDashboardDetailedItem extends IDashboardWorkItem {
+  state_color: string | null;
+  assignee_ids: string[];
+  modules: { id: string; name: string }[];
+}
+
+interface IDashboardProjectGroup {
+  id: string;
+  name: string;
+  identifier: string;
+  logo_props: Record<string, unknown>;
+  total: number;
+}
+
+/** Every overdue work item in the viewer's projects, grouped by project, most overdue first */
+export interface IDashboardOverdue {
+  total: number;
+  /** under a week late (1 to 6 days), 1 to 4 weeks (7 to 30 days), over a month (31 days or more) */
+  buckets: { under_week: number; weeks: number; over_month: number };
+  projects: (IDashboardProjectGroup & { items: (IDashboardDetailedItem & { days_overdue: number })[] })[];
+}
+
+/** The keys of the three built-in On Hold states, in the order the dashboard shows them */
+export type TDashboardOnHoldKey = "internal_on_hold" | "third_party_on_hold" | "parked";
+
+/** The work items in the three built-in On Hold states, grouped by project and state */
+export interface IDashboardOnHold {
+  total: number;
+  counts: Record<TDashboardOnHoldKey, number>;
+  projects: (IDashboardProjectGroup & {
+    sections: {
+      key: TDashboardOnHoldKey;
+      state_id: string;
+      name: string;
+      color: string;
+      items: IDashboardDetailedItem[];
+    }[];
+  })[];
+}

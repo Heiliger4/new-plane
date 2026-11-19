@@ -23,6 +23,7 @@ from plane.db.models import (
     ProjectTeamMember,
     State,
     User,
+    GlobalTeam,
     WorkspaceMember,
     WorkspaceRole,
 )
@@ -166,6 +167,8 @@ class TestDashboardAccess:
             f"dashboard/teamspaces/{team.id}/",
             f"dashboard/teamspaces/{team.id}/sprints/{cycle.id}/workload/",
             f"dashboard/teamspaces/{team.id}/sprints/{cycle.id}/workload/{people['dev'].id}/items/",
+            "dashboard/overdue/",
+            "dashboard/on-hold/",
         ):
             assert client.get(url(workspace, path)).status_code == status.HTTP_403_FORBIDDEN, path
 
@@ -473,3 +476,96 @@ class TestCrossProjectFigures:
         assert card["teamspace_count"] == 1
         # finished sprints, oldest first, for the delivery trend
         assert [sprint["name"] for sprint in card["recent_sprints"]] == ["Done 1", "Done 2"]
+
+
+def on_hold_states(project):
+    """The three built-in On Hold states, as every project has them, plus one a project admin added."""
+    states = {
+        key: State.objects.create(
+            name=name, project=project, workspace=project.workspace, group="on_hold", system_key=key, color=color
+        )
+        for key, name, color in [
+            ("internal_on_hold", "Internal On Hold", "#A855F7"),
+            ("third_party_on_hold", "3rd Party On Hold", "#8B5CF6"),
+            ("parked", "Parked", "#7C6FA0"),
+        ]
+    }
+    states["custom"] = State.objects.create(
+        name="Waiting on legal", project=project, workspace=project.workspace, group="on_hold"
+    )
+    return states
+
+
+@pytest.mark.contract
+class TestSummaryCards:
+    @pytest.mark.django_db
+    def test_projects_card_counts_the_workspace_teamspaces(self, session_client, workspace, project):
+        GlobalTeam.objects.create(workspace=workspace, name="Frontend")
+        GlobalTeam.objects.create(workspace=workspace, name="Backend")
+        assert session_client.get(url(workspace, "dashboard/projects/")).data["teamspace_count"] == 2
+
+    @pytest.mark.django_db
+    def test_overdue_items_by_project_with_age_modules_assignees_and_state(
+        self, session_client, workspace, project, states, people, create_user
+    ):
+        today = timezone.localdate()
+        late_3 = make_item(project, states["started"], [people["dev"], people["qa"]], target_date=today - timedelta(3))
+        late_10 = make_item(project, states["backlog"], target_date=today - timedelta(10))
+        late_45 = make_item(project, states["unstarted"], [people["dev"]], target_date=today - timedelta(45))
+        # not overdue: due today, done, cancelled, or no due date
+        make_item(project, states["started"], target_date=today)
+        make_item(project, states["completed"], target_date=today - timedelta(5))
+        make_item(project, states["cancelled"], target_date=today - timedelta(5))
+        make_item(project, states["started"])
+        module = Module.objects.create(name="Payments", project=project)
+        ModuleIssue.objects.create(module=module, issue=late_3, project=project)
+        # a project the viewer isn't in stays out
+        secret = Project.objects.create(name="Secret", identifier="SEC", workspace=workspace, created_by=create_user)
+        secret_state = State.objects.create(name="Todo", project=secret, workspace=workspace, group="unstarted")
+        make_item(secret, secret_state, target_date=today - timedelta(5))
+
+        data = session_client.get(url(workspace, "dashboard/overdue/")).data
+        assert data["total"] == 3
+        assert data["buckets"] == {"under_week": 1, "weeks": 1, "over_month": 1}
+        [row] = data["projects"]
+        assert (row["id"], row["total"]) == (str(project.id), 3)
+        # most overdue first
+        assert [item["id"] for item in row["items"]] == [str(late_45.id), str(late_10.id), str(late_3.id)]
+        first = row["items"][-1]
+        assert first["days_overdue"] == 3
+        assert first["modules"] == [{"id": str(module.id), "name": "Payments"}]
+        assert sorted(first["assignee_ids"]) == sorted([str(people["dev"].id), str(people["qa"].id)])
+        assert (first["state_name"], first["state_group"]) == ("Started", "started")
+        assert row["items"][1]["assignee_ids"] == [] and row["items"][1]["modules"] == []
+
+    @pytest.mark.django_db
+    def test_on_hold_items_by_project_in_the_three_built_in_states(
+        self, session_client, workspace, project, states, people
+    ):
+        hold = on_hold_states(project)
+        internal = [make_item(project, hold["internal_on_hold"], [people["dev"]]) for _ in range(2)]
+        vendor = make_item(project, hold["third_party_on_hold"])
+        # not counted: a state an admin added to the On Hold group, and work in other states
+        make_item(project, hold["custom"])
+        make_item(project, states["started"])
+        empty = Project.objects.create(name="Quiet", identifier="QUI", workspace=workspace)
+        ProjectMember.objects.create(project=empty, member=project.created_by, role=20, is_active=True)
+        on_hold_states(empty)
+
+        data = session_client.get(url(workspace, "dashboard/on-hold/")).data
+        assert data["total"] == 3
+        assert data["counts"] == {"internal_on_hold": 2, "third_party_on_hold": 1, "parked": 0}
+        # only projects with work on hold are listed
+        [row] = data["projects"]
+        assert (row["id"], row["total"]) == (str(project.id), 3)
+        # always the three states, in order, even an empty one
+        assert [(section["key"], section["name"]) for section in row["sections"]] == [
+            ("internal_on_hold", "Internal On Hold"),
+            ("third_party_on_hold", "3rd Party On Hold"),
+            ("parked", "Parked"),
+        ]
+        assert [item["id"] for item in row["sections"][0]["items"]] == [str(item.id) for item in internal]
+        assert row["sections"][0]["items"][0]["assignee_ids"] == [str(people["dev"].id)]
+        assert [item["id"] for item in row["sections"][1]["items"]] == [str(vendor.id)]
+        assert row["sections"][2]["items"] == []
+        assert row["sections"][0]["color"] == "#A855F7"

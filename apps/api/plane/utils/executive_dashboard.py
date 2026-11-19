@@ -9,6 +9,7 @@ Counting rules, used everywhere:
 - Completion % = completed / total × 100, or None when total is 0 (shown as "no data", never 0%).
 - Overdue = has a due date before today and is not completed or cancelled.
 - Blocked = has an unfinished "blocked by" relation.
+- On hold = in one of the three built-in On Hold states (found by their system_key, never by name).
 """
 
 # Python imports
@@ -20,6 +21,7 @@ from django.utils import timezone
 
 # Module imports
 from plane.db.models import (
+    GlobalTeam,
     GlobalTeamMember,
     Cycle,
     CycleIssue,
@@ -32,12 +34,15 @@ from plane.db.models import (
     ProjectMember,
     ProjectTeam,
     ProjectTeamMember,
+    State,
     WorkspaceMember,
 )
 from plane.db.models.state import StateGroup
 
 ADMIN, MEMBER, GUEST = 20, 15, 5
 DONE_GROUPS = (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value)
+# the built-in On Hold states every project has, in the order the dashboard shows them
+ON_HOLD_KEYS = ("internal_on_hold", "third_party_on_hold", "parked")
 
 
 # ---------------------------------------------------------------- visibility
@@ -444,6 +449,122 @@ def item_breakdown(queryset, limit=25):
             open_items.annotate(is_blocked=blocked_condition()).filter(is_blocked=True).order_by("sequence_id")
         ),
     }
+
+
+# ---------------------------------------------------------------- overdue & on hold
+
+
+def teamspace_count(workspace):
+    """The workspace's teamspaces (departments such as Frontend or Backend), as listed in Settings."""
+    return GlobalTeam.objects.filter(workspace=workspace).count()
+
+
+def detailed_items(items):
+    """Work items as dashboard rows with their state colour, assignees and modules; needs `state` and `project`."""
+    item_ids = [item.id for item in items]
+    assignees = defaultdict(list)
+    for issue_id, assignee_id in IssueAssignee.objects.filter(
+        issue_id__in=item_ids, deleted_at__isnull=True
+    ).values_list("issue_id", "assignee_id"):
+        assignees[issue_id].append(str(assignee_id))
+    modules = defaultdict(list)
+    for issue_id, module_id, module_name in (
+        ModuleIssue.objects.filter(issue_id__in=item_ids, deleted_at__isnull=True, module__deleted_at__isnull=True)
+        .order_by("module__name")
+        .values_list("issue_id", "module_id", "module__name")
+    ):
+        modules[issue_id].append({"id": str(module_id), "name": module_name})
+    return [
+        {
+            **serialize_work_item(item),
+            "state_color": item.state.color if item.state else None,
+            "assignee_ids": assignees[item.id],
+            "modules": modules[item.id],
+        }
+        for item in items
+    ]
+
+
+def project_row(project):
+    return {
+        "id": str(project.id),
+        "name": project.name,
+        "identifier": project.identifier,
+        "logo_props": project.logo_props,
+    }
+
+
+def overdue_overview(user, workspace):
+    """
+    Every overdue work item in the visible projects, grouped by project (most overdue items first), each with how
+    many days late it is, plus the count of items under a week, 1 to 4 weeks and over a month late.
+    """
+    today = timezone.localdate()
+    items = list(
+        work_items(project_id__in=visible_project_ids(user, workspace), target_date__lt=today)
+        .exclude(state__group__in=DONE_GROUPS)
+        .select_related("state", "project")
+    )
+    buckets = {"under_week": 0, "weeks": 0, "over_month": 0}
+    by_project = defaultdict(list)
+    projects = {}
+    for row, item in zip(detailed_items(items), items):
+        days = (today - item.target_date).days
+        buckets["under_week" if days < 7 else "weeks" if days <= 30 else "over_month"] += 1
+        by_project[item.project_id].append({**row, "days_overdue": days})
+        projects[item.project_id] = item.project
+    rows = [
+        {
+            **project_row(projects[project_id]),
+            "total": len(project_items_list),
+            "items": sorted(project_items_list, key=lambda row: (-row["days_overdue"], row["identifier"])),
+        }
+        for project_id, project_items_list in by_project.items()
+    ]
+    rows.sort(key=lambda row: (-row["total"], row["name"]))
+    return {"total": len(items), "buckets": buckets, "projects": rows}
+
+
+def on_hold_overview(user, workspace):
+    """
+    The work items in the three built-in On Hold states (Internal On Hold, 3rd Party On Hold, Parked) in the visible
+    projects. Each project lists the three states in that order, with its items in each; states a project admin
+    added to the On Hold group are not part of it.
+    """
+    project_ids = visible_project_ids(user, workspace)
+    items = list(
+        work_items(project_id__in=project_ids, state__system_key__in=ON_HOLD_KEYS)
+        .select_related("state", "project")
+        .order_by("sequence_id")
+    )
+    counts = dict.fromkeys(ON_HOLD_KEYS, 0)
+    by_state = defaultdict(list)
+    projects = {}
+    for row, item in zip(detailed_items(items), items):
+        counts[item.state.system_key] += 1
+        by_state[item.state_id].append(row)
+        projects[item.project_id] = item.project
+    states = defaultdict(dict)
+    for state in State.objects.filter(project_id__in=list(projects), system_key__in=ON_HOLD_KEYS):
+        states[state.project_id][state.system_key] = state
+    rows = []
+    for project_id, project in projects.items():
+        sections = [
+            {
+                "key": key,
+                "state_id": str(state.id),
+                "name": state.name,
+                "color": state.color,
+                "items": by_state.get(state.id, []),
+            }
+            for key in ON_HOLD_KEYS
+            if (state := states[project_id].get(key)) is not None
+        ]
+        rows.append(
+            {**project_row(project), "total": sum(len(section["items"]) for section in sections), "sections": sections}
+        )
+    rows.sort(key=lambda row: (-row["total"], row["name"]))
+    return {"total": len(items), "counts": counts, "projects": rows}
 
 
 # ---------------------------------------------------------------- teamspaces & workload

@@ -1,6 +1,8 @@
 import { API_BASE_URL } from "@plane/constants";
 import type {
   IDashboardBreakdown,
+  IDashboardOnHold,
+  IDashboardOverdue,
   IDashboardPerson,
   IDashboardProjectCard,
   IDashboardProjectDetail,
@@ -40,7 +42,7 @@ export class ExecutiveDashboardService extends APIService {
       });
   }
 
-  getProjects(workspaceSlug: string): Promise<{ projects: IDashboardProjectCard[] }> {
+  getProjects(workspaceSlug: string): Promise<{ projects: IDashboardProjectCard[]; teamspace_count: number }> {
     return this.unwrap(this.get(`${this.url(workspaceSlug)}/projects/`));
   }
 
@@ -70,6 +72,14 @@ export class ExecutiveDashboardService extends APIService {
 
   getPeople(workspaceSlug: string): Promise<{ people: IDashboardPerson[] }> {
     return this.unwrap(this.get(`${this.url(workspaceSlug)}/people/`));
+  }
+
+  getOverdue(workspaceSlug: string): Promise<IDashboardOverdue> {
+    return this.unwrap(this.get(`${this.url(workspaceSlug)}/overdue/`));
+  }
+
+  getOnHold(workspaceSlug: string): Promise<IDashboardOnHold> {
+    return this.unwrap(this.get(`${this.url(workspaceSlug)}/on-hold/`));
   }
 
   getWorkload(workspaceSlug: string, teamId: string, sprintId: string): Promise<IDashboardWorkload> {

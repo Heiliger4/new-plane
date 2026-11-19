@@ -22,6 +22,8 @@ from plane.utils.executive_dashboard import (
     member_sprint_items,
     PROJECT_ITEM_KINDS,
     module_items,
+    on_hold_overview,
+    overdue_overview,
     people_overview,
     project_cycles,
     project_detail,
@@ -31,6 +33,7 @@ from plane.utils.executive_dashboard import (
     serialize_module,
     sprint_workload,
     team_member_ids,
+    teamspace_count,
     teamspace_summary,
     visible_project_ids,
     visible_teamspaces,
@@ -88,11 +91,35 @@ class DashboardProjectsEndpoint(DashboardBase):
     def get(self, request, slug, project_id=None):
         workspace = self.workspace(slug)
         if project_id is None:
-            return Response({"projects": project_overview(request.user, workspace)}, status=status.HTTP_200_OK)
+            return Response(
+                {
+                    "projects": project_overview(request.user, workspace),
+                    "teamspace_count": teamspace_count(workspace),
+                },
+                status=status.HTTP_200_OK,
+            )
         project = self.project(request, workspace, project_id)
         if project is None:
             return not_found("Project")
         return Response(project_detail(project), status=status.HTTP_200_OK)
+
+
+class DashboardOverdueEndpoint(DashboardBase):
+    """Every overdue work item in the viewer's projects, grouped by project, with the card's age buckets."""
+
+    @allow_permission(ALL_WORKSPACE_ROLES, level="WORKSPACE")
+    @require_feature_permission(EXECUTIVE_DASHBOARD_VIEW)
+    def get(self, request, slug):
+        return Response(overdue_overview(request.user, self.workspace(slug)), status=status.HTTP_200_OK)
+
+
+class DashboardOnHoldEndpoint(DashboardBase):
+    """The work items in the three built-in On Hold states in the viewer's projects, grouped by project and state."""
+
+    @allow_permission(ALL_WORKSPACE_ROLES, level="WORKSPACE")
+    @require_feature_permission(EXECUTIVE_DASHBOARD_VIEW)
+    def get(self, request, slug):
+        return Response(on_hold_overview(request.user, self.workspace(slug)), status=status.HTTP_200_OK)
 
 
 class DashboardProjectItemsEndpoint(DashboardBase):

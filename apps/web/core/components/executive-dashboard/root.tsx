@@ -16,16 +16,26 @@ import { executiveDashboardService } from "@/services/executive-dashboard.servic
 // local imports
 import { LoadingBlock } from "./common";
 import { DashboardPeople } from "./people";
-import { DashboardOverview } from "./overview";
+import { DashboardOnHoldPage, DashboardOverduePage } from "./follow-up";
+import { DashboardOverview, DashboardProjectsPage } from "./overview";
 import type { TProjectDetailView } from "./project-detail";
 import { DashboardProjectDetail } from "./project-detail";
+import type { TSummarySection } from "./summary-cards";
 import { DashboardTeamspaceDetail } from "./teamspaces";
 
-type TSection = "overview" | "people";
+type TSection = "overview" | "people" | TSummarySection;
+const SECTIONS = new Set<TSection>(["people", "projects", "overdue", "on-hold"]);
+// the pages the summary cards open, under Overview in the breadcrumb
+const CARD_PAGES: Record<TSummarySection, string> = {
+  projects: "Projects",
+  overdue: "Overdue work items",
+  "on-hold": "Work on hold",
+};
 
 /**
- * Dashboard → Overview (headline, attention, trend, projects, team load) → Project (sprints, modules, teamspaces)
- * → Teamspace workload, and Dashboard → People. Where you are lives in the URL, so back/forward and shared links keep the context.
+ * Dashboard → Overview (headline, summary cards, attention, trend, projects, team load) → Project (sprints, modules,
+ * teamspaces) → Teamspace workload, and Dashboard → People. The summary cards open the Projects, Overdue and On hold
+ * pages. Where you are lives in the URL, so back/forward and shared links keep the context.
  */
 export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(props: { workspaceSlug: string }) {
   const { workspaceSlug } = props;
@@ -35,7 +45,8 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
   const { isLoaded, hasPermission } = useFeaturePermissions(workspaceSlug);
   const allowed = hasPermission(EXECUTIVE_DASHBOARD_PERMISSION);
 
-  const section: TSection = searchParams.get("section") === "people" ? "people" : "overview";
+  const requested = searchParams.get("section") as TSection | null;
+  const section: TSection = requested && SECTIONS.has(requested) ? requested : "overview";
   const projectId = searchParams.get("project");
   const projectView: TProjectDetailView = searchParams.get("view") === "modules" ? "modules" : "sprints";
   const selectedId = searchParams.get("item");
@@ -82,6 +93,10 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
       onClick: teamId ? () => navigate({ project: projectId }) : undefined,
     });
     if (teamId) crumbs.push({ label: "Teamspace workload" });
+  }
+  if (section !== "overview" && section !== "people") {
+    crumbs.push({ label: "Overview", onClick: () => navigate({}) });
+    crumbs.push({ label: CARD_PAGES[section] });
   }
 
   return (
@@ -150,8 +165,17 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
             workspaceSlug={workspaceSlug}
             onOpenProject={(id) => navigate({ project: id })}
             onOpenPeople={() => navigate({ section: "people" })}
+            onOpenSection={(next) => navigate({ section: next })}
           />
         )}
+
+        {section === "projects" && (
+          <DashboardProjectsPage workspaceSlug={workspaceSlug} onOpenProject={(id) => navigate({ project: id })} />
+        )}
+
+        {section === "overdue" && <DashboardOverduePage workspaceSlug={workspaceSlug} />}
+
+        {section === "on-hold" && <DashboardOnHoldPage workspaceSlug={workspaceSlug} />}
 
         {section === "overview" && projectId && !teamId && (
           <DashboardProjectDetail
