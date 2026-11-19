@@ -29,7 +29,7 @@ type TRecording = { recorder: MediaRecorder; stream: MediaStream; chunks: Blob[]
 
 /**
  * Ask by speaking: the question is recorded, Griffin's models write it down (Amharic, English or both), and the text is
- * handed to `onText` to check and send like a typed one.
+ * handed to `onText`, which asks it straight away.
  */
 export function useVoiceQuestion(workspaceSlug: string, onText: (text: string) => void): TVoiceQuestion {
   const [isSupported, setIsSupported] = useState(false);

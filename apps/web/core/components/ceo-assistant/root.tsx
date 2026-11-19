@@ -179,10 +179,11 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   // the question being answered, so Stop can give it up
   const pendingRef = useRef<{ requestId: string; controller: AbortController } | null>(null);
   const readAloud = useReadAloud(workspaceSlug);
-  // a spoken question lands in the box, to check (or add to) before sending
+  // `send` comes after the early returns below, so the microphone reaches it through this ref
+  const sendRef = useRef<((text: string) => Promise<void>) | null>(null);
+  // a spoken question is asked as soon as it's written down (after anything already typed in the box)
   const voice = useVoiceQuestion(workspaceSlug, (text) => {
-    setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
-    inputRef.current?.focus();
+    void sendRef.current?.(draft.trim() ? `${draft.trim()} ${text}` : text);
   });
   const canUse = isLoaded && hasPermission(ASSISTANT_PERMISSION);
   const lastKey = user?.id ? lastOpenKey(workspaceSlug, user.id) : null;
@@ -316,6 +317,8 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
       inputRef.current?.focus();
     }
   };
+
+  sendRef.current = send;
 
   /** Stop, like in other chat apps: stop waiting now, and tell the server to give up and not save the answer. */
   const stop = () => {
