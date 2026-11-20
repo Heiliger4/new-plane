@@ -185,6 +185,7 @@ class ProjectViewSet(BaseViewSet):
             "inbox_view",
             "teamspace_view",
             "release_view",
+            "state_group_order",
             "guest_view_all_features",
             "project_lead",
             "network",
@@ -288,6 +289,7 @@ class ProjectViewSet(BaseViewSet):
                         workspace=serializer.instance.workspace,
                         group=state["group"],
                         default=state.get("default", False),
+                        system_key=state.get("system_key"),
                         created_by=request.user,
                     )
                     for state in DEFAULT_STATES

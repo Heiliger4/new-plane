@@ -10,6 +10,7 @@ from plane.db.models import (
     Issue,
     IssueActivity,
     IssueAssignee,
+    IssueSubscriber,
     Profile,
     Project,
     ProjectMember,
@@ -99,6 +100,25 @@ class TestWhatAColleaguesProfileShows:
         url = f"{team['base']}/user-stats/{team['dawit'].id}/"
         assert team["admin"].get(url).data["assigned_issues"] == 2
         assert team["meron_client"].get(url).data["assigned_issues"] == 1
+
+    @pytest.mark.django_db
+    def test_subscribed_count_matches_the_subscribed_list(self, team):
+        """The summary's "subscribed" number counts the work items the Subscribed tab lists."""
+        dawit, project = team["dawit"], team["project"]
+        for issue in (team["secret"], team["shared"]):
+            IssueSubscriber.objects.create(issue=issue, subscriber=dawit, project=project, workspace=project.workspace)
+        # an unsubscribed item doesn't count
+        old = Issue.objects.create(name="Old news", project=project, state=team["secret"].state)
+        IssueSubscriber.objects.create(issue=old, subscriber=dawit, project=project, workspace=project.workspace)
+        IssueSubscriber.objects.filter(issue=old).delete()
+
+        stats = f"{team['base']}/user-stats/{dawit.id}/"
+        listed = team["admin"].get(f"{team['base']}/user-issues/{dawit.id}/", {"subscriber": str(dawit.id)})
+        assert team["admin"].get(stats).data["subscribed_issues"] == 2
+        assert "Salary review" in str(listed.data) and "Meron's request" in str(listed.data)
+        assert "Old news" not in str(listed.data)
+        # a guest who sees only what they created counts only that
+        assert team["meron_client"].get(stats).data["subscribed_issues"] == 1
 
     @pytest.mark.django_db
     def test_activity(self, team):

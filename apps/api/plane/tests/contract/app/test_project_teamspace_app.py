@@ -172,6 +172,20 @@ class TestTeamspaceCrud:
         assert WorkspaceMember.objects.get(workspace=workspace, member=members["carol"]).role == 15
 
     @pytest.mark.django_db
+    def test_teamspaces_say_whether_they_appear_on_the_dashboard(
+        self, session_client, workspace, project, members, frontend, team
+    ):
+        # the project's members page shows a lead picker for each teamspace on the dashboard
+        url = base_url(workspace, project)
+        assert session_client.get(url).data[0]["appear_on_dashboard"] is False
+        GlobalTeam.objects.filter(pk=frontend.pk).update(appear_on_dashboard=True)
+        assert session_client.get(url).data[0]["appear_on_dashboard"] is True
+        response = session_client.patch(f"{url}{team.id}/", {"lead_id": str(members["bob"].id)}, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["appear_on_dashboard"] is True
+        assert response.data["lead_id"] == str(members["bob"].id)
+
+    @pytest.mark.django_db
     def test_project_level_teamspaces_cannot_be_made_up(self, session_client, workspace, project, create_user):
         # no global teamspace: refused, whatever the name
         response = session_client.post(base_url(workspace, project), {"name": "Made up"}, format="json")
@@ -648,6 +662,20 @@ class TestGlobalTeamspaces:
             self.url(workspace), {"name": "Guests", "member_ids": [str(members["guest"].id)]}, format="json"
         )
         assert guest.status_code == status.HTTP_400_BAD_REQUEST
+
+    @pytest.mark.django_db
+    def test_appear_on_dashboard_is_off_until_switched_on(self, session_client, workspace, frontend):
+        assert frontend.appear_on_dashboard is False
+        created = session_client.post(self.url(workspace), {"name": "Data"}, format="json")
+        assert next(item for item in created.data["teams"] if item["name"] == "Data")["appear_on_dashboard"] is False
+
+        response = session_client.patch(self.url(workspace, frontend), {"appear_on_dashboard": True}, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        frontend.refresh_from_db()
+        assert frontend.appear_on_dashboard is True
+
+        invalid = session_client.patch(self.url(workspace, frontend), {"appear_on_dashboard": "yes"}, format="json")
+        assert invalid.status_code == status.HTTP_400_BAD_REQUEST
 
     @pytest.mark.django_db
     def test_only_one_default_and_renames_reach_projects(self, session_client, workspace, members, frontend, team):

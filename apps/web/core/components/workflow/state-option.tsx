@@ -9,6 +9,8 @@ export type TStateOptionProps = {
     value: string | undefined;
     query: string;
     content: React.ReactNode;
+    /** shown greyed out and can't be picked */
+    disabled?: boolean;
   };
   selectedValue: string | null | undefined;
   className?: string;
@@ -24,8 +26,14 @@ export const StateOption = observer(function StateOption(props: TStateOptionProp
     <Combobox.Option
       key={option.value}
       value={option.value}
+      disabled={option.disabled}
       className={({ active, selected }) =>
-        cn(`${className} ${active ? "bg-layer-transparent-hover" : ""} ${selected ? "text-primary" : "text-secondary"}`)
+        cn(
+          `${className} ${active ? "bg-layer-transparent-hover" : ""} ${selected ? "text-primary" : "text-secondary"}`,
+          {
+            "cursor-not-allowed opacity-60": option.disabled,
+          }
+        )
       }
     >
       {({ selected }) => (

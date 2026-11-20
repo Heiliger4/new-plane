@@ -17,8 +17,9 @@ export function EaglelionSpinner({ size = 44, className }: { size?: number; clas
   const circumference = 2 * Math.PI * radius;
   return (
     <span
-      className={["relative inline-grid place-items-center", className].filter(Boolean).join(" ")}
-      style={{ width: size, height: size }}
+      className={className}
+      // inline, not Tailwind: the first-load screen draws this before the app's stylesheet arrives
+      style={{ position: "relative", display: "inline-grid", placeItems: "center", width: size, height: size }}
       role="status"
       aria-label="Loading"
     >
@@ -27,8 +28,7 @@ export function EaglelionSpinner({ size = 44, className }: { size?: number; clas
         width={size}
         height={size}
         viewBox={`0 0 ${size} ${size}`}
-        className="absolute inset-0"
-        style={{ animation: "eaglelion-orbit 1.2s linear infinite" }}
+        style={{ position: "absolute", inset: 0, animation: "eaglelion-orbit 1.2s linear infinite" }}
         aria-hidden
       >
         <defs>

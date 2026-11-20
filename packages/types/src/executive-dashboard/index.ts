@@ -80,6 +80,16 @@ export interface IDashboardProjectDetail {
   sprints: IDashboardSprint[];
   sprints_delivered: IDashboardSprintsDelivered;
   modules: IDashboardModule[];
+  /** the project lead, then the lead of each teamspace on the dashboard */
+  leads: IDashboardLead[];
+}
+
+/** A lead role in a project and the person in it, if any */
+export interface IDashboardLead {
+  /** "project" for the project lead, else the project teamspace's id */
+  key: string;
+  title: string;
+  member_id: string | null;
 }
 
 export interface IDashboardWorkItem {
@@ -155,10 +165,60 @@ export interface IDashboardWorkload {
 /** One person's work across all the projects the viewer can see */
 export interface IDashboardPerson {
   member_id: string;
+  display_name: string;
+  avatar_url: string | null;
   role: string;
   stats: IDashboardStats;
   projects: { project_id: string; project_name: string; stats: IDashboardStats }[];
   teamspaces: { id: string; name: string; is_lead: boolean; project_id: string }[];
   /** the workspace-wide teamspace they belong to (Frontend, Backend...), if any */
   global_team: { id: string; name: string } | null;
+}
+
+/** A work item on the Overdue and On hold pages, with what it needs to be followed up */
+export interface IDashboardDetailedItem extends IDashboardWorkItem {
+  state_color: string | null;
+  assignee_ids: string[];
+  modules: { id: string; name: string }[];
+}
+
+interface IDashboardProjectGroup {
+  id: string;
+  name: string;
+  identifier: string;
+  logo_props: Record<string, unknown>;
+  total: number;
+}
+
+/** Every overdue work item in the viewer's projects, grouped by project, most overdue first */
+export interface IDashboardOverdue {
+  total: number;
+  /** under a week late (1 to 6 days), 1 to 4 weeks (7 to 30 days), over a month (31 days or more) */
+  buckets: { under_week: number; weeks: number; over_month: number };
+  projects: (IDashboardProjectGroup & { items: (IDashboardDetailedItem & { days_overdue: number })[] })[];
+}
+
+/** The keys of the three built-in On Hold states, in the order the dashboard shows them */
+export type TDashboardOnHoldKey = "internal_on_hold" | "third_party_on_hold" | "parked";
+
+/** The work items in the three built-in On Hold states, grouped by project and state */
+export interface IDashboardOnHold {
+  total: number;
+  counts: Record<TDashboardOnHoldKey, number>;
+  projects: (IDashboardProjectGroup & {
+    sections: {
+      key: TDashboardOnHoldKey;
+      state_id: string;
+      name: string;
+      color: string;
+      items: IDashboardDetailedItem[];
+    }[];
+  })[];
+}
+
+/** A work item on a person's row of the People page */
+export interface IDashboardPersonItem extends IDashboardDetailedItem {
+  project_name: string;
+  is_done: boolean;
+  is_overdue: boolean;
 }

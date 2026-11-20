@@ -6,7 +6,7 @@ import { estimateScaleService } from "@/services/estimate-scale.service";
 export const estimateScaleKey = (workspaceSlug: string) => `ESTIMATE_SCALE_${workspaceSlug}`;
 
 /** Once work starts a work item's estimate is locked; only workspace admins can still change it. */
-const LOCKED_STATE_GROUPS = new Set<TStateGroups>(["started", "completed", "cancelled"]);
+const LOCKED_STATE_GROUPS = new Set<TStateGroups>(["started", "on_hold", "completed", "cancelled"]);
 
 /** Whether the user may set a work item's estimate in a project, given the work item's state group. */
 export const canSetEstimate = (

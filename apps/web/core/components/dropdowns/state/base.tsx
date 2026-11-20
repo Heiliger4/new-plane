@@ -6,7 +6,7 @@ import { Combobox } from "@headlessui/react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { SearchIcon, StateGroupIcon, ChevronDownIcon } from "@plane/propel/icons";
-import type { IState } from "@plane/types";
+import type { IState, TStateGroups } from "@plane/types";
 import { ComboDropDown, Spinner } from "@plane/ui";
 import { cn } from "@plane/utils";
 // components
@@ -20,6 +20,8 @@ import { StateOption } from "@/components/workflow";
 
 export type TWorkItemStateDropdownBaseProps = TDropdownProps & {
   alwaysAllowStateChange?: boolean;
+  /** states of these groups are shown greyed out with the reason, and can't be picked */
+  blockedStateGroups?: { groups: TStateGroups[]; reason: string };
   button?: ReactNode;
   dropdownArrow?: boolean;
   dropdownArrowClassName?: string;
@@ -42,6 +44,7 @@ export const WorkItemStateDropdownBase = observer(function WorkItemStateDropdown
   props: TWorkItemStateDropdownBaseProps
 ) {
   const {
+    blockedStateGroups,
     button,
     buttonClassName,
     buttonContainerClassName,
@@ -104,21 +107,27 @@ export const WorkItemStateDropdownBase = observer(function WorkItemStateDropdown
   });
 
   // derived values
-  const options = statesList?.map((state) => ({
-    value: state?.id,
-    query: `${state?.name}`,
-    content: (
-      <div className="flex items-center gap-2">
-        <StateGroupIcon
-          stateGroup={state?.group ?? "backlog"}
-          color={state?.color}
-          className={cn("flex-shrink-0", iconSize)}
-          percentage={state?.order}
-        />
-        <span className="flex-grow truncate text-left">{state?.name}</span>
-      </div>
-    ),
-  }));
+  const options = statesList?.map((state) => {
+    // the current state stays pickable, so the dropdown still shows it as chosen
+    const blocked = !!blockedStateGroups?.groups.includes(state.group) && state.id !== value;
+    return {
+      value: state?.id,
+      query: `${state?.name}`,
+      disabled: blocked,
+      content: (
+        <div className="flex items-center gap-2" title={blocked ? blockedStateGroups?.reason : undefined}>
+          <StateGroupIcon
+            stateGroup={state?.group ?? "backlog"}
+            color={state?.color}
+            className={cn("flex-shrink-0", iconSize)}
+            percentage={state?.order}
+          />
+          <span className="flex-grow truncate text-left">{state?.name}</span>
+          {blocked && <span className="flex-shrink-0 text-10 text-placeholder">{blockedStateGroups?.reason}</span>}
+        </div>
+      ),
+    };
+  });
 
   const filteredOptions =
     query === "" ? options : options?.filter((o) => o.query.toLowerCase().includes(query.toLowerCase()));

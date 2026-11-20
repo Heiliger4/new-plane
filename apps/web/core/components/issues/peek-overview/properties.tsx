@@ -18,6 +18,7 @@ import {
 import { cn, getDate, renderFormattedPayloadDate, shouldHighlightIssueDueDate } from "@plane/utils";
 // components
 import { DateDropdown } from "@/components/dropdowns/date";
+import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-by-sub-issues";
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
@@ -64,12 +65,14 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
   const cannotMove = disabled || !canMoveWorkItems;
   const cannotEdit = disabled || !canCreateWorkItems;
-  // project admins set start and due dates whatever their teamspace allows
+  // project admins set start and due dates and the estimate whatever their teamspace allows
   const canSetDates = useCanSetWorkItemDates(workspaceSlug, projectId);
   const cannotSetDates = disabled || !canSetDates;
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
   const cannotAdminEdit = disabled || !isProjectAdmin;
+  // not Done while its sub-work items are open
+  const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));
   // derived values
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
@@ -94,6 +97,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
             projectId={projectId}
             disabled={cannotMove}
+            blockedStateGroups={doneBlocked}
             buttonVariant="transparent-with-text"
             className="group w-full grow"
             buttonContainerClassName="w-full text-left h-7.5"
@@ -201,7 +205,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { estimate_point: val })}
               projectId={projectId}
               stateGroup={stateDetails?.group}
-              disabled={cannotEdit}
+              disabled={cannotSetDates}
               buttonVariant="transparent-with-text"
               className="group w-full grow"
               buttonContainerClassName="w-full text-left h-7.5"

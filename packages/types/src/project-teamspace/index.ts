@@ -19,6 +19,8 @@ export interface IGlobalTeam {
   can_move_work_items: boolean;
   /** whether its people accept or decline intake work items in the projects the teamspace works on */
   can_decide_intake: boolean;
+  /** whether the teamspace appears on the dashboard */
+  appear_on_dashboard: boolean;
   /** rates the leads of its project teamspaces in every project; set in Settings, Directors */
   director_id: string | null;
   sort_order: number;
@@ -44,6 +46,7 @@ export type TGlobalTeamFormData = Partial<
     | "can_create_work_items"
     | "can_move_work_items"
     | "can_decide_intake"
+    | "appear_on_dashboard"
   > & {
     logo_props: TLogoProps;
   }
@@ -53,6 +56,8 @@ export interface IProjectTeam {
   id: string;
   /** the global teamspace this project teamspace was enabled from; it carries its name */
   global_team_id: string | null;
+  /** its global teamspace appears on the dashboard */
+  appear_on_dashboard: boolean;
   name: string;
   description: string;
   description_html: string;
@@ -106,6 +111,7 @@ export interface IProjectTeamCycle {
   backlog_issues: number;
   unstarted_issues: number;
   started_issues: number;
+  on_hold_issues: number;
   completed_issues: number;
   cancelled_issues: number;
   total_estimate_points: number;

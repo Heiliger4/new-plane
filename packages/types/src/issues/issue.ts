@@ -49,6 +49,9 @@ export type TBaseIssue = {
   estimate_point: string | null;
 
   sub_issues_count: number;
+  /** its own sub-work items that are done, and still open (cancelled ones are neither); set on work item lists */
+  sub_issues_done_count?: number;
+  sub_issues_open_count?: number;
   attachment_count: number;
   link_count: number;
 

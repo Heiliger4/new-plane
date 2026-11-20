@@ -39,6 +39,7 @@ from drf_spectacular.utils import (
 # Module imports
 from plane.utils.permissions.project_visibility import visible_work_items_q
 from plane.utils.permissions.work_items import can_create_work_items, create_denied_response, is_workspace_admin
+from plane.utils.work_item_completion import complete_finished_parents, completion_update_denied
 from plane.api.serializers import (
     IssueAttachmentSerializer,
     IssueActivitySerializer,
@@ -357,7 +358,7 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
 
         # Custom ordering for priority and state
         priority_order = ["urgent", "high", "medium", "low", "none"]
-        state_order = ["backlog", "unstarted", "started", "completed", "cancelled"]
+        state_order = ["backlog", "unstarted", "started", "on_hold", "completed", "cancelled"]
 
         # Reject any field not in the allowlist before it reaches .order_by().
         # An unrecognised value is replaced with the safe default, preventing
@@ -650,6 +651,11 @@ class IssueDetailAPIEndpoint(BaseAPIView):
                     external_source=external_source,
                 )
 
+                # nothing is Done while work under it is open
+                denied = completion_update_denied(issue, request.data)
+                if denied:
+                    return denied
+
                 # Get the current instance of the issue in order to track
                 # changes and dispatch the issue activity
                 current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
@@ -787,6 +793,10 @@ class IssueDetailAPIEndpoint(BaseAPIView):
         Supports external ID validation to prevent conflicts.
         """
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
+        # nothing is Done while work under it is open
+        denied = completion_update_denied(issue, request.data)
+        if denied:
+            return denied
         project = Project.objects.get(pk=project_id)
         current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
         requested_data = json.dumps(self.request.data, cls=DjangoJSONEncoder)
@@ -837,6 +847,11 @@ class IssueDetailAPIEndpoint(BaseAPIView):
                 slug=slug,
                 origin=base_host(request=request, is_app=True),
             )
+            # finishing the last open sub-work item moves the parent to Done
+            if "state" in request.data:
+                issue.refresh_from_db()
+                if issue.state_id and issue.state.group in ("completed", "cancelled"):
+                    complete_finished_parents(issue, request.user.id, base_host(request=request, is_app=True))
             return Response(serializer.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

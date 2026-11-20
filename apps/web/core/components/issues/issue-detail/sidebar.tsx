@@ -19,6 +19,7 @@ import { cn, getDate, renderFormattedPayloadDate, shouldHighlightIssueDueDate } 
 // components
 import { DateDropdown } from "@/components/dropdowns/date";
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
+import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-by-sub-issues";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
@@ -65,13 +66,15 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
   const cannotMove = !isEditable || !canMoveWorkItems;
   const cannotEdit = !isEditable || !canCreateWorkItems;
-  // project admins set start and due dates whatever their teamspace allows
+  // project admins set start and due dates and the estimate whatever their teamspace allows
   const canSetDates = useCanSetWorkItemDates(workspaceSlug, projectId);
   const cannotSetDates = !isEditable || !canSetDates;
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
   const cannotAdminEdit = !isEditable || !isProjectAdmin;
   const { getStateById } = useProjectState();
+  // not Done while its sub-work items are open
+  const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
 
@@ -99,6 +102,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                 onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
                 projectId={projectId?.toString() ?? ""}
                 disabled={cannotMove}
+                blockedStateGroups={doneBlocked}
                 buttonVariant="transparent-with-text"
                 className="group w-full grow"
                 buttonContainerClassName="w-full text-left h-7.5"
@@ -201,7 +205,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                   }
                   projectId={projectId}
                   stateGroup={stateDetails?.group}
-                  disabled={cannotEdit}
+                  disabled={cannotSetDates}
                   buttonVariant="transparent-with-text"
                   className="group w-full grow"
                   buttonContainerClassName="w-full text-left h-7.5"

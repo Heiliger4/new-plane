@@ -41,7 +41,6 @@ from plane.db.models import (
     IssueActivity,
     FileAsset,
     IssueLink,
-    IssueSubscriber,
     Profile,
     Project,
     ProjectMember,
@@ -504,14 +503,16 @@ class WorkspaceUserProfileStatsEndpoint(BaseAPIView):
             .count()
         )
 
+        # counted over work items, like the Subscribed tab lists them (not over subscription rows)
         subscribed_issues_count = (
-            IssueSubscriber.objects.filter(
+            Issue.issue_objects.filter(
+                issue_subscribers__subscriber_id=user_id,
+                issue_subscribers__deleted_at__isnull=True,
                 workspace__slug=slug,
-                subscriber_id=user_id,
                 pk__in=visible_issue_ids(request.user, slug),
-                project__archived_at__isnull=True,
             )
             .filter(**filters)
+            .distinct()
             .count()
         )
 

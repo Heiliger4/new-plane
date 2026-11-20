@@ -8,6 +8,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from plane.db.models import (
+    Estimate,
+    EstimatePoint,
     GlobalTeam,
     GlobalTeamMember,
     Issue,
@@ -204,7 +206,6 @@ class TestWorkItemCreationByTeamspace:
         for change in (
             {"priority": "high"},
             {"name": "Renamed"},
-            {"estimate_point": None},
             {"start_date": "2026-11-20", "priority": "high"},
         ):
             assert lead.patch(self.issues_url(project, issue.id), change, format="json").status_code == 403
@@ -218,6 +219,40 @@ class TestWorkItemCreationByTeamspace:
         assert lead.post(url, updates, format="json").status_code == 200
         issue.refresh_from_db()
         assert str(issue.start_date) == "2026-12-01" and str(issue.target_date) == "2026-12-05"
+
+    @pytest.mark.django_db
+    def test_project_admins_set_the_estimate_whatever_their_teamspace(self, workspace, project, state):
+        """A project admin who is only a workspace member sets and clears the estimate; a project member can't."""
+        viewers = GlobalTeam.objects.create(
+            workspace=workspace, name="Stakeholders", can_create_work_items=False, can_move_work_items=False
+        )
+        estimate = Estimate.objects.create(name="Points", type="points", project=project, workspace=workspace)
+        three = EstimatePoint.objects.create(estimate=estimate, key=3, value="3", project=project, workspace=workspace)
+        issue = Issue.objects.create(name="Task", project=project, workspace=workspace, state=state)
+
+        lead_user = make_member(workspace, "lead")
+        ProjectMember.objects.create(project=project, member=lead_user, role=20)
+        GlobalTeamMember.objects.create(workspace=workspace, team=viewers, member=lead_user)
+        lead = client_for(lead_user)
+        estimated = lead.patch(self.issues_url(project, issue.id), {"estimate_point": str(three.id)}, format="json")
+        assert estimated.status_code == 204
+        issue.refresh_from_db()
+        assert issue.estimate_point_id == three.id
+        # with the dates in the same change too, as the timeline and the peek view may send them
+        both = {"estimate_point": None, "target_date": "2026-11-27"}
+        assert lead.patch(self.issues_url(project, issue.id), both, format="json").status_code == 204
+        issue.refresh_from_db()
+        assert issue.estimate_point_id is None and str(issue.target_date) == "2026-11-27"
+        # anything beyond the estimate and the dates still follows their (view only) teamspace
+        mixed = {"estimate_point": str(three.id), "priority": "high"}
+        assert lead.patch(self.issues_url(project, issue.id), mixed, format="json").status_code == 403
+
+        # a project member in the same teamspace can't
+        member = client_for(join(project, make_member(workspace, "viewer"), viewers))
+        refused = member.patch(self.issues_url(project, issue.id), {"estimate_point": str(three.id)}, format="json")
+        assert refused.status_code == 403
+        issue.refresh_from_db()
+        assert issue.estimate_point_id is None
 
     @pytest.mark.django_db
     def test_project_members_dates_follow_their_teamspace(self, workspace, project, state):

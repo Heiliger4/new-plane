@@ -126,7 +126,7 @@ MIDDLEWARE = [
     # cookie-authenticated writes must come from the app's own origins (CSRF)
     "plane.middleware.origin_check.OriginCheckMiddleware",
     # compresses the final body, so it sits outside anything that rewrites responses (response encryption)
-    "django.middleware.gzip.GZipMiddleware",
+    "plane.middleware.gzip.StreamFriendlyGZipMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "plane.authentication.middleware.session.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

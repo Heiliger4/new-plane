@@ -18,7 +18,7 @@ from plane.db.models import Cycle, CycleIssue, IssueAssignee, IssueRelation, Pro
 from .. import BaseAPIView
 from .helpers import get_project_team, is_project_admin, team_issue_ids, team_issue_queryset, team_member_ids
 
-STATE_GROUPS = ["backlog", "unstarted", "started", "completed", "cancelled"]
+STATE_GROUPS = ["backlog", "unstarted", "started", "on_hold", "completed", "cancelled"]
 PRIORITIES = ["urgent", "high", "medium", "low", "none"]
 CLOSED_STATE_GROUPS = {"completed", "cancelled"}
 # The progress chart plots work that is planned or done; backlog and cancelled are reported beside it.

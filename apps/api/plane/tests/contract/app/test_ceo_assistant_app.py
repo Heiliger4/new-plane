@@ -485,3 +485,350 @@ class TestAssistantTools:
         assert "error" in call_tool("run_query", {"sql": "DELETE FROM issues"}, workspace.id)
         broken = call_tool("run_query", {"sql": "SELECT nonexistent_column FROM issues"}, workspace.id)
         assert "error" in broken and "\n" not in broken["error"] and len(broken["error"]) <= 300
+
+
+@pytest.mark.contract
+class TestReadAloud:
+    @staticmethod
+    def url(workspace):
+        return f"/api/workspaces/{workspace.slug}/assistant/speak/"
+
+    @staticmethod
+    def tts_reply():
+        response = mock.Mock(status_code=200)
+        response.json.return_value = {
+            "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/wav", "data": "UklGRg=="}}]}}]
+        }
+        return response
+
+    @pytest.mark.django_db
+    def test_only_the_ceo_can_listen(self, workspace, session_client):
+        assert session_client.post(self.url(workspace), {"text": "Hi"}, format="json").status_code == 403
+
+    @pytest.mark.django_db
+    def test_the_answer_is_said_part_by_part(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        answer = "**Bottom line**: on track.\n\n" + "\n".join(f"- Project {index} is fine" for index in range(80))
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=self.tts_reply()) as post:
+            response = client_for(ceo).post(self.url(workspace), {"text": answer, "part": 0}, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["part"] == 0 and response.data["parts"] > 1
+        assert response.data["mime_type"] == "audio/wav" and response.data["audio"] == "UklGRg=="
+        said = post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+        assert said.startswith("Bottom line: on track.") and "**" not in said
+
+    @pytest.mark.django_db
+    def test_bad_requests(self, workspace, ceo):
+        client = client_for(ceo)
+        for payload in (
+            {},
+            {"text": "   "},
+            {"text": "```\ncode\n```"},
+            {"text": "Hi", "part": 5},
+            {"text": "Hi", "part": "0"},
+        ):
+            assert client.post(self.url(workspace), payload, format="json").status_code == 400
+
+    @pytest.mark.django_db
+    def test_without_a_voice_it_says_so(self, workspace, ceo, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        response = client_for(ceo).post(self.url(workspace), {"text": "**Hi** there"}, format="json")
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        # the text comes back plain, for the browser's own voice to read instead
+        assert response.data["fallback_parts"] == ["Hi there."]
+
+
+@pytest.mark.contract
+class TestAskByVoice:
+    @staticmethod
+    def url(workspace):
+        return f"/api/workspaces/{workspace.slug}/assistant/transcribe/"
+
+    @staticmethod
+    def recording(content=b"webm-bytes", content_type="audio/webm;codecs=opus"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return SimpleUploadedFile("question", content, content_type=content_type)
+
+    @pytest.mark.django_db
+    def test_only_the_ceo_can_ask_by_voice(self, workspace, session_client):
+        response = session_client.post(self.url(workspace), {"audio": self.recording()}, format="multipart")
+        assert response.status_code == 403
+
+    @pytest.mark.django_db
+    def test_the_spoken_question_comes_back_as_text(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        with mock.patch(
+            "plane.utils.ceo_assistant.assistant.requests.post",
+            return_value=gemini_reply([{"text": "ስንት ፕሮጀክቶች ዘግይተዋል?"}]),
+        ) as post:
+            response = client_for(ceo).post(self.url(workspace), {"audio": self.recording()}, format="multipart")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data == {"text": "ስንት ፕሮጀክቶች ዘግይተዋል?"}
+        # the codec is dropped from the type Gemini is told
+        assert post.call_args.kwargs["json"]["contents"][0]["parts"][0]["inlineData"]["mimeType"] == "audio/webm"
+        # nothing is asked or saved: the text goes back to be checked first
+        assert not AssistantConversation.objects.filter(user=ceo).exists()
+
+    @pytest.mark.django_db
+    def test_bad_recordings(self, workspace, ceo, monkeypatch):
+        client = client_for(ceo)
+        assert client.post(self.url(workspace), {}, format="multipart").status_code == 400
+        not_audio = self.recording(content_type="text/plain")
+        assert client.post(self.url(workspace), {"audio": not_audio}, format="multipart").status_code == 400
+        monkeypatch.setattr("plane.app.views.workspace.assistant.MAX_AUDIO_BYTES", 4)
+        assert client.post(self.url(workspace), {"audio": self.recording()}, format="multipart").status_code == 400
+
+
+@pytest.mark.contract
+class TestLiveOverview:
+    """Griffin's live overview: read from the database at question time, this workspace only."""
+
+    @staticmethod
+    def build(workspace, owner):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from plane.db.models import IssueAssignee, IssueRelation
+
+        today = timezone.localdate()
+        project = Project.objects.create(name="Core Banking", identifier="CORE", workspace=workspace, created_by=owner)
+        Project.objects.create(name="Quiet Project", identifier="QUIET", workspace=workspace, created_by=owner)
+        states = {
+            group: State.objects.create(name=group.title(), project=project, workspace=workspace, group=group)
+            for group in ("unstarted", "started", "on_hold", "completed")
+        }
+        late = Issue.objects.create(
+            name="Security sign-off", project=project, state=states["started"], target_date=today - timedelta(days=4)
+        )
+        nobody = Issue.objects.create(
+            name="Vendor review", project=project, state=states["on_hold"], target_date=today - timedelta(days=9)
+        )
+        Issue.objects.create(name="Go-live checklist", project=project, state=states["unstarted"])
+        done = Issue.objects.create(name="Dry run", project=project, state=states["completed"])
+        Issue.objects.filter(pk=done.pk).update(completed_at=timezone.now())
+        abebe = make_member(workspace, "abebe")
+        IssueAssignee.objects.create(issue=late, assignee=abebe, project=project, workspace=workspace)
+        IssueRelation.objects.create(
+            issue=late, related_issue=nobody, relation_type="blocked_by", project=project, workspace=workspace
+        )
+        return project, abebe
+
+    @pytest.mark.django_db
+    def test_the_numbers_are_read_live(self, workspace, create_user):
+        from plane.utils.ceo_assistant.live_overview import live_overview
+
+        project, abebe = self.build(workspace, create_user)
+        text = live_overview(workspace.id)
+        assert "Core Banking (CORE): 3 open (1 in progress, 1 not started, 1 on hold), 2 overdue" in text
+        assert "done this month 1" in text
+        # an idle project is listed too
+        assert "Quiet Project (QUIET): 0 open" in text and "last activity never" in text
+        assert f"{abebe.display_name}: 1 open, 1 in progress, 1 overdue (the oldest 4 days late)" in text
+        assert "CORE-2 Vendor review (Core Banking, On_Hold): 9 days late, unassigned" in text
+        assert "CORE-1 Security sign-off is waiting on CORE-2 Vendor review (unassigned)" in text
+        assert "Open work items with nobody assigned: 2" in text
+
+        # nothing is stored: a change shows on the very next read
+        Issue.objects.filter(project=project, name="Go-live checklist").update(deleted_at=project.created_at)
+        assert "Core Banking (CORE): 2 open" in live_overview(workspace.id)
+
+    @pytest.mark.django_db
+    def test_another_workspaces_data_never_shows(self, workspace, create_user):
+        from plane.db.models import Workspace
+        from plane.utils.ceo_assistant.live_overview import live_overview
+
+        other = Workspace.objects.create(name="Other", owner=create_user, slug="other-ws")
+        self.build(other, create_user)
+        text = live_overview(workspace.id)
+        assert "Core Banking" not in text and "Vendor review" not in text
+
+    @pytest.mark.django_db
+    def test_a_part_that_fails_is_left_out(self, workspace, create_user):
+        from plane.utils.ceo_assistant import live_overview as overview
+
+        self.build(workspace, create_user)
+        real = overview.run_readonly_query
+
+        def failing_sprints(sql, workspace_id):
+            if "FROM cycles" in sql:
+                raise DatabaseError("boom")
+            return real(sql, workspace_id)
+
+        with mock.patch.object(overview, "run_readonly_query", side_effect=failing_sprints):
+            text = overview.live_overview(workspace.id)
+        assert "Current sprints" not in text and "Core Banking (CORE)" in text
+
+    @pytest.mark.django_db
+    def test_griffin_gets_it_with_every_question(self, workspace, ceo, monkeypatch):
+        self.build(workspace, ceo)
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        with mock.patch(
+            "plane.utils.ceo_assistant.assistant.requests.post", return_value=gemini_reply([{"text": "Two overdue."}])
+        ) as post:
+            response = client_for(ceo).post(
+                f"/api/workspaces/{workspace.slug}/assistant/ask/", {"question": "What's overdue?"}, format="json"
+            )
+        assert response.data["reply"] == "Two overdue."
+        prompt = post.call_args.kwargs["json"]["systemInstruction"]["parts"][0]["text"]
+        assert "Live overview, read from the database at" in prompt and "CORE-2 Vendor review" in prompt
+        # answered in one step: no lookups were needed
+        assert post.call_count == 1
+
+
+def gemini_stream(*chunks):
+    """A streamed Gemini answer: one server-sent event per chunk of parts."""
+    import json as jsonlib
+
+    response = mock.MagicMock(status_code=200)
+    response.__enter__.return_value = response
+    response.iter_lines.return_value = [
+        line
+        for parts in chunks
+        for line in (f"data: {jsonlib.dumps({'candidates': [{'content': {'role': 'model', 'parts': parts}}]})}", "")
+    ]
+    return response
+
+
+@pytest.mark.contract
+class TestAskStream:
+    @staticmethod
+    def url(workspace):
+        return f"/api/workspaces/{workspace.slug}/assistant/ask/stream/"
+
+    @staticmethod
+    def events(response):
+        import json as jsonlib
+
+        body = b"".join(response.streaming_content).decode()
+        return [jsonlib.loads(line) for line in body.splitlines() if line]
+
+    @pytest.mark.django_db
+    def test_only_the_ceo_can_ask(self, workspace, session_client):
+        assert session_client.post(self.url(workspace), {"question": "Hi"}, format="json").status_code == 403
+
+    @pytest.mark.django_db
+    def test_the_answer_arrives_in_pieces_and_is_saved(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        stream = gemini_stream([{"text": "**Bottom line**: "}], [{"text": "on track."}])
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=stream) as post:
+            response = client_for(ceo).post(
+                self.url(workspace), {"question": "How are we doing?"}, format="json", HTTP_ACCEPT_ENCODING="gzip"
+            )
+            # the answer is made while the response is read, so read it while Gemini is mocked
+            events = self.events(response)
+        assert response.status_code == 200
+        assert response["Content-Type"] == "application/x-ndjson"
+        # pieces must not wait in gzip's buffer
+        assert not response.has_header("Content-Encoding")
+        assert [event["type"] for event in events] == ["delta", "delta", "done"]
+        assert events[0]["text"] == "**Bottom line**: " and events[-1]["reply"] == "**Bottom line**: on track."
+        assert ":streamGenerateContent" in post.call_args.args[0] and post.call_args.kwargs["stream"] is True
+        conversation = AssistantConversation.objects.get(user=ceo)
+        assert events[-1]["conversation"]["id"] == str(conversation.id)
+        assert [m.text for m in conversation.messages.order_by("created_at")] == [
+            "How are we doing?",
+            "**Bottom line**: on track.",
+        ]
+
+    @pytest.mark.django_db
+    def test_a_lookup_drops_early_text_and_then_answers(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        lookup = gemini_stream(
+            [{"text": "Let me check."}],
+            [{"functionCall": {"name": "run_query", "args": {"sql": "SELECT 1 AS n"}}, "thoughtSignature": "sig"}],
+        )
+        answer = gemini_stream([{"text": "It's 1."}])
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", side_effect=[lookup, answer]) as post:
+            events = self.events(client_for(ceo).post(self.url(workspace), {"question": "1?"}, format="json"))
+        assert [event["type"] for event in events] == ["delta", "reset", "lookup", "delta", "done"]
+        assert events[-1]["reply"] == "It's 1."
+        # the model's turn went back with its thought signature, and the query result after it
+        second = post.call_args_list[1].kwargs["json"]["contents"]
+        assert second[-2]["parts"][-1]["thoughtSignature"] == "sig"
+        assert second[-1]["parts"][0]["functionResponse"]["response"]["rows"] == [[1]]
+
+    @pytest.mark.django_db
+    def test_a_stopped_answer_is_not_saved(self, workspace, ceo, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        stream = gemini_stream([{"text": "Half an "}], [{"text": "answer"}])
+        with (
+            mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=stream),
+            mock.patch("plane.app.views.workspace.assistant.is_marked_stopped", side_effect=[False, False, True]),
+        ):
+            events = self.events(
+                client_for(ceo).post(self.url(workspace), {"question": "Hi", "request_id": "r1"}, format="json")
+            )
+        assert events[-1] == {"type": "stopped"}
+        assert not AssistantConversation.objects.filter(user=ceo).exists()
+
+    @pytest.mark.django_db
+    def test_problems_come_back_as_events_or_errors(self, workspace, ceo, monkeypatch):
+        client = client_for(ceo)
+        assert client.post(self.url(workspace), {"question": " "}, format="json").status_code == 400
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        events = self.events(client.post(self.url(workspace), {"question": "Hi"}, format="json"))
+        assert events[-1]["type"] == "error" and events[-1]["error"]
+
+    @pytest.mark.django_db
+    def test_other_responses_are_still_compressed(self, workspace, ceo):
+        AssistantConversation.objects.bulk_create(
+            [AssistantConversation(workspace=workspace, user=ceo, title=f"Conversation number {n}") for n in range(30)]
+        )
+        response = client_for(ceo).get(
+            f"/api/workspaces/{workspace.slug}/assistant/conversations/", HTTP_ACCEPT_ENCODING="gzip"
+        )
+        assert response["Content-Encoding"] == "gzip"
+
+    def test_under_asgi_the_pieces_go_out_one_by_one(self):
+        import asyncio
+
+        from plane.app.views.workspace.assistant import as_async
+
+        taken = []
+
+        def pieces():
+            for piece in ("a", "b", "c"):
+                taken.append(piece)
+                yield piece
+
+        async def first_two():
+            stream = as_async(pieces())
+            got = [await stream.__anext__(), await stream.__anext__()]
+            return got, list(taken)
+
+        got, read_so_far = asyncio.run(first_two())
+        # the iterator is read piece by piece, not all at once before sending
+        assert got == ["a", "b"] and read_so_far == ["a", "b"]
+
+
+@pytest.mark.contract
+class TestStreamEncoding:
+    @pytest.mark.django_db
+    def test_amharic_arrives_intact(self, workspace, ceo, monkeypatch):
+        """Gemini's stream is UTF-8 with no charset named; read as Latin-1, every Amharic letter turned to junk."""
+        import io
+        import json as jsonlib
+
+        import requests
+
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        answer = "ማጠቃለያ፡ 13 ሥራዎች ዘግይተዋል — ትኩረት ይፈልጋል።"
+        pieces = [answer[:9], answer[9:]]
+        chunks = [{"candidates": [{"content": {"parts": [{"text": piece}]}}]} for piece in pieces]
+        body = "".join(f"data: {jsonlib.dumps(chunk, ensure_ascii=False)}\r\n\r\n" for chunk in chunks).encode()
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "text/event-stream"
+        # as requests sets it for a real response: no charset named, so it guesses Latin-1
+        response.encoding = requests.utils.get_encoding_from_headers(response.headers)
+        response.raw = io.BytesIO(body)
+        with mock.patch("plane.utils.ceo_assistant.assistant.requests.post", return_value=response):
+            reply = client_for(ceo).post(
+                f"/api/workspaces/{workspace.slug}/assistant/ask/stream/", {"question": "ሁኔታው?"}, format="json"
+            )
+            events = [jsonlib.loads(line) for line in b"".join(reply.streaming_content).decode().splitlines() if line]
+        assert [event["text"] for event in events if event["type"] == "delta"] == pieces
+        assert events[-1]["reply"] == answer
+        assert AssistantConversation.objects.get(user=ceo).messages.get(role="assistant").text == answer

@@ -10,6 +10,7 @@ import { useTranslation } from "@plane/i18n";
 import { LinkIcon, StartDatePropertyIcon, ViewsIcon, DueDatePropertyIcon } from "@plane/propel/icons";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TIssue, IIssueDisplayProperties, TIssuePriorities } from "@plane/types";
+import { CircularProgressIndicator } from "@plane/ui";
 // ui
 import {
   cn,
@@ -27,6 +28,8 @@ import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ModuleDropdown } from "@/components/dropdowns/module/dropdown";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
+import { getSubIssueProgress } from "@/components/issues/sub-issue-progress";
+import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-by-sub-issues";
 // hooks
 import { useProjectEstimates } from "@/hooks/store/estimates";
 import { useIssues } from "@/hooks/store/use-issues";
@@ -80,7 +83,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
   const cannotMove = isReadOnly || !canMoveWorkItems;
   const cannotEdit = isReadOnly || !canCreateWorkItems;
-  // project admins set start and due dates whatever their teamspace allows
+  // project admins set start and due dates and the estimate whatever their teamspace allows
   const canSetDates = useCanSetWorkItemDates(workspaceSlug?.toString(), issue.project_id);
   const cannotSetDates = isReadOnly || !canSetDates;
   // only project admins set modules and releases
@@ -90,6 +93,10 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   // derived values
   const stateDetails = getStateById(issue.state_id);
   const subIssueCount = issue?.sub_issues_count ?? 0;
+  // "4/5" when the list sent how many are done, as the detail page shows it
+  const subIssueProgress = getSubIssueProgress(issue);
+  // not Done while its sub-work items are open
+  const doneBlocked = useDoneBlockedBySubIssues(issue);
 
   const issueOperations = useMemo(
     () => ({
@@ -202,6 +209,61 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
     e.preventDefault();
   };
 
+  // the sub-work items chip: "1/2" right after the state (amber while some are open, green when all are done), or
+  // the plain count further along when the list didn't send how many are done
+  const subIssuesProperty = !isEpic && (
+    <WithDisplayPropertiesHOC
+      displayProperties={displayProperties}
+      displayPropertyKey="sub_issue_count"
+      shouldRenderProperty={(properties) => !!properties.sub_issue_count && !!subIssueCount}
+    >
+      <Tooltip
+        tooltipHeading={t("common.sub_work_items")}
+        tooltipContent={
+          subIssueProgress
+            ? `${subIssueProgress.done}/${subIssueProgress.total} ${t("common.done")}`
+            : `${subIssueCount}`
+        }
+        isMobile={isMobile}
+        renderByDefault={false}
+      >
+        {/* oxlint-disable-next-line jsx_a11y/click-events-have-key-events oxlint-disable-next-line jsx_a11y/no-static-element-interactions */}
+        <div
+          onFocus={handleEventPropagation}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (subIssueCount) redirectToIssueDetail();
+          }}
+          className={cn(
+            "flex h-5 flex-shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-sm border-[0.5px] border-strong px-2 py-1",
+            {
+              "cursor-pointer hover:bg-layer-1": subIssueCount,
+              "border-warning-subtle bg-warning-subtle text-warning-primary":
+                subIssueProgress && subIssueProgress.open > 0,
+              "border-success-subtle bg-success-subtle text-success-primary":
+                subIssueProgress && subIssueProgress.open === 0,
+            }
+          )}
+        >
+          {subIssueProgress ? (
+            <>
+              <CircularProgressIndicator size={12} percentage={subIssueProgress.percentage} strokeWidth={2} />
+              <div className="text-caption-sm-medium">
+                {subIssueProgress.done}/{subIssueProgress.total}
+              </div>
+            </>
+          ) : (
+            <>
+              <ViewsIcon className="h-3 w-3 flex-shrink-0" strokeWidth={2} />
+              <div className="text-caption-sm-regular">{subIssueCount}</div>
+            </>
+          )}
+        </div>
+      </Tooltip>
+    </WithDisplayPropertiesHOC>
+  );
+
   return (
     <div className={className}>
       {/* basic properties */}
@@ -215,12 +277,16 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             onChange={handleState}
             projectId={issue.project_id}
             disabled={cannotMove}
+            blockedStateGroups={doneBlocked}
             buttonVariant="border-with-text"
             renderByDefault={isMobile}
             showTooltip
           />
         </div>
       </WithDisplayPropertiesHOC>
+
+      {/* sub-work items done, right next to the state */}
+      {subIssueProgress && subIssuesProperty}
 
       {/* priority */}
       <WithDisplayPropertiesHOC displayProperties={displayProperties} displayPropertyKey="priority">
@@ -418,7 +484,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
               onChange={handleEstimate}
               projectId={issue.project_id}
               stateGroup={stateDetails?.group}
-              disabled={cannotEdit}
+              disabled={cannotSetDates}
               buttonVariant="border-with-text"
               renderByDefault={isMobile}
               showTooltip
@@ -428,40 +494,8 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       )}
 
       {/* extra render properties */}
-      {/* sub-issues */}
-      {!isEpic && (
-        <WithDisplayPropertiesHOC
-          displayProperties={displayProperties}
-          displayPropertyKey="sub_issue_count"
-          shouldRenderProperty={(properties) => !!properties.sub_issue_count && !!subIssueCount}
-        >
-          <Tooltip
-            tooltipHeading={t("common.sub_work_items")}
-            tooltipContent={`${subIssueCount}`}
-            isMobile={isMobile}
-            renderByDefault={false}
-          >
-            {/* oxlint-disable-next-line jsx_a11y/click-events-have-key-events oxlint-disable-next-line jsx_a11y/no-static-element-interactions */}
-            <div
-              onFocus={handleEventPropagation}
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                if (subIssueCount) redirectToIssueDetail();
-              }}
-              className={cn(
-                "flex h-5 flex-shrink-0 items-center justify-center gap-2 overflow-hidden rounded-sm border-[0.5px] border-strong px-2.5 py-1",
-                {
-                  "cursor-pointer hover:bg-layer-1": subIssueCount,
-                }
-              )}
-            >
-              <ViewsIcon className="h-3 w-3 flex-shrink-0" strokeWidth={2} />
-              <div className="text-caption-sm-regular">{subIssueCount}</div>
-            </div>
-          </Tooltip>
-        </WithDisplayPropertiesHOC>
-      )}
+      {/* sub-issues: the plain count, when the list didn't send how many are done */}
+      {!subIssueProgress && subIssuesProperty}
 
       {/* attachments */}
       <WithDisplayPropertiesHOC

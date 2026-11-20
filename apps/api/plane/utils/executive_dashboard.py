@@ -9,6 +9,7 @@ Counting rules, used everywhere:
 - Completion % = completed / total × 100, or None when total is 0 (shown as "no data", never 0%).
 - Overdue = has a due date before today and is not completed or cancelled.
 - Blocked = has an unfinished "blocked by" relation.
+- On hold = in one of the three built-in On Hold states (found by their system_key, never by name).
 """
 
 # Python imports
@@ -20,6 +21,7 @@ from django.utils import timezone
 
 # Module imports
 from plane.db.models import (
+    GlobalTeam,
     GlobalTeamMember,
     Cycle,
     CycleIssue,
@@ -32,12 +34,16 @@ from plane.db.models import (
     ProjectMember,
     ProjectTeam,
     ProjectTeamMember,
+    State,
+    User,
     WorkspaceMember,
 )
 from plane.db.models.state import StateGroup
 
 ADMIN, MEMBER, GUEST = 20, 15, 5
 DONE_GROUPS = (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value)
+# the built-in On Hold states every project has, in the order the dashboard shows them
+ON_HOLD_KEYS = ("internal_on_hold", "third_party_on_hold", "parked")
 
 
 # ---------------------------------------------------------------- visibility
@@ -370,7 +376,21 @@ def project_detail(project):
         "sprints": sprints,
         "sprints_delivered": sprint_summary(sprints),
         "modules": [serialize_module(module, module_stats.get(module.id)) for module in modules],
+        "leads": project_leads(project),
     }
+
+
+def project_leads(project):
+    """The project lead, then the lead of each of the project's teamspaces that appears on the dashboard."""
+    leads = [{"key": "project", "title": "Project lead", "member_id": project.project_lead_id}]
+    for team in (
+        ProjectTeam.objects.filter(project=project, global_team__appear_on_dashboard=True)
+        .select_related("global_team")
+        .order_by("global_team__sort_order", "name")
+    ):
+        leads.append({"key": str(team.id), "title": f"{team.name} lead", "member_id": team.lead_id})
+    # a role with nobody in it is listed with no member
+    return [{**lead, "member_id": str(lead["member_id"]) if lead["member_id"] else None} for lead in leads]
 
 
 def serialize_work_item(item):
@@ -446,6 +466,122 @@ def item_breakdown(queryset, limit=25):
     }
 
 
+# ---------------------------------------------------------------- overdue & on hold
+
+
+def teamspace_count(workspace):
+    """The workspace's teamspaces (departments such as Frontend or Backend), as listed in Settings."""
+    return GlobalTeam.objects.filter(workspace=workspace).count()
+
+
+def detailed_items(items):
+    """Work items as dashboard rows with their state colour, assignees and modules; needs `state` and `project`."""
+    item_ids = [item.id for item in items]
+    assignees = defaultdict(list)
+    for issue_id, assignee_id in IssueAssignee.objects.filter(
+        issue_id__in=item_ids, deleted_at__isnull=True
+    ).values_list("issue_id", "assignee_id"):
+        assignees[issue_id].append(str(assignee_id))
+    modules = defaultdict(list)
+    for issue_id, module_id, module_name in (
+        ModuleIssue.objects.filter(issue_id__in=item_ids, deleted_at__isnull=True, module__deleted_at__isnull=True)
+        .order_by("module__name")
+        .values_list("issue_id", "module_id", "module__name")
+    ):
+        modules[issue_id].append({"id": str(module_id), "name": module_name})
+    return [
+        {
+            **serialize_work_item(item),
+            "state_color": item.state.color if item.state else None,
+            "assignee_ids": assignees[item.id],
+            "modules": modules[item.id],
+        }
+        for item in items
+    ]
+
+
+def project_row(project):
+    return {
+        "id": str(project.id),
+        "name": project.name,
+        "identifier": project.identifier,
+        "logo_props": project.logo_props,
+    }
+
+
+def overdue_overview(user, workspace):
+    """
+    Every overdue work item in the visible projects, grouped by project (most overdue items first), each with how
+    many days late it is, plus the count of items under a week, 1 to 4 weeks and over a month late.
+    """
+    today = timezone.localdate()
+    items = list(
+        work_items(project_id__in=visible_project_ids(user, workspace), target_date__lt=today)
+        .exclude(state__group__in=DONE_GROUPS)
+        .select_related("state", "project")
+    )
+    buckets = {"under_week": 0, "weeks": 0, "over_month": 0}
+    by_project = defaultdict(list)
+    projects = {}
+    for row, item in zip(detailed_items(items), items):
+        days = (today - item.target_date).days
+        buckets["under_week" if days < 7 else "weeks" if days <= 30 else "over_month"] += 1
+        by_project[item.project_id].append({**row, "days_overdue": days})
+        projects[item.project_id] = item.project
+    rows = [
+        {
+            **project_row(projects[project_id]),
+            "total": len(project_items_list),
+            "items": sorted(project_items_list, key=lambda row: (-row["days_overdue"], row["identifier"])),
+        }
+        for project_id, project_items_list in by_project.items()
+    ]
+    rows.sort(key=lambda row: (-row["total"], row["name"]))
+    return {"total": len(items), "buckets": buckets, "projects": rows}
+
+
+def on_hold_overview(user, workspace):
+    """
+    The work items in the three built-in On Hold states (Internal On Hold, 3rd Party On Hold, Parked) in the visible
+    projects. Each project lists the three states in that order, with its items in each; states a project admin
+    added to the On Hold group are not part of it.
+    """
+    project_ids = visible_project_ids(user, workspace)
+    items = list(
+        work_items(project_id__in=project_ids, state__system_key__in=ON_HOLD_KEYS)
+        .select_related("state", "project")
+        .order_by("sequence_id")
+    )
+    counts = dict.fromkeys(ON_HOLD_KEYS, 0)
+    by_state = defaultdict(list)
+    projects = {}
+    for row, item in zip(detailed_items(items), items):
+        counts[item.state.system_key] += 1
+        by_state[item.state_id].append(row)
+        projects[item.project_id] = item.project
+    states = defaultdict(dict)
+    for state in State.objects.filter(project_id__in=list(projects), system_key__in=ON_HOLD_KEYS):
+        states[state.project_id][state.system_key] = state
+    rows = []
+    for project_id, project in projects.items():
+        sections = [
+            {
+                "key": key,
+                "state_id": str(state.id),
+                "name": state.name,
+                "color": state.color,
+                "items": by_state.get(state.id, []),
+            }
+            for key in ON_HOLD_KEYS
+            if (state := states[project_id].get(key)) is not None
+        ]
+        rows.append(
+            {**project_row(project), "total": sum(len(section["items"]) for section in sections), "sections": sections}
+        )
+    rows.sort(key=lambda row: (-row["total"], row["name"]))
+    return {"total": len(items), "counts": counts, "projects": rows}
+
+
 # ---------------------------------------------------------------- teamspaces & workload
 
 
@@ -509,15 +645,32 @@ def teamspace_summary(team, member_ids=None):
     }
 
 
+def workspace_role_member_ids(workspace):
+    """Active people whose workspace role is the built-in Member role."""
+    from plane.utils.permissions.access import effective_role, ensure_roles
+
+    roles_by_key = {role.key: role for role in ensure_roles(workspace.id)}
+    return [
+        member.member_id
+        for member in WorkspaceMember.objects.filter(
+            workspace=workspace, is_active=True, member__is_bot=False
+        ).select_related("custom_role")
+        if (role := effective_role(member, roles_by_key)) is not None and role.key == "member"
+    ]
+
+
 def people_overview(user, workspace, member_ids=None):
     """
     Everyone's work across all the projects the viewer can see: totals per person and per project,
     plus their teamspaces. A developer on several projects shows their whole load in one place.
 
-    Every active workspace member is listed, including people with no assigned work (idle) and people
-    in no visible project or teamspace, so those gaps can be found too. A project a person belongs to
-    but has no work in is listed with empty stats.
+    Everyone whose workspace role is Member is listed (not admins, the C-Suite, directors, guests or other
+    custom roles), including people with no assigned work (idle) and people in no visible project or teamspace,
+    so those gaps can be found too. A project a person belongs to but has no work in is listed with empty stats.
+    `member_ids` asks for those people instead, whatever their role.
     """
+    if member_ids is None:
+        member_ids = workspace_role_member_ids(workspace)
     project_ids = visible_project_ids(user, workspace)
     links = IssueAssignee.objects.filter(
         deleted_at__isnull=True,
@@ -571,9 +724,13 @@ def people_overview(user, workspace, member_ids=None):
     }
     everyone = set(workspace_members.values_list("member_id", flat=True)) | {pid for pid in totals if pid}
     titles = member_roles(workspace, list(everyone))
+    # names come with the rows, so people who joined after the page loaded its member list still show by name
+    users = {user.id: user for user in User.objects.filter(id__in=everyone).select_related("avatar_asset")}
     people = [
         {
             "member_id": str(member_id),
+            "display_name": users[member_id].display_name if member_id in users else "",
+            "avatar_url": users[member_id].avatar_url if member_id in users else None,
             "role": titles.get(member_id, ""),
             "stats": totals.get(member_id) or empty_stats(),
             "projects": sorted(
@@ -587,6 +744,34 @@ def people_overview(user, workspace, member_ids=None):
     ]
     people.sort(key=lambda person: (-person["stats"]["remaining"], -person["stats"]["total"], person["member_id"]))
     return people
+
+
+def person_items(user, workspace, member_id):
+    """
+    The work items assigned to one person in the projects the viewer can see (cancelled left out, as in their
+    counts): open work first, overdue and soonest due first, then done work.
+    """
+    today = timezone.localdate()
+    items = list(
+        work_items(project_id__in=visible_project_ids(user, workspace), id__in=assigned_to([member_id]))
+        .exclude(state__group=StateGroup.CANCELLED.value)
+        .select_related("state", "project")
+    )
+    rows = []
+    for row, item in zip(detailed_items(items), items):
+        done = item.state is not None and item.state.group in DONE_GROUPS
+        rows.append(
+            {
+                **row,
+                "project_name": item.project.name,
+                "is_done": done,
+                "is_overdue": bool(item.target_date and item.target_date < today and not done),
+            }
+        )
+    rows.sort(
+        key=lambda row: (row["is_done"], row["target_date"] is None, row["target_date"] or today, row["identifier"])
+    )
+    return rows
 
 
 def all_projects_summary(person):

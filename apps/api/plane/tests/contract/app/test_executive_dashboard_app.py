@@ -23,6 +23,7 @@ from plane.db.models import (
     ProjectTeamMember,
     State,
     User,
+    GlobalTeam,
     WorkspaceMember,
     WorkspaceRole,
 )
@@ -166,6 +167,9 @@ class TestDashboardAccess:
             f"dashboard/teamspaces/{team.id}/",
             f"dashboard/teamspaces/{team.id}/sprints/{cycle.id}/workload/",
             f"dashboard/teamspaces/{team.id}/sprints/{cycle.id}/workload/{people['dev'].id}/items/",
+            "dashboard/overdue/",
+            "dashboard/on-hold/",
+            f"dashboard/people/{people['dev'].id}/items/",
         ):
             assert client.get(url(workspace, path)).status_code == status.HTTP_403_FORBIDDEN, path
 
@@ -431,12 +435,64 @@ class TestPeopleAcrossProjects:
         rows = {row["member_id"]: row for row in session_client.get(url(workspace, "dashboard/people/")).data["people"]}
         # qa belongs to the project but has nothing assigned: idle, with the project listed empty
         qa = rows[str(people["qa"].id)]
+        # the name comes with the row
+        people["qa"].refresh_from_db()
+        assert qa["display_name"] == people["qa"].display_name and qa["display_name"]
         assert qa["stats"]["total"] == 0
         assert [(item["project_name"], item["stats"]["total"]) for item in qa["projects"]] == [("Wallet", 0)]
         # viewer is in the workspace but in no project
         assert rows[str(people["viewer"].id)]["projects"] == []
         # most open work still comes first
         assert next(iter(rows)) == str(people["dev"].id)
+
+    @pytest.mark.django_db
+    def test_only_people_with_the_member_role_are_listed(
+        self, session_client, workspace, project, states, people, create_user
+    ):
+        ensure_roles(workspace.id)
+        roles = {role.key: role for role in WorkspaceRole.objects.filter(workspace=workspace)}
+        managers = WorkspaceRole.objects.create(workspace=workspace, key="managers", name="Managers", base_role=15)
+        others = {}
+        for key, base_role, custom_role in [
+            ("ceo", 20, roles["ceo"]),
+            ("director", 20, roles["director"]),
+            ("guest", 5, None),
+            ("manager", 15, managers),
+        ]:
+            user = make_user(key)
+            WorkspaceMember.objects.create(workspace=workspace, member=user, role=base_role, custom_role=custom_role)
+            ProjectMember.objects.create(project=project, member=user, role=base_role, is_active=True)
+            others[key] = user
+        # assigned work doesn't bring someone without the Member role in either
+        make_item(project, states["started"], [others["ceo"], create_user, people["dev"]])
+
+        listed = {row["member_id"] for row in session_client.get(url(workspace, "dashboard/people/")).data["people"]}
+        assert listed == {str(person.id) for person in people.values()}
+
+    @pytest.mark.django_db
+    def test_a_persons_work_items_open_first(self, session_client, workspace, project, states, people, create_user):
+        today = timezone.localdate()
+        dev = people["dev"]
+        done = make_item(project, states["completed"], [dev], name="Done")
+        later = make_item(project, states["started"], [dev], name="Later", target_date=today + timedelta(5))
+        late = make_item(project, states["unstarted"], [dev], name="Late", target_date=today - timedelta(3))
+        undated = make_item(project, states["backlog"], [dev], name="Undated")
+        make_item(project, states["cancelled"], [dev], name="Cancelled")
+        make_item(project, states["started"], [people["qa"]], name="Someone else's")
+        secret = Project.objects.create(name="Secret", identifier="SEC", workspace=workspace, created_by=create_user)
+        secret_state = State.objects.create(name="Todo", project=secret, workspace=workspace, group="unstarted")
+        make_item(secret, secret_state, [dev], name="Hidden")
+
+        items = session_client.get(url(workspace, f"dashboard/people/{dev.id}/items/")).data["items"]
+        # open work first (overdue, then soonest due, then undated), done work last; cancelled and unseen left out
+        assert [item["id"] for item in items] == [str(late.id), str(later.id), str(undated.id), str(done.id)]
+        assert (items[0]["is_overdue"], items[0]["project_name"], items[0]["state_name"]) == (
+            True,
+            "Wallet",
+            "Unstarted",
+        )
+        assert items[-1]["is_done"] is True and items[-1]["is_overdue"] is False
+        assert session_client.get(url(workspace, f"dashboard/people/{uuid4()}/items/")).status_code == 404
 
     @pytest.mark.django_db
     def test_people_view_needs_the_permission_and_stays_in_scope(self, workspace, project, states, people, create_user):
@@ -473,3 +529,121 @@ class TestCrossProjectFigures:
         assert card["teamspace_count"] == 1
         # finished sprints, oldest first, for the delivery trend
         assert [sprint["name"] for sprint in card["recent_sprints"]] == ["Done 1", "Done 2"]
+
+
+def on_hold_states(project):
+    """The three built-in On Hold states, as every project has them, plus one a project admin added."""
+    states = {
+        key: State.objects.create(
+            name=name, project=project, workspace=project.workspace, group="on_hold", system_key=key, color=color
+        )
+        for key, name, color in [
+            ("internal_on_hold", "Internal On Hold", "#A855F7"),
+            ("third_party_on_hold", "3rd Party On Hold", "#8B5CF6"),
+            ("parked", "Parked", "#7C6FA0"),
+        ]
+    }
+    states["custom"] = State.objects.create(
+        name="Waiting on legal", project=project, workspace=project.workspace, group="on_hold"
+    )
+    return states
+
+
+@pytest.mark.contract
+class TestSummaryCards:
+    @pytest.mark.django_db
+    def test_projects_card_counts_the_workspace_teamspaces(self, session_client, workspace, project):
+        GlobalTeam.objects.create(workspace=workspace, name="Frontend")
+        GlobalTeam.objects.create(workspace=workspace, name="Backend")
+        assert session_client.get(url(workspace, "dashboard/projects/")).data["teamspace_count"] == 2
+
+    @pytest.mark.django_db
+    def test_overdue_items_by_project_with_age_modules_assignees_and_state(
+        self, session_client, workspace, project, states, people, create_user
+    ):
+        today = timezone.localdate()
+        late_3 = make_item(project, states["started"], [people["dev"], people["qa"]], target_date=today - timedelta(3))
+        late_10 = make_item(project, states["backlog"], target_date=today - timedelta(10))
+        late_45 = make_item(project, states["unstarted"], [people["dev"]], target_date=today - timedelta(45))
+        # not overdue: due today, done, cancelled, or no due date
+        make_item(project, states["started"], target_date=today)
+        make_item(project, states["completed"], target_date=today - timedelta(5))
+        make_item(project, states["cancelled"], target_date=today - timedelta(5))
+        make_item(project, states["started"])
+        module = Module.objects.create(name="Payments", project=project)
+        ModuleIssue.objects.create(module=module, issue=late_3, project=project)
+        # a project the viewer isn't in stays out
+        secret = Project.objects.create(name="Secret", identifier="SEC", workspace=workspace, created_by=create_user)
+        secret_state = State.objects.create(name="Todo", project=secret, workspace=workspace, group="unstarted")
+        make_item(secret, secret_state, target_date=today - timedelta(5))
+
+        data = session_client.get(url(workspace, "dashboard/overdue/")).data
+        assert data["total"] == 3
+        assert data["buckets"] == {"under_week": 1, "weeks": 1, "over_month": 1}
+        [row] = data["projects"]
+        assert (row["id"], row["total"]) == (str(project.id), 3)
+        # most overdue first
+        assert [item["id"] for item in row["items"]] == [str(late_45.id), str(late_10.id), str(late_3.id)]
+        first = row["items"][-1]
+        assert first["days_overdue"] == 3
+        assert first["modules"] == [{"id": str(module.id), "name": "Payments"}]
+        assert sorted(first["assignee_ids"]) == sorted([str(people["dev"].id), str(people["qa"].id)])
+        assert (first["state_name"], first["state_group"]) == ("Started", "started")
+        assert row["items"][1]["assignee_ids"] == [] and row["items"][1]["modules"] == []
+
+    @pytest.mark.django_db
+    def test_on_hold_items_by_project_in_the_three_built_in_states(
+        self, session_client, workspace, project, states, people
+    ):
+        hold = on_hold_states(project)
+        internal = [make_item(project, hold["internal_on_hold"], [people["dev"]]) for _ in range(2)]
+        vendor = make_item(project, hold["third_party_on_hold"])
+        # not counted: a state an admin added to the On Hold group, and work in other states
+        make_item(project, hold["custom"])
+        make_item(project, states["started"])
+        empty = Project.objects.create(name="Quiet", identifier="QUI", workspace=workspace)
+        ProjectMember.objects.create(project=empty, member=project.created_by, role=20, is_active=True)
+        on_hold_states(empty)
+
+        data = session_client.get(url(workspace, "dashboard/on-hold/")).data
+        assert data["total"] == 3
+        assert data["counts"] == {"internal_on_hold": 2, "third_party_on_hold": 1, "parked": 0}
+        # only projects with work on hold are listed
+        [row] = data["projects"]
+        assert (row["id"], row["total"]) == (str(project.id), 3)
+        # always the three states, in order, even an empty one
+        assert [(section["key"], section["name"]) for section in row["sections"]] == [
+            ("internal_on_hold", "Internal On Hold"),
+            ("third_party_on_hold", "3rd Party On Hold"),
+            ("parked", "Parked"),
+        ]
+        assert [item["id"] for item in row["sections"][0]["items"]] == [str(item.id) for item in internal]
+        assert row["sections"][0]["items"][0]["assignee_ids"] == [str(people["dev"].id)]
+        assert [item["id"] for item in row["sections"][1]["items"]] == [str(vendor.id)]
+        assert row["sections"][2]["items"] == []
+        assert row["sections"][0]["color"] == "#A855F7"
+
+    @pytest.mark.django_db
+    def test_project_detail_lists_the_project_lead_and_dashboard_teamspace_leads(
+        self, session_client, workspace, project, states, people
+    ):
+        Project.objects.filter(pk=project.pk).update(project_lead=people["lead"])
+        on_dashboard = GlobalTeam.objects.create(
+            workspace=workspace, name="Project Management", appear_on_dashboard=True
+        )
+        hidden = GlobalTeam.objects.create(workspace=workspace, name="Backend")
+        pm = ProjectTeam.objects.create(project=project, global_team=on_dashboard, name="Project Management")
+        ProjectTeam.objects.create(project=project, global_team=hidden, name="Backend", lead=people["qa"])
+        ProjectTeam.objects.filter(pk=pm.pk).update(lead=people["dev"])
+
+        leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
+        # the project lead first, then only the teamspaces on the dashboard
+        assert [(lead["key"], lead["title"], lead["member_id"]) for lead in leads] == [
+            ("project", "Project lead", str(people["lead"].id)),
+            (str(pm.id), "Project Management lead", str(people["dev"].id)),
+        ]
+        # a role with nobody in it is still listed
+        ProjectTeam.objects.filter(pk=pm.pk).update(lead=None)
+        Project.objects.filter(pk=project.pk).update(project_lead=None)
+        leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
+        assert [lead["member_id"] for lead in leads] == [None, None]

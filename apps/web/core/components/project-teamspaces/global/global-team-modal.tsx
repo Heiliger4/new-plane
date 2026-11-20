@@ -23,6 +23,7 @@ export function GlobalTeamModal(props: Props) {
   const [isDefault, setIsDefault] = useState(false);
   const [access, setAccess] = useState<TWorkItemAccess>("edit");
   const [decidesIntake, setDecidesIntake] = useState(false);
+  const [appearsOnDashboard, setAppearsOnDashboard] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -32,6 +33,7 @@ export function GlobalTeamModal(props: Props) {
     setIsDefault(team?.is_default ?? false);
     setAccess(team ? workItemAccess(team) : "edit");
     setDecidesIntake(team?.can_decide_intake ?? false);
+    setAppearsOnDashboard(team?.appear_on_dashboard ?? false);
   }, [isOpen, team]);
 
   const submit = async () => {
@@ -42,6 +44,7 @@ export function GlobalTeamModal(props: Props) {
       is_default: isDefault,
       ...workItemAccessFlags(access),
       can_decide_intake: decidesIntake,
+      appear_on_dashboard: appearsOnDashboard,
     });
     setIsSubmitting(false);
     if (saved) onClose();
@@ -91,6 +94,7 @@ export function GlobalTeamModal(props: Props) {
             {WORK_ITEM_ACCESS_OPTIONS.map((option) => (
               <label
                 key={option.key}
+                aria-label={option.label}
                 className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 ${
                   access === option.key ? "border-accent-strong bg-accent-subtle" : "border-subtle"
                 }`}
@@ -118,6 +122,17 @@ export function GlobalTeamModal(props: Props) {
               </span>
             </span>
             <ToggleSwitch value={decidesIntake} onChange={() => setDecidesIntake((prev) => !prev)} size="sm" />
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-subtle px-3 py-2.5">
+            <span>
+              <span className="block text-13 font-medium text-primary">Appear on dashboard</span>
+              <span className="block text-12 text-tertiary">Show this teamspace on the dashboard.</span>
+            </span>
+            <ToggleSwitch
+              value={appearsOnDashboard}
+              onChange={() => setAppearsOnDashboard((prev) => !prev)}
+              size="sm"
+            />
           </div>
         </div>
         <div className="flex justify-end gap-2 border-t border-subtle px-5 py-4">

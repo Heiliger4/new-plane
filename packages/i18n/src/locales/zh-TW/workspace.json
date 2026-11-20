@@ -176,6 +176,7 @@
       "backlog": "待辦事項",
       "unstarted": "未開始",
       "started": "已開始",
+      "on_hold": "擱置",
       "completed": "已完成",
       "cancelled": "已取消"
     },

@@ -94,6 +94,14 @@ const TeamCard = observer(function TeamCard(props: {
                   Decides intake
                 </p>
               )}
+              {team.appear_on_dashboard && (
+                <p
+                  className="inline-flex items-center gap-1 rounded-sm bg-layer-2 px-1.5 py-0.5 text-10 font-medium text-secondary"
+                  title="This teamspace appears on the dashboard"
+                >
+                  On dashboard
+                </p>
+              )}
             </div>
           </div>
         </div>

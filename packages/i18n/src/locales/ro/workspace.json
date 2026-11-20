@@ -176,6 +176,7 @@
       "backlog": "Restante",
       "unstarted": "Neîncepute",
       "started": "În desfășurare",
+      "on_hold": "În așteptare",
       "completed": "Finalizate",
       "cancelled": "Anulate"
     },

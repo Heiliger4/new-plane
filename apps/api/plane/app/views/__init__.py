@@ -69,8 +69,11 @@ from .workspace.assistant import (
     AssistantRulesEndpoint,
     CEOAssistantConversationDetailEndpoint,
     CEOAssistantConversationsEndpoint,
+    CEOAssistantAskStreamEndpoint,
     CEOAssistantEndpoint,
+    CEOAssistantSpeakEndpoint,
     CEOAssistantStopEndpoint,
+    CEOAssistantTranscribeEndpoint,
 )
 from .workspace.executive_dashboard import (
     MyFeaturePermissionsEndpoint,
@@ -82,6 +85,9 @@ from .workspace.executive_dashboard import (
     DashboardTeamspaceWorkloadEndpoint,
     DashboardMemberSprintItemsEndpoint,
     DashboardPeopleEndpoint,
+    DashboardPersonItemsEndpoint,
+    DashboardOnHoldEndpoint,
+    DashboardOverdueEndpoint,
 )
 
 from .workspace.member import (

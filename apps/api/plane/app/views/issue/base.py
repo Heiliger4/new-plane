@@ -36,6 +36,7 @@ from plane.utils.permissions.work_items import (
     edit_denied_response,
     work_item_update_denied,
 )
+from plane.utils.work_item_completion import complete_finished_parents, completion_update_denied
 from plane.app.serializers import (
     IssueCreateSerializer,
     IssueDetailSerializer,
@@ -460,6 +461,8 @@ class IssueViewSet(BaseViewSet):
                     "label_ids",
                     "assignee_ids",
                     "sub_issues_count",
+                    "sub_issues_done_count",
+                    "sub_issues_open_count",
                     "created_at",
                     "updated_at",
                     "created_by",
@@ -681,6 +684,10 @@ class IssueViewSet(BaseViewSet):
 
         if not issue:
             return Response({"error": "Issue not found"}, status=status.HTTP_404_NOT_FOUND)
+        # nothing is Done while work under it is open
+        denied = completion_update_denied(issue, request.data)
+        if denied:
+            return denied
 
         current_instance = json.dumps(IssueDetailSerializer(issue).data, cls=DjangoJSONEncoder)
 
@@ -718,6 +725,11 @@ class IssueViewSet(BaseViewSet):
                     issue_id=str(serializer.data.get("id", None)),
                     user_id=request.user.id,
                 )
+            # finishing the last open sub-work item moves the parent to Done
+            if "state_id" in request.data:
+                issue.refresh_from_db()
+                if issue.state_id and issue.state.group in ("completed", "cancelled"):
+                    complete_finished_parents(issue, request.user.id, base_host(request=request, is_app=True))
             return Response(status=status.HTTP_204_NO_CONTENT)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -754,21 +766,11 @@ class ProjectUserDisplayPropertyEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def patch(self, request, slug, project_id):
         try:
-            issue_property = ProjectUserProperty.objects.get(
-                user=request.user, 
-                project_id=project_id
-            )
+            issue_property = ProjectUserProperty.objects.get(user=request.user, project_id=project_id)
         except ProjectUserProperty.DoesNotExist:
-            issue_property = ProjectUserProperty.objects.create(
-                user=request.user, 
-                project_id=project_id
-            )
+            issue_property = ProjectUserProperty.objects.create(user=request.user, project_id=project_id)
 
-        serializer = ProjectUserPropertySerializer(
-            issue_property, 
-            data=request.data,
-            partial=True
-        )
+        serializer = ProjectUserPropertySerializer(issue_property, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)

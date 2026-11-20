@@ -176,6 +176,7 @@
       "backlog": "Backlog",
       "unstarted": "Nezačaté",
       "started": "Začaté",
+      "on_hold": "Pozastavené",
       "completed": "Dokončené",
       "cancelled": "Zrušené"
     },

@@ -23,6 +23,8 @@ import {
   formatCompletion,
 } from "./common";
 import { PACE, attentionItems, daysLeft, sprintPace } from "./insights";
+import type { TSummarySection } from "./summary-cards";
+import { DashboardSummaryCards } from "./summary-cards";
 
 function Panel(props: {
   title: string;
@@ -196,7 +198,7 @@ function SprintCell(props: { project: IDashboardProjectCard }) {
   );
 }
 
-function ProjectsTable(props: { projects: IDashboardProjectCard[]; onOpenProject: (id: string) => void }) {
+export function ProjectsTable(props: { projects: IDashboardProjectCard[]; onOpenProject: (id: string) => void }) {
   const { projects, onOpenProject } = props;
   const order = { in_progress: 0, not_started: 1, completed: 2 };
   const rows = sortBy(projects, [(project) => order[project.status], (project) => -(project.stats.completion ?? -1)]);
@@ -482,8 +484,9 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
   workspaceSlug: string;
   onOpenProject: (projectId: string) => void;
   onOpenPeople: () => void;
+  onOpenSection: (section: TSummarySection) => void;
 }) {
-  const { workspaceSlug, onOpenProject, onOpenPeople } = props;
+  const { workspaceSlug, onOpenProject, onOpenPeople, onOpenSection } = props;
   const { getUserDetails } = useMember();
   const {
     data: projectData,
@@ -508,6 +511,14 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
     <div className="space-y-6">
       <Headline projects={projects} people={people} attention={urgent} />
 
+      <DashboardSummaryCards
+        workspaceSlug={workspaceSlug}
+        projects={projects}
+        teamspaceCount={projectData.teamspace_count}
+        people={people}
+        onOpen={onOpenSection}
+      />
+
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <Panel title="Needs your attention" icon={AlertTriangle} className="xl:col-span-2">
           <AttentionList items={attention} onOpenProject={onOpenProject} onOpenPeople={onOpenPeople} />
@@ -525,5 +536,29 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
         <ProjectsTable projects={projects} onOpenProject={onOpenProject} />
       </Panel>
     </div>
+  );
+});
+
+/** The Projects section on a page of its own, opened from the Projects card. */
+export const DashboardProjectsPage = observer(function DashboardProjectsPage(props: {
+  workspaceSlug: string;
+  onOpenProject: (projectId: string) => void;
+}) {
+  const { workspaceSlug, onOpenProject } = props;
+  const { data, error, mutate } = useSWR(`DASHBOARD_PROJECTS_${workspaceSlug}`, () =>
+    executiveDashboardService.getProjects(workspaceSlug)
+  );
+  if (error) return <ErrorBlock message={errorMessage(error)} onRetry={() => void mutate()} />;
+  if (!data) return <LoadingBlock />;
+  if (data.projects.length === 0)
+    return <EmptyBlock title="No projects to show" description="You aren't a member of any active project yet." />;
+  return (
+    <Panel
+      title="Projects"
+      icon={CheckCircle2}
+      action={<span className="text-12 text-tertiary">Click a project for sprints, modules and teamspaces</span>}
+    >
+      <ProjectsTable projects={data.projects} onOpenProject={onOpenProject} />
+    </Panel>
   );
 });

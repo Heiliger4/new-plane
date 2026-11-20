@@ -176,6 +176,7 @@
       "backlog": "Backlog",
       "unstarted": "Не почато",
       "started": "Розпочато",
+      "on_hold": "Призупинено",
       "completed": "Завершено",
       "cancelled": "Скасовано"
     },

@@ -42,6 +42,10 @@ export const GROUP_CHOICES = {
     key: "started",
     i18n_label: "workspace_projects.state.started",
   },
+  on_hold: {
+    key: "on_hold",
+    i18n_label: "workspace_projects.state.on_hold",
+  },
   completed: {
     key: "completed",
     i18n_label: "workspace_projects.state.completed",

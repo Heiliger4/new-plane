@@ -15,14 +15,27 @@ import { BRAND, rgb } from "@/components/branding/eaglelion";
 import { AnswerChart } from "@/components/ceo-assistant/answer-chart";
 import { GriffinIcon } from "@/components/ceo-assistant/griffin-icon";
 import { AssistantHistory } from "@/components/ceo-assistant/history";
+import { ReadAloudControls, useReadAloud } from "@/components/ceo-assistant/read-aloud";
+import { VoiceQuestionButton, useVoiceQuestion } from "@/components/ceo-assistant/voice-question";
 import { ASSISTANT_PERMISSION, useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 // hooks
 import { useUser } from "@/hooks/store/user";
 // services
 import { ceoAssistantService } from "@/services/ceo-assistant.service";
+import type { TAssistantStreamEvent } from "@/services/ceo-assistant.service";
 
-/** `stopped`: the question whose answer was stopped (it isn't saved, so it's gone after a reload). */
-type TMessage = { id: string; role: "user" | "assistant"; text: string; failed?: boolean; stopped?: boolean };
+/**
+ * `stopped`: the question whose answer was stopped (it isn't saved, so it's gone after a reload).
+ * `streaming`: the answer Griffin is still writing.
+ */
+type TMessage = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  failed?: boolean;
+  stopped?: boolean;
+  streaming?: boolean;
+};
 
 const SUGGESTIONS = [
   "How are our projects doing this month?",
@@ -165,6 +178,13 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // the question being answered, so Stop can give it up
   const pendingRef = useRef<{ requestId: string; controller: AbortController } | null>(null);
+  const readAloud = useReadAloud(workspaceSlug);
+  // `send` comes after the early returns below, so the microphone reaches it through this ref
+  const sendRef = useRef<((text: string) => Promise<void>) | null>(null);
+  // a spoken question is asked as soon as it's written down (after anything already typed in the box)
+  const voice = useVoiceQuestion(workspaceSlug, (text) => {
+    void sendRef.current?.(draft.trim() ? `${draft.trim()} ${text}` : text);
+  });
   const canUse = isLoaded && hasPermission(ASSISTANT_PERMISSION);
   const lastKey = user?.id ? lastOpenKey(workspaceSlug, user.id) : null;
 
@@ -177,6 +197,7 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   const openConversation = async (id: string) => {
     if (id === conversationId || isThinking) return;
     setIsOpening(true);
+    readAloud.stop();
     try {
       const conversation = await ceoAssistantService.getConversation(workspaceSlug, id);
       setConversationId(conversation.id);
@@ -194,6 +215,7 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
 
   const startNew = () => {
     if (isThinking) return;
+    readAloud.stop();
     setConversationId(null);
     setMessages([]);
     if (lastKey) writeLastOpen(lastKey, null);
@@ -243,20 +265,39 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
     setIsThinking(true);
     const pending = { requestId: `${newId()}${newId()}`, controller: new AbortController() };
     pendingRef.current = pending;
-    const markStopped = () =>
+    // the answer appears in its own bubble as soon as Griffin starts writing it
+    const answerId = newId();
+    const dropAnswer = () => setMessages((prev) => prev.filter((message) => message.id !== answerId));
+    const markStopped = () => {
+      dropAnswer();
       setMessages((prev) =>
         prev.map((message) => (message.id === questionId ? { ...message, stopped: true } : message))
       );
+    };
+    const onEvent = (event: TAssistantStreamEvent) => {
+      if (event.type === "reset") dropAnswer();
+      if (event.type !== "delta") return;
+      setMessages((prev) =>
+        prev.some((message) => message.id === answerId)
+          ? prev.map((message) => (message.id === answerId ? { ...message, text: message.text + event.text } : message))
+          : [...prev, { id: answerId, role: "assistant", text: event.text, streaming: true }]
+      );
+    };
     try {
-      const answer = await ceoAssistantService.ask(workspaceSlug, question, conversationId, {
+      const answer = await ceoAssistantService.askStream(workspaceSlug, question, conversationId, {
         requestId: pending.requestId,
         signal: pending.controller.signal,
+        onEvent,
       });
       if (answer.stopped) {
         markStopped();
         return;
       }
-      setMessages((prev) => [...prev, { id: newId(), role: "assistant", text: answer.reply }]);
+      const reply = answer.reply;
+      setMessages((prev) => [
+        ...prev.filter((message) => message.id !== answerId),
+        { id: answerId, role: "assistant", text: reply },
+      ]);
       setConversationId(answer.conversation.id);
       if (lastKey) writeLastOpen(lastKey, answer.conversation.id);
       void refreshConversations();
@@ -266,13 +307,18 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
         return;
       }
       const message = (error as { error?: string } | undefined)?.error ?? "Something went wrong. Try again.";
-      setMessages((prev) => [...prev, { id: newId(), role: "assistant", text: message, failed: true }]);
+      setMessages((prev) => [
+        ...prev.filter((item) => item.id !== answerId),
+        { id: newId(), role: "assistant", text: message, failed: true },
+      ]);
     } finally {
       pendingRef.current = null;
       setIsThinking(false);
       inputRef.current?.focus();
     }
   };
+
+  sendRef.current = send;
 
   /** Stop, like in other chat apps: stop waiting now, and tell the server to give up and not save the answer. */
   const stop = () => {
@@ -434,11 +480,14 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                           >
                             <ReactMarkdown components={MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
                           </div>
+                          {!message.failed && !message.streaming && (
+                            <ReadAloudControls readAloud={readAloud} messageId={message.id} text={message.text} />
+                          )}
                         </div>
                       </div>
                     )
                   )}
-                  {isThinking && <Thinking />}
+                  {isThinking && !messages.some((message) => message.streaming) && <Thinking />}
                 </div>
               )}
               <div ref={bottomRef} />
@@ -468,6 +517,17 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                   placeholder="Ask about projects, people, sprints, KPIs…"
                   className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-14 text-primary outline-none placeholder:text-placeholder"
                 />
+                <VoiceQuestionButton
+                  voice={{
+                    ...voice,
+                    // Griffin stops talking while you speak
+                    start: () => {
+                      readAloud.stop();
+                      voice.start();
+                    },
+                  }}
+                  disabled={isThinking}
+                />
                 {isThinking ? (
                   <button
                     type="button"
@@ -491,9 +551,14 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                   </button>
                 )}
               </form>
-              <p className="mt-2 text-11 text-tertiary">
-                Answers come from live company data. Conversations are saved for you only.
-              </p>
+              {voice.error ? (
+                <p className="mt-2 text-11 text-danger-primary">{voice.error}</p>
+              ) : (
+                <p className="mt-2 text-11 text-tertiary">
+                  Answers come from live company data. Conversations are saved for you only. Tap the microphone to ask
+                  in Amharic or English.
+                </p>
+              )}
             </div>
           </div>
         </div>

@@ -4,7 +4,13 @@ import Link from "next/link";
 import useSWR from "swr";
 import { ChevronRight, Users } from "lucide-react";
 // plane imports
-import type { IDashboardBreakdown, IDashboardModule, IDashboardSprint, IDashboardWorkItem } from "@plane/types";
+import type {
+  IDashboardBreakdown,
+  IDashboardLead,
+  IDashboardModule,
+  IDashboardSprint,
+  IDashboardWorkItem,
+} from "@plane/types";
 import { cn, renderFormattedDate } from "@plane/utils";
 // components
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
@@ -183,6 +189,33 @@ function Row(props: {
   );
 }
 
+/** The project lead and the lead of each teamspace on the dashboard. */
+const LeadCards = observer(function LeadCards(props: { leads: IDashboardLead[] }) {
+  const { getUserDetails } = useMember();
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {props.leads.map((lead) => {
+        const person = lead.member_id ? getUserDetails(lead.member_id) : undefined;
+        return (
+          <div key={lead.key} className="space-y-3 rounded-lg border border-subtle bg-surface-1 p-4">
+            <p className="text-11 font-medium tracking-wide text-tertiary uppercase">{lead.title}</p>
+            {lead.member_id ? (
+              <span className="flex items-center gap-2.5">
+                <ButtonAvatars showTooltip={false} userIds={lead.member_id} size="lg" />
+                <span className="min-w-0 truncate text-14 font-semibold text-primary">
+                  {person?.display_name ?? "Someone"}
+                </span>
+              </span>
+            ) : (
+              <p className="text-14 text-tertiary">No lead yet</p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
 const range = (start: string | null, end: string | null) =>
   start || end ? `${start ? renderFormattedDate(start) : "?"} to ${end ? renderFormattedDate(end) : "?"}` : "No dates";
 
@@ -284,6 +317,8 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
           })}
         </div>
       )}
+
+      <LeadCards leads={data.leads} />
 
       <section className="space-y-3">
         <div>
