@@ -174,6 +174,10 @@ function Eyelid(props: { scene: TScene; eye: TBox; animation: string }) {
  * The eagle (left) and the lion (right) are parts of one still picture; copies cut out to just their moving parts
  * play over it. The eagle sways gently, now and then turns its head a touch as if watching something far off, glances
  * and blinks quickly; the lion breathes in its chest and shoulders, glances and blinks slowly, heavy-lidded.
+ *
+ * On a wide screen (4:3 or wider) the picture fills the page. On a tall one (phones, tablets held upright) filling it
+ * would show only the empty sky between the two, so there the whole picture is a band under the top bar, fading into
+ * the page, with the card below it.
  */
 function AuthScene(props: { scene: TScene; className: string }) {
   const { scene, className } = props;
@@ -182,7 +186,7 @@ function AuthScene(props: { scene: TScene; className: string }) {
   return (
     <div
       aria-hidden
-      className={`[container-type:size] pointer-events-none absolute inset-0 -z-10 overflow-hidden ${className}`}
+      className={`[container-type:size] pointer-events-none absolute inset-x-0 top-16 -z-10 aspect-[2.27] overflow-hidden [@media(min-aspect-ratio:4/3)]:top-0 [@media(min-aspect-ratio:4/3)]:bottom-0 [@media(min-aspect-ratio:4/3)]:aspect-auto ${className}`}
     >
       <div className="absolute inset-0" style={{ "--k": k } as CSSProperties}>
         <img src={scene.src} alt="" className={IMG} />
@@ -196,6 +200,8 @@ function AuthScene(props: { scene: TScene; className: string }) {
         <Glance scene={scene} eye={lion.eye} animation={`auth-lion-look 13s ${EASE} 3s infinite`} />
         <Eyelid scene={scene} eye={lion.eye} animation="auth-blink-slow 9s ease-in-out 2s infinite" />
       </div>
+      {/* on tall screens the band fades into the page under it */}
+      <div className="absolute inset-x-0 bottom-0 h-1/4 bg-gradient-to-b from-transparent to-[#f4ede1] dark:to-[#140a0d] [@media(min-aspect-ratio:4/3)]:hidden" />
     </div>
   );
 }
@@ -236,8 +242,8 @@ export function EaglelionAuthShell(props: Props) {
         {topRight && <div className="min-w-0 truncate text-13 text-[#4a3b28] dark:text-[#f3e6c8]">{topRight}</div>}
       </header>
 
-      {/* the card; in dark mode its submit button is gold */}
-      <main className="flex flex-1 items-center justify-center overflow-y-auto px-4 py-8">
+      {/* the card (on tall screens just under the picture band); in dark mode its submit button is gold */}
+      <main className="flex flex-1 items-start justify-center overflow-y-auto px-4 pt-[calc(44vw-1.25rem)] pb-8 [@media(min-aspect-ratio:4/3)]:items-center [@media(min-aspect-ratio:4/3)]:py-8">
         <div
           className="relative w-full max-w-[28rem] overflow-hidden rounded-3xl border border-[#e6d3a8] bg-[#fdf9f3] px-6 py-8 shadow-[0_24px_60px_rgba(120,90,30,0.22)] sm:px-10 sm:py-10 dark:border-[#c9a227]/45 dark:bg-[#120d10]/92 dark:shadow-[0_30px_80px_rgba(0,0,0,0.6)] dark:[&_button[type=submit]:not(:disabled)]:bg-[linear-gradient(180deg,#e2c06a,#b98d2e)] dark:[&_button[type=submit]:not(:disabled)]:text-[#1a1208] dark:[&_button[type=submit]:not(:disabled):hover]:brightness-110"
           style={{ animation: "auth-rise 0.6s ease-out both" }}
