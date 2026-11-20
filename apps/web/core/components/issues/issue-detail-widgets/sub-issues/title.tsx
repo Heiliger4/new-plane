@@ -31,9 +31,9 @@ export const SubIssuesCollapsibleTitle = observer(function SubIssuesCollapsibleT
   // if there are no sub-issues, return null
   if (!subIssues) return null;
 
-  // calculate percentage of completed sub-issues
+  // calculate percentage of completed sub-issues; cancelled ones count as neither done nor to do (as on the rows)
   const completedCount = subIssuesDistribution?.completed?.length ?? 0;
-  const totalCount = subIssues.length;
+  const totalCount = subIssues.length - (subIssuesDistribution?.cancelled?.length ?? 0);
   const percentage = completedCount && totalCount ? (completedCount / totalCount) * 100 : 0;
 
   return (

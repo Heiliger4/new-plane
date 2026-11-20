@@ -3,8 +3,8 @@ What people may do with work items. Each global teamspace (Frontend, Backend...)
 people: create and edit (which includes moving), move only (change the state and the assignees, reorder; not create,
 edit or delete), or view only. Workspace admins can always do everything. Separately, a teamspace may decide intake
 (accept or decline intake work items) in the projects it works on; project and workspace admins always can. Project
-admins may also set start and due dates in their projects whatever their teamspace allows, and only they (and
-workspace admins) set a work item's modules and releases.
+admins may also set start and due dates and the estimate in their projects whatever their teamspace allows, and only
+they (and workspace admins) set a work item's modules and releases.
 """
 
 # Third party imports
@@ -18,8 +18,8 @@ ADMIN = 20
 
 # What "moving" a work item may change: its state (a column on the board), its position and who it is assigned to
 MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids"}
-# What a project admin may change in their project whatever their teamspace allows
-DATE_FIELDS = {"start_date", "target_date"}
+# What a project admin may change in their project whatever their teamspace allows: the dates and the estimate
+PROJECT_ADMIN_FIELDS = {"start_date", "target_date", "estimate_point"}
 # Identity the board sends along with a move (dragging a card); read-only, so they change nothing
 IDENTITY_FIELDS = {"id", "project_id"}
 
@@ -99,11 +99,11 @@ def is_project_admin(user, workspace_slug, project_id):
 def work_item_update_denied(user, workspace_slug, project_id, data):
     """
     The refusal for a work item update the person's teamspace doesn't allow, or None when it's allowed. Project admins
-    set start and due dates whatever their teamspace; the rest of the update follows the teamspace.
+    set start and due dates and the estimate whatever their teamspace; the rest of the update follows the teamspace.
     """
     changes = set(data.keys()) - IDENTITY_FIELDS if data else set()
-    if changes & DATE_FIELDS and is_project_admin(user, workspace_slug, project_id):
-        changes -= DATE_FIELDS
+    if changes & PROJECT_ADMIN_FIELDS and is_project_admin(user, workspace_slug, project_id):
+        changes -= PROJECT_ADMIN_FIELDS
         if not changes:
             return None
     if changes and changes <= MOVE_FIELDS:

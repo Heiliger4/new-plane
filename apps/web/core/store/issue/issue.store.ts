@@ -102,11 +102,33 @@ export class IssueStore implements IIssueStore {
   updateIssue = (issueId: string, issue: Partial<TIssue>) => {
     if (!issue || !issueId || !this.issuesMap[issueId]) return;
     runInAction(() => {
+      if ("state_id" in issue) this.moveInParentProgress(this.issuesMap[issueId], issue.state_id);
       set(this.issuesMap, [issueId, "updated_at"], getCurrentDateTimeInISO());
       Object.keys(issue).forEach((key) => {
         set(this.issuesMap, [issueId, key], issue[key as keyof TIssue]);
       });
     });
+  };
+
+  /**
+   * A sub-work item changing state keeps its parent's "done / open" counts (the rows' "4/5") current, when the parent
+   * is loaded and has them. Cancelled sub-work items count as neither.
+   */
+  private moveInParentProgress = (subIssue: TIssue, newStateId: string | null | undefined) => {
+    const parent = subIssue.parent_id ? this.issuesMap[subIssue.parent_id] : undefined;
+    if (!parent || parent.sub_issues_done_count === undefined || parent.sub_issues_open_count === undefined) return;
+    if (subIssue.state_id === newStateId) return;
+    const bucket = (stateId: string | null | undefined) => {
+      const group = rootStore.state.getStateById(stateId)?.group;
+      if (!group) return undefined;
+      if (group === "completed") return "sub_issues_done_count";
+      return group === "cancelled" ? undefined : "sub_issues_open_count";
+    };
+    const from = bucket(subIssue.state_id);
+    const to = bucket(newStateId);
+    if (from === to) return;
+    if (from) set(this.issuesMap, [parent.id, from], Math.max(0, (parent[from] ?? 0) - 1));
+    if (to) set(this.issuesMap, [parent.id, to], (parent[to] ?? 0) + 1);
   };
 
   /**

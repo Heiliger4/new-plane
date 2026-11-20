@@ -7,6 +7,7 @@ import type { TIssue } from "@plane/types";
 import { Row } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
+import { getSubIssueProgress } from "@/components/issues/sub-issue-progress";
 import { useAppRouter } from "@/hooks/use-app-router";
 
 type Props = {
@@ -29,7 +30,11 @@ export const SpreadsheetSubIssueColumn = observer(function SpreadsheetSubIssueCo
     );
   };
 
-  const label = `${subIssueCount} sub-work item${subIssueCount !== 1 ? "s" : ""}`;
+  // "4/5 done" when the list sent how many are done, as the detail page shows it
+  const progress = getSubIssueProgress(issue);
+  const label = progress
+    ? `${progress.done}/${progress.total} done`
+    : `${subIssueCount} sub-work item${subIssueCount !== 1 ? "s" : ""}`;
 
   return (
     <Row

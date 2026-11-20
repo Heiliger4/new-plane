@@ -1,7 +1,7 @@
 # Django imports
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.contrib.postgres.fields import ArrayField
-from django.db.models import Q, UUIDField, Value, QuerySet, OuterRef, Subquery
+from django.db.models import Count, IntegerField, Q, UUIDField, Value, QuerySet, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 
 # Module imports
@@ -18,7 +18,23 @@ from plane.db.models import (
     ModuleIssue,
     IssueLabel,
 )
+from plane.db.models.state import StateGroup
 from typing import Optional, Dict, Tuple, Any, Union, List
+
+
+def sub_issue_progress(group_filter: Q) -> Coalesce:
+    """How many of a work item's own sub-work items are in the given state groups (0 when it has none)."""
+    return Coalesce(
+        Subquery(
+            Issue.issue_objects.filter(group_filter, parent=OuterRef("pk"))
+            .order_by()
+            .values("parent")
+            .annotate(count=Count("id"))
+            .values("count")
+        ),
+        Value(0),
+        output_field=IntegerField(),
+    )
 
 
 def issue_queryset_grouper(
@@ -76,7 +92,13 @@ def issue_queryset_grouper(
         "module_ids": Coalesce(issue_module_subquery, Value([], output_field=ArrayField(UUIDField()))),
     }
 
-    default_annotations: Dict[str, Any] = {}
+    default_annotations: Dict[str, Any] = {
+        # sub-work item progress for the rows' "4/5" (cancelled ones count as neither)
+        "sub_issues_done_count": sub_issue_progress(Q(state__group=StateGroup.COMPLETED.value)),
+        "sub_issues_open_count": sub_issue_progress(
+            ~Q(state__group__in=[StateGroup.COMPLETED.value, StateGroup.CANCELLED.value])
+        ),
+    }
 
     for key, expression in annotations_map.items():
         if FIELD_MAPPER.get(key) in {group_by, sub_group_by}:
@@ -114,6 +136,8 @@ def issue_on_results(
         "parent_id",
         "cycle_id",
         "sub_issues_count",
+        "sub_issues_done_count",
+        "sub_issues_open_count",
         "created_at",
         "updated_at",
         "created_by",
