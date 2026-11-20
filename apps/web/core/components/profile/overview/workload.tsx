@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { useParams } from "next/navigation";
 // plane imports
 import { STATE_GROUPS } from "@plane/constants";
 // types
@@ -10,7 +12,9 @@ type Props = {
   stateDistribution: IUserStateDistribution[];
 };
 
+/** The person's assigned work items by state group; each card opens them, filtered to that group. */
 export function ProfileWorkload({ stateDistribution }: Props) {
+  const { workspaceSlug, userId } = useParams();
   const { t } = useTranslation();
 
   return (
@@ -19,8 +23,8 @@ export function ProfileWorkload({ stateDistribution }: Props) {
       <div className="grid grid-cols-1 justify-stretch gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {stateDistribution.map((group) => (
           <div key={group.state_group}>
-            <a>
-              <Card direction={ECardDirection.ROW} spacing={ECardSpacing.SM}>
+            <Link href={`/${workspaceSlug}/profile/${userId}/assigned?state_group=${group.state_group}`}>
+              <Card direction={ECardDirection.ROW} spacing={ECardSpacing.SM} className="h-full">
                 <div
                   className="my-2 h-3 w-3 rounded-xs"
                   style={{
@@ -38,7 +42,7 @@ export function ProfileWorkload({ stateDistribution }: Props) {
                   <p className="text-18 font-semibold">{group.state_count}</p>
                 </div>
               </Card>
-            </a>
+            </Link>
           </div>
         ))}
       </div>

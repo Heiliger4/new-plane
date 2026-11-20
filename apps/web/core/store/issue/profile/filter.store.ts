@@ -136,6 +136,10 @@ export class ProfileIssuesFilter extends IssueFilterHelperStore implements IProf
 
     const richFilters: TWorkItemFilterExpression = _filters?.rich_filters;
     const displayFilters: IIssueDisplayFilterOptions = this.computedDisplayFilters(_filters?.display_filters);
+    // a profile spans projects, each with its own states, so its board groups by state group (Backlog, Todo, ...)
+    // instead: grouped by state it would have no columns and show nothing
+    if (displayFilters.group_by === "state") displayFilters.group_by = "state_detail.group";
+    if (displayFilters.sub_group_by === "state") displayFilters.sub_group_by = null;
     const displayProperties: IIssueDisplayProperties = this.computedDisplayProperties(_filters?.display_properties);
     const kanbanFilters = {
       group_by: _filters?.kanban_filters?.group_by || [],
