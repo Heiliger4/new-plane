@@ -36,7 +36,7 @@ from plane.utils.permissions.work_items import (
     edit_denied_response,
     work_item_update_denied,
 )
-from plane.utils.work_item_completion import completion_update_denied
+from plane.utils.work_item_completion import complete_finished_parents, completion_update_denied
 from plane.app.serializers import (
     IssueCreateSerializer,
     IssueDetailSerializer,
@@ -725,6 +725,11 @@ class IssueViewSet(BaseViewSet):
                     issue_id=str(serializer.data.get("id", None)),
                     user_id=request.user.id,
                 )
+            # finishing the last open sub-work item moves the parent to Done
+            if "state_id" in request.data:
+                issue.refresh_from_db()
+                if issue.state_id and issue.state.group in ("completed", "cancelled"):
+                    complete_finished_parents(issue, request.user.id, base_host(request=request, is_app=True))
             return Response(status=status.HTTP_204_NO_CONTENT)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

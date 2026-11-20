@@ -1,4 +1,4 @@
-import { set, update } from "lodash-es";
+import { minBy, set, update } from "lodash-es";
 import { action, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 // types
@@ -112,7 +112,7 @@ export class IssueStore implements IIssueStore {
 
   /**
    * A sub-work item changing state keeps its parent's "done / open" counts (the rows' "4/5") current, when the parent
-   * is loaded and has them. Cancelled sub-work items count as neither.
+   * is loaded and has them, and its state when that was the last open one. Cancelled sub-work items count as neither.
    */
   private moveInParentProgress = (subIssue: TIssue, newStateId: string | null | undefined) => {
     const parent = subIssue.parent_id ? this.issuesMap[subIssue.parent_id] : undefined;
@@ -129,6 +129,26 @@ export class IssueStore implements IIssueStore {
     if (from === to) return;
     if (from) set(this.issuesMap, [parent.id, from], Math.max(0, (parent[from] ?? 0) - 1));
     if (to) set(this.issuesMap, [parent.id, to], (parent[to] ?? 0) + 1);
+    // the last open one finished: the server moves the parent to its project's first Done state (when at least one
+    // is done, not all cancelled); show that now rather than after the next reload
+    const updated = this.issuesMap[parent.id];
+    const parentGroup = rootStore.state.getStateById(updated.state_id)?.group;
+    if (
+      from === "sub_issues_open_count" &&
+      updated.sub_issues_open_count === 0 &&
+      (updated.sub_issues_done_count ?? 0) > 0 &&
+      parentGroup !== "completed" &&
+      parentGroup !== "cancelled"
+    ) {
+      const doneState = minBy(
+        (rootStore.state.getProjectStates(updated.project_id) ?? []).filter((state) => state.group === "completed"),
+        "sequence"
+      );
+      if (doneState) {
+        this.moveInParentProgress(updated, doneState.id);
+        set(this.issuesMap, [parent.id, "state_id"], doneState.id);
+      }
+    }
   };
 
   /**

@@ -1,5 +1,8 @@
 """A work item can't be marked Done while work under it is open; lists show its sub-work items as done/total."""
 
+import json
+from unittest import mock
+
 import pytest
 from rest_framework import status
 
@@ -115,6 +118,52 @@ class TestParentCantBeDoneWithOpenWork:
         refused = api_key_client.patch(url, {"state": str(states["Done"].id)}, format="json")
         assert refused.status_code == status.HTTP_400_BAD_REQUEST
         assert label(tree["open"]) in refused.data["error"]
+
+
+@pytest.mark.contract
+class TestParentFollowsItsSubItems:
+    @pytest.mark.django_db
+    def test_finishing_the_last_open_sub_item_marks_the_parent_done(self, session_client, project, states, tree):
+        with mock.patch("plane.bgtasks.issue_activities_task.issue_activity.delay") as activity:
+            finished = session_client.patch(
+                issue_url(project, tree["open"].id), {"state_id": str(states["Done"].id)}, format="json"
+            )
+        assert finished.status_code == status.HTTP_204_NO_CONTENT
+        tree["parent"].refresh_from_db()
+        assert tree["parent"].state_id == states["Done"].id and tree["parent"].completed_at is not None
+        # recorded in the parent's activity like any state change
+        parent_calls = [call for call in activity.call_args_list if call.kwargs["issue_id"] == str(tree["parent"].id)]
+        assert len(parent_calls) == 1
+        assert json.loads(parent_calls[0].kwargs["requested_data"]) == {"state_id": str(states["Done"].id)}
+
+    @pytest.mark.django_db
+    def test_not_while_work_is_open_or_when_everything_was_cancelled(self, session_client, project, states, tree):
+        other = make(project, states["Todo"], "Offer Timeout & Auto-Offline Handlers", tree["parent"])
+        session_client.patch(issue_url(project, tree["open"].id), {"state_id": str(states["Done"].id)}, format="json")
+        tree["parent"].refresh_from_db()
+        assert tree["parent"].state_id == states["In Progress"].id  # one still open
+
+        # a parent whose sub-work items were all cancelled isn't called done
+        lone = make(project, states["In Progress"], "Dropped idea")
+        only = make(project, states["Todo"], "Spike", lone)
+        session_client.patch(issue_url(project, only.id), {"state_id": str(states["Cancelled"].id)}, format="json")
+        lone.refresh_from_db()
+        assert lone.state_id == states["In Progress"].id
+
+        # finishing the last one does it, cancelled or not
+        session_client.patch(issue_url(project, other.id), {"state_id": str(states["Cancelled"].id)}, format="json")
+        tree["parent"].refresh_from_db()
+        assert tree["parent"].state_id == states["Done"].id
+
+    @pytest.mark.django_db
+    def test_it_goes_up_the_tree_and_through_the_public_api(self, api_key_client, project, states, tree):
+        top = make(project, states["In Progress"], "Dispatch")
+        Issue.objects.filter(pk=tree["parent"].pk).update(parent=top)
+        url = f"/api/v1/workspaces/{project.workspace.slug}/projects/{project.id}/issues/{tree['open'].id}/"
+        assert api_key_client.patch(url, {"state": str(states["Done"].id)}, format="json").status_code == 200
+        tree["parent"].refresh_from_db()
+        top.refresh_from_db()
+        assert tree["parent"].state_id == states["Done"].id and top.state_id == states["Done"].id
 
 
 @pytest.mark.contract
