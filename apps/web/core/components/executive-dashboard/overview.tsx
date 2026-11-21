@@ -37,14 +37,15 @@ function Panel(props: {
 }) {
   const { title, icon: Icon, action, children, className } = props;
   return (
-    <section className={cn("flex flex-col rounded-xl border border-subtle bg-surface-1", className)}>
+    // min-w-0: in the dashboard's grid a panel keeps to its column on a phone; wide content scrolls inside it
+    <section className={cn("flex min-w-0 flex-col rounded-xl border border-subtle bg-surface-1", className)}>
       <div className="flex items-center justify-between gap-2 border-b border-subtle px-5 py-3.5">
         <h2 className="flex items-center gap-2 text-14 font-semibold text-primary">
           <Icon className="h-4 w-4 text-accent-primary" /> {title}
         </h2>
         {action}
       </div>
-      <div className="flex-1 p-5">{children}</div>
+      <div className="min-w-0 flex-1 p-5">{children}</div>
     </section>
   );
 }
@@ -416,14 +417,18 @@ function ProjectStatusChart(props: { projects: IDashboardProjectCard[]; onOpenPr
   const chartHeight = 200;
 
   return (
-    <div className="grid grid-cols-1 items-center gap-8 2xl:grid-cols-[auto_1fr]">
-      <div className="flex items-center gap-6">
+    <div className="grid min-w-0 grid-cols-1 items-center gap-8 2xl:grid-cols-[auto_1fr]">
+      {/* on a phone the legend goes under the ring: side by side they are wider than the screen */}
+      <div className="flex min-w-0 flex-col items-center gap-6 sm:flex-row">
         <StatusDonut values={totals} />
-        <ul className="space-y-3">
+        <ul className="w-full space-y-3 sm:w-auto">
           {totals.map((segment) => (
             <li key={segment.key} className="flex items-center gap-2.5">
-              <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: SEGMENT_COLORS[segment.key] }} />
-              <span className="w-24 text-13 text-secondary">{segment.label}</span>
+              <span
+                className="h-3 w-3 flex-shrink-0 rounded-sm"
+                style={{ backgroundColor: SEGMENT_COLORS[segment.key] }}
+              />
+              <span className="min-w-0 flex-1 text-13 text-secondary sm:w-24 sm:flex-none">{segment.label}</span>
               <span className="w-10 text-right text-14 font-semibold text-primary">{segment.value}</span>
               <span className="w-12 text-right text-12 text-tertiary">
                 {grand ? `${Math.round((segment.value / grand) * 100)}%` : "-"}
