@@ -2,6 +2,7 @@ import path from "node:path";
 import * as dotenv from "dotenv";
 import { reactRouter } from "@react-router/dev/vite";
 import { defineConfig } from "vite";
+import type { Plugin } from "vite";
 
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 
@@ -13,6 +14,27 @@ const viteEnv = Object.keys(process.env)
     return a;
   }, {});
 
+/**
+ * Turn away an address with a broken "%" (e.g. "/%c0", which bots probing a public server send) with a plain 400
+ * before the app sees it. Otherwise the dev server fails to decode it ("URI malformed") and, as it does with every
+ * error, shows that over the page in every open tab, the deployed site's included.
+ */
+const rejectMalformedUrls = (): Plugin => ({
+  name: "eaglelion:reject-malformed-urls",
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      try {
+        decodeURI(req.url ?? "");
+      } catch {
+        res.statusCode = 400;
+        res.end("Bad request");
+        return;
+      }
+      next();
+    });
+  },
+});
+
 export default defineConfig(() => ({
   define: {
     "process.env": JSON.stringify(viteEnv),
@@ -20,7 +42,7 @@ export default defineConfig(() => ({
   build: {
     assetsInlineLimit: 0,
   },
-  plugins: [reactRouter()],
+  plugins: [rejectMalformedUrls(), reactRouter()],
   resolve: {
     // the "@/..." paths from tsconfig.json, which Vite now reads itself
     tsconfigPaths: true,
