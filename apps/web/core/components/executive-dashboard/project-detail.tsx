@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -47,6 +47,8 @@ type Props = {
   selectedId: string | null;
   onViewChange: (view: TProjectDetailView) => void;
   onSelect: (id: string | null) => void;
+  /** opened from "Needs your attention": this stat card starts picked and its items are scrolled to */
+  initialFilter?: TDashboardStatFilter | null;
 };
 
 function ItemList(props: { workspaceSlug: string; title: string; items: IDashboardWorkItem[]; empty: string }) {
@@ -220,12 +222,18 @@ const range = (start: string | null, end: string | null) =>
   start || end ? `${start ? renderFormattedDate(start) : "?"} to ${end ? renderFormattedDate(end) : "?"}` : "No dates";
 
 export const DashboardProjectDetail = observer(function DashboardProjectDetail(props: Props) {
-  const { workspaceSlug, projectId, view, selectedId, onViewChange, onSelect, onOpenTeamspace } = props;
+  const { workspaceSlug, projectId, view, selectedId, onViewChange, onSelect, onOpenTeamspace, initialFilter } = props;
   const { data, error, mutate } = useSWR(`DASHBOARD_PROJECT_${projectId}`, () =>
     executiveDashboardService.getProject(workspaceSlug, projectId)
   );
   // the stat card picked above the Teamspaces list, which it narrows to that kind of work
-  const [filter, setFilter] = useState<TDashboardStatFilter | null>(null);
+  const [filter, setFilter] = useState<TDashboardStatFilter | null>(initialFilter ?? null);
+  const itemsRef = useRef<HTMLElement>(null);
+  const isLoaded = !!data;
+  // arriving for a kind of work (overdue, blocked): bring its list into view, past the sprints
+  useEffect(() => {
+    if (initialFilter && isLoaded) itemsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [initialFilter, isLoaded]);
   const { data: breakdown, error: breakdownError } = useSWR(selectedId ? `DASHBOARD_${view}_${selectedId}` : null, () =>
     view === "sprints"
       ? executiveDashboardService.getSprint(workspaceSlug, projectId, selectedId as string)
@@ -320,7 +328,7 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
 
       <LeadCards leads={data.leads} />
 
-      <section className="space-y-3">
+      <section ref={itemsRef} className="scroll-mt-4 space-y-3">
         <div>
           <h3 className="flex items-center gap-2 text-16 font-semibold text-primary">
             <Users className="h-4 w-4 text-accent-primary" /> Teamspaces

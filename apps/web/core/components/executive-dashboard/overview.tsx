@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import { sortBy } from "lodash-es";
@@ -23,6 +24,7 @@ import {
   formatCompletion,
 } from "./common";
 import { PACE, attentionItems, daysLeft, sprintPace } from "./insights";
+import type { TAttentionTarget } from "./insights";
 import type { TSummarySection } from "./summary-cards";
 import { DashboardSummaryCards } from "./summary-cards";
 
@@ -114,6 +116,9 @@ function Headline(props: { projects: IDashboardProjectCard[]; people: IDashboard
 
 // ---------------------------------------------------------------- attention
 
+/** How many items the card shows before "Show all". */
+const ATTENTION_PREVIEW = 7;
+
 const SEVERITY = {
   high: { icon: AlertOctagon, className: "text-danger-primary bg-danger-subtle" },
   medium: { icon: AlertTriangle, className: "text-warning-primary bg-warning-subtle" },
@@ -122,10 +127,10 @@ const SEVERITY = {
 
 function AttentionList(props: {
   items: ReturnType<typeof attentionItems>;
-  onOpenProject: (id: string) => void;
-  onOpenPeople: () => void;
+  onOpen: (target: TAttentionTarget) => void;
 }) {
-  const { items, onOpenProject, onOpenPeople } = props;
+  const { items, onOpen } = props;
+  const [isShowingAll, setIsShowingAll] = useState(false);
   if (items.length === 0)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 py-6 text-center">
@@ -136,20 +141,14 @@ function AttentionList(props: {
     );
   return (
     <ul className="-my-1 space-y-1">
-      {items.slice(0, 7).map((item) => {
+      {(isShowingAll ? items : items.slice(0, ATTENTION_PREVIEW)).map((item) => {
         const { icon: Icon, className } = SEVERITY[item.severity];
-        const action = item.projectId
-          ? () => onOpenProject(item.projectId as string)
-          : item.goToPeople
-            ? onOpenPeople
-            : undefined;
         return (
           <li key={item.key}>
             <button
               type="button"
-              disabled={!action}
-              onClick={action}
-              className="group flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left hover:bg-layer-1 disabled:hover:bg-transparent"
+              onClick={() => onOpen(item.target)}
+              className="group flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left hover:bg-layer-1"
             >
               <span className={cn("mt-0.5 grid h-7 w-7 flex-shrink-0 place-items-center rounded-md", className)}>
                 <Icon className="h-3.5 w-3.5" />
@@ -158,12 +157,23 @@ function AttentionList(props: {
                 <span className="block text-13 font-medium text-primary">{item.title}</span>
                 <span className="block truncate text-12 text-tertiary">{item.detail}</span>
               </span>
-              {action && <ArrowRight className="mt-1.5 h-3.5 w-3.5 text-tertiary opacity-0 group-hover:opacity-100" />}
+              <ArrowRight className="mt-1.5 h-3.5 w-3.5 text-tertiary opacity-0 group-hover:opacity-100" />
             </button>
           </li>
         );
       })}
-      {items.length > 7 && <li className="px-2 pt-1 text-12 text-tertiary">+{items.length - 7} more</li>}
+      {items.length > ATTENTION_PREVIEW && (
+        <li>
+          <button
+            type="button"
+            onClick={() => setIsShowingAll((showing) => !showing)}
+            aria-expanded={isShowingAll}
+            className="rounded-md px-2 pt-1 text-12 font-medium text-accent-primary hover:underline"
+          >
+            {isShowingAll ? "Show fewer" : `Show all ${items.length} (+${items.length - ATTENTION_PREVIEW} more)`}
+          </button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -483,10 +493,10 @@ function ProjectStatusChart(props: { projects: IDashboardProjectCard[]; onOpenPr
 export const DashboardOverview = observer(function DashboardOverview(props: {
   workspaceSlug: string;
   onOpenProject: (projectId: string) => void;
-  onOpenPeople: () => void;
+  onOpenAttention: (target: TAttentionTarget) => void;
   onOpenSection: (section: TSummarySection) => void;
 }) {
-  const { workspaceSlug, onOpenProject, onOpenPeople, onOpenSection } = props;
+  const { workspaceSlug, onOpenProject, onOpenAttention, onOpenSection } = props;
   const { getUserDetails } = useMember();
   const {
     data: projectData,
@@ -521,7 +531,7 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <Panel title="Needs your attention" icon={AlertTriangle} className="xl:col-span-2">
-          <AttentionList items={attention} onOpenProject={onOpenProject} onOpenPeople={onOpenPeople} />
+          <AttentionList items={attention} onOpen={onOpenAttention} />
         </Panel>
         <Panel title="Project status" icon={BarChart3} className="xl:col-span-3">
           <ProjectStatusChart projects={projects} onOpenProject={onOpenProject} />

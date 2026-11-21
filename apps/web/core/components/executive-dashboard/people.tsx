@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR, { preload } from "swr";
@@ -56,6 +56,7 @@ const lateBy = (targetDate: string) => {
 // the order state groups appear in on boards
 const GROUP_ORDER = ["backlog", "unstarted", "started", "on_hold", "completed"];
 
+const personRowId = (memberId: string) => `dashboard-person-${memberId}`;
 const personItemsKey = (memberId: string) => `DASHBOARD_PERSON_ITEMS_${memberId}`;
 const fetchPersonItems = (workspaceSlug: string, memberId: string) => () =>
   executiveDashboardService.getPersonItems(workspaceSlug, memberId);
@@ -147,10 +148,14 @@ function PersonItems(props: { workspaceSlug: string; memberId: string }) {
 }
 
 /** Everyone's work across all projects: one row per person, unfolding to their work items. */
-export const DashboardPeople = observer(function DashboardPeople(props: { workspaceSlug: string }) {
-  const { workspaceSlug } = props;
+export const DashboardPeople = observer(function DashboardPeople(props: {
+  workspaceSlug: string;
+  /** opened from "Needs your attention": this person starts unfolded to their work items and is scrolled to */
+  openMemberId?: string | null;
+}) {
+  const { workspaceSlug, openMemberId } = props;
   // several people can be open at once, so opening one never collapses another under the pointer
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(openMemberId ? [openMemberId] : []));
   const toggle = (memberId: string) =>
     setExpanded((previous) => {
       const next = new Set(previous);
@@ -163,6 +168,11 @@ export const DashboardPeople = observer(function DashboardPeople(props: { worksp
   const { data, error, mutate } = useSWR(`DASHBOARD_PEOPLE_${workspaceSlug}`, () =>
     executiveDashboardService.getPeople(workspaceSlug)
   );
+  const isLoaded = !!data;
+  useEffect(() => {
+    if (openMemberId && isLoaded)
+      document.getElementById(personRowId(openMemberId))?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [openMemberId, isLoaded]);
 
   if (error) return <ErrorBlock message={errorMessage(error)} onRetry={() => void mutate()} />;
   if (!data) return <LoadingBlock />;
@@ -276,6 +286,7 @@ export const DashboardPeople = observer(function DashboardPeople(props: { worksp
               return (
                 <Fragment key={person.member_id}>
                   <tr
+                    id={personRowId(person.member_id)}
                     className={cn("whitespace-nowrap", canOpen && "cursor-pointer hover:bg-layer-1/50")}
                     onClick={canOpen ? () => toggle(person.member_id) : undefined}
                     // start loading their work items on hover, so the row opens with them already there
