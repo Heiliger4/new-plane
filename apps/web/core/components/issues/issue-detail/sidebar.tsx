@@ -66,7 +66,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
   const cannotMove = !isEditable || !canMoveWorkItems;
   const cannotEdit = !isEditable || !canCreateWorkItems;
-  // project admins set start and due dates and the estimate whatever their teamspace allows
+  // project admins set start and due dates, the estimate and the priority whatever their teamspace allows
   const canSetDates = useCanSetWorkItemDates(workspaceSlug, projectId);
   const cannotSetDates = !isEditable || !canSetDates;
   // only project admins set modules and releases
@@ -134,7 +134,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               <PriorityDropdown
                 value={issue?.priority}
                 onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { priority: val })}
-                disabled={cannotEdit}
+                disabled={cannotSetDates}
                 buttonVariant="transparent-with-text"
                 className="h-7.5 w-full grow rounded-sm"
                 buttonContainerClassName="size-full text-left"

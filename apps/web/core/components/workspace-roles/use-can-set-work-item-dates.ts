@@ -16,8 +16,8 @@ export const useIsProjectAdmin = (workspaceSlug: string | undefined, projectId: 
 };
 
 /**
- * Start and due dates and the estimate: whoever may edit work items, and project admins in their projects whatever
- * their teamspace allows. The server enforces it too. Use it inside an observer.
+ * Start and due dates, the estimate and the priority: whoever may edit work items, and project admins in their
+ * projects whatever their teamspace allows. The server enforces it too. Use it inside an observer.
  */
 export const useCanSetWorkItemDates = (workspaceSlug: string | undefined, projectId: string | undefined | null) => {
   const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug);

@@ -204,9 +204,9 @@ class TestWorkItemCreationByTeamspace:
         assert issue.start_date is None and issue.target_date is None
         # everything else still follows their (view only) teamspace, alone or alongside dates
         for change in (
-            {"priority": "high"},
             {"name": "Renamed"},
-            {"start_date": "2026-11-20", "priority": "high"},
+            {"label_ids": []},
+            {"start_date": "2026-11-20", "name": "Renamed"},
         ):
             assert lead.patch(self.issues_url(project, issue.id), change, format="json").status_code == 403
         done = State.objects.create(name="Done", project=project, group="completed")
@@ -243,8 +243,8 @@ class TestWorkItemCreationByTeamspace:
         assert lead.patch(self.issues_url(project, issue.id), both, format="json").status_code == 204
         issue.refresh_from_db()
         assert issue.estimate_point_id is None and str(issue.target_date) == "2026-11-27"
-        # anything beyond the estimate and the dates still follows their (view only) teamspace
-        mixed = {"estimate_point": str(three.id), "priority": "high"}
+        # anything beyond the estimate, the dates and the priority still follows their (view only) teamspace
+        mixed = {"estimate_point": str(three.id), "name": "Renamed"}
         assert lead.patch(self.issues_url(project, issue.id), mixed, format="json").status_code == 403
 
         # a project member in the same teamspace can't
@@ -253,6 +253,37 @@ class TestWorkItemCreationByTeamspace:
         assert refused.status_code == 403
         issue.refresh_from_db()
         assert issue.estimate_point_id is None
+
+    @pytest.mark.django_db
+    def test_project_admins_set_the_priority_whatever_their_teamspace(self, workspace, project, state):
+        """A project admin who is only a workspace member sets the priority; a project member can't."""
+        viewers = GlobalTeam.objects.create(
+            workspace=workspace, name="Stakeholders", can_create_work_items=False, can_move_work_items=False
+        )
+        issue = Issue.objects.create(name="Task", project=project, workspace=workspace, state=state)
+
+        lead_user = make_member(workspace, "lead")
+        ProjectMember.objects.create(project=project, member=lead_user, role=20)
+        GlobalTeamMember.objects.create(workspace=workspace, team=viewers, member=lead_user)
+        lead = client_for(lead_user)
+        assert lead.patch(self.issues_url(project, issue.id), {"priority": "urgent"}, format="json").status_code == 204
+        issue.refresh_from_db()
+        assert issue.priority == "urgent"
+        # with the dates in the same change too, as the peek view may send them
+        both = {"priority": "low", "target_date": "2026-11-27"}
+        assert lead.patch(self.issues_url(project, issue.id), both, format="json").status_code == 204
+        issue.refresh_from_db()
+        assert issue.priority == "low" and str(issue.target_date) == "2026-11-27"
+        # anything beyond still follows their (view only) teamspace
+        mixed = {"priority": "high", "name": "Renamed"}
+        assert lead.patch(self.issues_url(project, issue.id), mixed, format="json").status_code == 403
+
+        # a project member in the same teamspace can't
+        member = client_for(join(project, make_member(workspace, "viewer"), viewers))
+        refused = member.patch(self.issues_url(project, issue.id), {"priority": "urgent"}, format="json")
+        assert refused.status_code == 403
+        issue.refresh_from_db()
+        assert issue.priority == "low"
 
     @pytest.mark.django_db
     def test_project_members_dates_follow_their_teamspace(self, workspace, project, state):

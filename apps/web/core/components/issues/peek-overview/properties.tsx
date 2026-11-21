@@ -65,7 +65,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
   const cannotMove = disabled || !canMoveWorkItems;
   const cannotEdit = disabled || !canCreateWorkItems;
-  // project admins set start and due dates and the estimate whatever their teamspace allows
+  // project admins set start and due dates, the estimate and the priority whatever their teamspace allows
   const canSetDates = useCanSetWorkItemDates(workspaceSlug, projectId);
   const cannotSetDates = disabled || !canSetDates;
   // only project admins set modules and releases
@@ -129,7 +129,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           <PriorityDropdown
             value={issue?.priority}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { priority: val })}
-            disabled={cannotEdit}
+            disabled={cannotSetDates}
             buttonVariant="transparent-with-text"
             className="h-7.5 w-full grow rounded-sm"
             buttonContainerClassName="w-full text-left h-7.5"

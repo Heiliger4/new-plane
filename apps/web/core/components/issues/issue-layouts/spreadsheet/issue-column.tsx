@@ -13,11 +13,11 @@ import { WithDisplayPropertiesHOC } from "../properties/with-display-properties-
 
 // columns a "move only" teamspace may change; the other editable ones need "create and edit"
 const MOVE_COLUMNS = new Set<keyof IIssueDisplayProperties>(["state", "assignee"]);
-const EDIT_COLUMNS = new Set<keyof IIssueDisplayProperties>(["priority", "labels"]);
+const EDIT_COLUMNS = new Set<keyof IIssueDisplayProperties>(["labels"]);
 // only project admins set these
 const PROJECT_ADMIN_COLUMNS = new Set<keyof IIssueDisplayProperties>(["modules", "releases"]);
 // project admins set these whatever their teamspace allows
-const DATE_COLUMNS = new Set<keyof IIssueDisplayProperties>(["start_date", "due_date", "estimate"]);
+const DATE_COLUMNS = new Set<keyof IIssueDisplayProperties>(["start_date", "due_date", "estimate", "priority"]);
 
 type Props = {
   displayProperties: IIssueDisplayProperties;
