@@ -3,7 +3,7 @@ import useSWR from "swr";
 import { observer } from "mobx-react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
-import { ArrowUp, Lock, PanelLeft, ShieldCheck, Square, SquarePen } from "lucide-react";
+import { ArrowUp, History, Lock, ShieldCheck, Square, SquarePen } from "lucide-react";
 // plane imports
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
@@ -37,6 +37,8 @@ type TMessage = {
   streaming?: boolean;
 };
 
+/** How many of the suggestions a phone shows (they fill its screen otherwise). */
+const PHONE_SUGGESTIONS = 3;
 const SUGGESTIONS = [
   "How are our projects doing this month?",
   "Who has the most overdue work right now?",
@@ -65,6 +67,19 @@ const writeLastOpen = (key: string, id: string | null) => {
     // storage unavailable: nothing to remember
   }
 };
+
+/** Whether the screen is phone-sized (below Tailwind's `sm`), for what can't be switched with a class. */
+function useIsNarrow() {
+  const [isNarrow, setIsNarrow] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return isNarrow;
+}
 
 /** Griffin's avatar: its mark on a maroon disc. */
 function GriffinAvatar(props: { className?: string }) {
@@ -179,6 +194,7 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
   // the question being answered, so Stop can give it up
   const pendingRef = useRef<{ requestId: string; controller: AbortController } | null>(null);
   const readAloud = useReadAloud(workspaceSlug);
+  const isNarrow = useIsNarrow();
   // `send` comes after the early returns below, so the microphone reaches it through this ref
   const sendRef = useRef<((text: string) => Promise<void>) | null>(null);
   // a spoken question is asked as soon as it's written down (after anything already typed in the box)
@@ -370,12 +386,14 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
             aria-label={isHistoryOpen ? "Hide conversations" : "Show conversations"}
             title={isHistoryOpen ? "Hide conversations" : "Show conversations"}
           >
-            <PanelLeft className="h-4 w-4" />
+            <History className="h-4 w-4" />
           </button>
           <GriffinAvatar className="h-8 w-8 ring-2 ring-[rgba(201,162,39,0.35)]" />
           <div className="leading-tight">
             <p className="text-14 font-semibold tracking-wide text-primary">Griffin</p>
-            <p className="text-11 text-tertiary">Eaglelion&apos;s intelligence · the C-Suite&apos;s private desk</p>
+            <p className="hidden text-11 text-tertiary sm:block">
+              Eaglelion&apos;s intelligence · the C-Suite&apos;s private desk
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -388,8 +406,12 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
               <SquarePen className="h-3 w-3" /> New
             </button>
           )}
-          <span className="flex items-center gap-1.5 rounded-full border border-subtle bg-surface-1/70 px-2.5 py-1 text-11 text-secondary">
-            <ShieldCheck className="h-3 w-3" style={{ color: "rgb(var(--desk-gold))" }} /> Read-only · only you
+          <span
+            className="flex items-center gap-1.5 rounded-full border border-subtle bg-surface-1/70 px-2.5 py-1 text-11 text-secondary"
+            title="Read-only · only you"
+          >
+            <ShieldCheck className="h-3 w-3" style={{ color: "rgb(var(--desk-gold))" }} />
+            <span className="hidden sm:inline">Read-only · only you</span>
           </span>
         </div>
       </div>
@@ -419,27 +441,31 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
           <div className={cn("flex-1 overflow-y-auto px-4 pt-6 pb-4 md:px-8", isOpening && "opacity-60")}>
             <div className="mx-auto w-full max-w-3xl">
               {isEmpty ? (
-                <div className="flex flex-col items-center pt-8 text-center md:pt-14">
+                <div className="flex flex-col items-center pt-4 text-center sm:pt-8 md:pt-14">
                   <p
                     className="text-11 font-semibold tracking-[0.3em] uppercase"
                     style={{ color: "rgb(var(--desk-gold))" }}
                   >
                     {greeting}
                   </p>
-                  <h1 className="font-black mt-3 text-[2rem] leading-tight tracking-tight text-primary md:text-[2.75rem]">
+                  <h1 className="font-black mt-3 text-[1.6rem] leading-tight tracking-tight text-primary sm:text-[2rem] md:text-[2.75rem]">
                     {firstName ? `${firstName}, what do you want to know?` : "What do you want to know?"}
                   </h1>
-                  <p className="mt-3 max-w-lg text-14 text-secondary">
+                  <p className="mt-3 hidden max-w-lg text-14 text-secondary sm:block">
                     Ask about projects, people, sprints and KPIs. I read the company&apos;s data directly, show you
                     what&apos;s at risk and what to decide, and never change a thing.
                   </p>
-                  <div className="mt-10 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {SUGGESTIONS.map((suggestion) => (
+                  <div className="mt-6 grid w-full grid-cols-1 gap-2.5 sm:mt-10 sm:grid-cols-2">
+                    {SUGGESTIONS.map((suggestion, index) => (
                       <button
                         key={suggestion}
                         type="button"
                         onClick={() => void send(suggestion)}
-                        className="group flex items-center justify-between gap-3 rounded-xl border border-subtle bg-surface-1/70 px-4 py-3 text-left text-13 text-secondary backdrop-blur transition-all hover:border-[rgba(160,58,67,0.7)] hover:bg-[rgba(160,58,67,0.12)] hover:text-primary"
+                        className={cn(
+                          "group flex items-center justify-between gap-3 rounded-xl border border-subtle bg-surface-1/70 px-4 py-3 text-left text-13 text-secondary backdrop-blur transition-all hover:border-[rgba(160,58,67,0.7)] hover:bg-[rgba(160,58,67,0.12)] hover:text-primary",
+                          // a phone shows the first three
+                          index >= PHONE_SUGGESTIONS && "hidden sm:flex"
+                        )}
                       >
                         {suggestion}
                         <ArrowUp className="h-3.5 w-3.5 rotate-45 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -514,7 +540,7 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
                     }
                   }}
                   rows={1}
-                  placeholder="Ask about projects, people, sprints, KPIs…"
+                  placeholder={isNarrow ? "Ask Griffin…" : "Ask about projects, people, sprints, KPIs…"}
                   className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-14 text-primary outline-none placeholder:text-placeholder"
                 />
                 <VoiceQuestionButton
@@ -554,7 +580,7 @@ export const CEOAssistantRoot = observer(function CEOAssistantRoot(props: { work
               {voice.error ? (
                 <p className="mt-2 text-11 text-danger-primary">{voice.error}</p>
               ) : (
-                <p className="mt-2 text-11 text-tertiary">
+                <p className="mt-2 hidden text-11 text-tertiary sm:block">
                   Answers come from live company data. Conversations are saved for you only. Tap the microphone to ask
                   in Amharic or English.
                 </p>
