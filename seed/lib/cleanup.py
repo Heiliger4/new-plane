@@ -56,6 +56,7 @@ from seed.lib import credentials
 from seed.lib.credentials import Credentials
 from seed.lib.profile_pictures import GENERATED_NAMES
 from seed.management.commands.seed_activity_log import SAMPLE_AGENT
+from seed.management.commands.seed_attention import SOURCE as ATTENTION_SOURCE
 from seed.management.commands.seed_project_scenarios import SAMPLE, SOURCE as SCENARIO_SOURCE
 from seed.management.commands.seed_project_scenarios import Command as ScenarioCommand
 
@@ -65,7 +66,7 @@ WORK_MODELS = (Workspace, Project, Issue, Page, Cycle, Module, IssueComment, Iss
 CATEGORIES = ("workspaces", "starter", "scenarios", "activity", "pictures", "accounts")
 
 # the external_source every seed puts on what it makes
-SEED_SOURCES = (eaglelion.SEED_SOURCE, demo.SOURCE, SCENARIO_SOURCE)
+SEED_SOURCES = (eaglelion.SEED_SOURCE, demo.SOURCE, SCENARIO_SOURCE, ATTENTION_SOURCE)
 SAMPLE_AGENT_PREFIX = SAMPLE_AGENT.split(" (")[0]
 SEED_PICTURE_NAMES = GENERATED_NAMES | {"cover.png"}
 
@@ -334,6 +335,10 @@ class Cleanup:
             clearer.clear(project)
             self.result.removed["scenarios"] += before - self.scenario_rows()
             self.result.items["scenarios"].append(f"{project.workspace.slug}/{project.identifier}")
+
+        # seed_attention's projects are samples through and through: they go whole
+        for project in rows(Project).filter(external_source=ATTENTION_SOURCE).select_related("workspace"):
+            self.remove_project("scenarios", project, Q())
 
     def scenario_rows(self):
         """Rows in the tables scenario samples live in (its clear() reports work items only)."""

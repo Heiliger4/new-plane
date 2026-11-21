@@ -6,6 +6,7 @@
 #   seed/run.sh eaglelion [args]           the EagleLion dataset (seed_eaglelion)
 #   seed/run.sh scenarios --project X      sample work for one project (seed_project_scenarios; --clear removes it)
 #   seed/run.sh activity --workspace SLUG  sample activity log entries (seed_activity_log; --clear removes them)
+#   seed/run.sh attention --workspace SLUG every kind of "Needs your attention" item (seed_attention; --clear too)
 #   seed/run.sh pictures [--all]           profile pictures for people without one (seed_profile_pictures)
 #   seed/run.sh dummy                      random demo data, asked for interactively (create_dummy_data)
 #   seed/run.sh workspace SLUG             a workspace's starter project, which new workspaces get by themselves
@@ -49,7 +50,7 @@ print("Starter project added to " + workspace.slug)
 '
 }
 
-usage() { sed -n '2,18p' "$ROOT/seed/run.sh" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$ROOT/seed/run.sh" | sed 's/^# \{0,1\}//'; }
 
 command="${1:-help}"
 [ $# -gt 0 ] && shift
@@ -64,6 +65,7 @@ case "$command" in
   eaglelion) manage seed_eaglelion "$@" ;;
   scenarios) manage seed_project_scenarios "$@" ;;
   activity) manage seed_activity_log "$@" ;;
+  attention) manage seed_attention "$@" ;;
   pictures) manage seed_profile_pictures "$@" ;;
   dummy) manage create_dummy_data "$@" ;;
   workspace) workspace "$@" ;;
