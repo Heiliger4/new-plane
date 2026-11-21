@@ -60,7 +60,8 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
       })}
     >
       {/* Workspace Menu */}
-      <div className="flex-1 shrink-0">
+      {/* min-w-0: a long workspace name shortens with "…" instead of pushing the bar past a phone's screen */}
+      <div className="min-w-0 flex-1 shrink-0">
         <WorkspaceMenuRoot variant="top-navigation" />
       </div>
       {/* Power K Search */}
