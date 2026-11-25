@@ -33,14 +33,9 @@ class GlobalTeam(BaseModel):
     can_decide_intake = models.BooleanField(default=False)
     # Whether the teamspace appears on the dashboard; off until an admin switches it on
     appear_on_dashboard = models.BooleanField(default=False)
-    # Rates the leads of its project teamspaces; set in Settings, Directors and shared by every project
-    director = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="directed_global_teams",
-    )
+    # Rate the leads of its project teamspaces; set in Settings, Directors and shared by every project. A teamspace
+    # can have several directors, and one person can direct several teamspaces.
+    directors = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="directing_global_teams")
     sort_order = models.FloatField(default=65535)
 
     class Meta:
@@ -103,15 +98,12 @@ class ProjectTeam(ProjectBaseModel):
         blank=True,
         related_name="lead_project_teams",
     )
-    # Oversees the lead: rates them on the KPI rating dimensions. A copy of the global teamspace's director,
-    # kept in step by Settings, Directors (KPIDirectorEndpoint), so the rating code can read it here
-    director = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="directed_project_teams",
-    )
+    # A teamspace can have several leads; `lead` is the first of them, kept in step (see set_team_leads) for code that
+    # reads one person
+    leads = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="leading_project_teams")
+    # Oversee the lead: rate them on the KPI rating dimensions. A copy of the global teamspace's directors, kept in
+    # step by Settings, Directors (KPIDirectorEndpoint), so the rating code can read them here
+    directors = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="directing_project_teams")
     # Key of a template in plane.utils.kpi_framework.templates; follows the global team's template
     kpi_template_key = models.CharField(max_length=64, default="development")
     logo_props = models.JSONField(default=dict)
@@ -140,12 +132,14 @@ class ProjectTeam(ProjectBaseModel):
         return f"{self.name} <{self.project_id}>"
 
     def save(self, *args, **kwargs):
-        # a new project teamspace starts with its global teamspace's director
-        if self._state.adding and self.global_team_id and self.director_id is None:
-            self.director_id = (
-                GlobalTeam.objects.filter(pk=self.global_team_id).values_list("director_id", flat=True).first()
-            )
+        adding = self._state.adding
         super().save(*args, **kwargs)
+        # older code sets the single lead: they are one of the leads too
+        if self.lead_id:
+            self.leads.add(self.lead_id)
+        # a new project teamspace starts with its global teamspace's directors
+        if adding and self.global_team_id:
+            self.directors.set(GlobalTeam.objects.get(pk=self.global_team_id).directors.all())
 
 
 class ProjectTeamMember(ProjectBaseModel):

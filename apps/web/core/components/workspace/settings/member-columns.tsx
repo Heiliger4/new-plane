@@ -228,6 +228,8 @@ export function NameColumn(props: NameProps) {
               <PopoverMenu
                 data={menuItems}
                 keyExtractor={(item) => item}
+                // against the window: the members table scrolls and would cut the menu off below its last row
+                popperStrategy="fixed"
                 popoverClassName="justify-end"
                 buttonClassName="outline-none	origin-center rotate-90 size-8 aspect-square flex-shrink-0 grid place-items-center opacity-0 group-hover:opacity-100 transition-opacity"
                 render={(item: TMemberMenuItem) => {

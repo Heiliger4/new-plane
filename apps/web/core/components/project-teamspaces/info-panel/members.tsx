@@ -26,9 +26,9 @@ export const ProjectTeamspaceMembers = observer(function ProjectTeamspaceMembers
   const { getTeam } = useGlobalTeams(teamspace?.global_team_id ? workspaceSlug : undefined);
   if (!teamspace) return null;
   const memberIds = teamspace.member_ids.filter((id) => !isDirector(id));
-  // the lead first, then everyone else by name
+  // the leads first, then everyone else by name
   const sortedIds = sortBy(memberIds, [
-    (id) => id !== teamspace.lead_id,
+    (id) => !teamspace.lead_ids.includes(id),
     (id) => getUserDetails(id)?.display_name?.toLowerCase() ?? "",
   ]);
 
@@ -48,7 +48,7 @@ export const ProjectTeamspaceMembers = observer(function ProjectTeamspaceMembers
             <li key={memberId} className="flex items-center gap-2 rounded-md px-1 py-1.5 hover:bg-layer-1">
               <Avatar src={getFileURL(member?.avatar_url ?? "")} name={member?.display_name} size="md" />
               <span className="min-w-0 flex-1 truncate text-13 text-primary">{member?.display_name ?? "Member"}</span>
-              {memberId === teamspace.lead_id ? (
+              {teamspace.lead_ids.includes(memberId) ? (
                 <span className="rounded-sm bg-accent-primary/10 px-1.5 py-0.5 text-11 font-medium text-accent-primary">
                   Lead
                 </span>

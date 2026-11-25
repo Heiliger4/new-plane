@@ -8,7 +8,7 @@ from rest_framework.response import Response
 # Module imports
 from plane.app.views.base import BaseAPIView
 from plane.authentication import two_factor
-from plane.db.models import GlobalTeamMember, ProjectMember, ProjectTeam, WorkspaceMember
+from plane.db.models import GlobalTeamMember, Project, ProjectMember, ProjectTeam, WorkspaceMember
 from plane.utils.permissions.access import effective_role
 from plane.utils.kpi_framework.templates import get_template
 
@@ -57,6 +57,8 @@ class UserTeamspacesEndpoint(BaseAPIView):
                 if not two_factor.is_required_in(user, workspace_id=workspace_id)
             }
 
+        # the projects they lead (one of each project's leads)
+        led_project_ids = set(Project.objects.filter(project_leads=user).values_list("id", flat=True))
         for membership in (
             ProjectMember.objects.filter(
                 member=user,
@@ -74,7 +76,7 @@ class UserTeamspacesEndpoint(BaseAPIView):
                     "name": membership.project.name,
                     "identifier": membership.project.identifier,
                     "role": ROLE_NAMES.get(membership.role, "Guest"),
-                    "is_lead": membership.project.project_lead_id == user.id,
+                    "is_lead": membership.project_id in led_project_ids,
                 }
             )
 
@@ -97,9 +99,10 @@ class UserTeamspacesEndpoint(BaseAPIView):
         teams = (
             ProjectTeam.objects.filter(workspace_id__in=workspaces.keys(), project__archived_at__isnull=True)
             .filter(
-                Q(team_members__member=user, team_members__deleted_at__isnull=True) | Q(lead=user) | Q(director=user)
+                Q(team_members__member=user, team_members__deleted_at__isnull=True) | Q(leads=user) | Q(directors=user)
             )
-            .select_related("project", "lead", "director")
+            .select_related("project")
+            .prefetch_related("directors", "leads")
             .annotate(
                 member_count=Count("team_members", filter=Q(team_members__deleted_at__isnull=True), distinct=True)
             )
@@ -115,8 +118,8 @@ class UserTeamspacesEndpoint(BaseAPIView):
             roles = [
                 role
                 for role, applies in (
-                    ("lead", team.lead_id == user.id),
-                    ("director", team.director_id == user.id),
+                    ("lead", any(lead.id == user.id for lead in team.leads.all())),
+                    ("director", any(director.id == user.id for director in team.directors.all())),
                     ("member", team.pk in member_of),
                 )
                 if applies
@@ -131,8 +134,8 @@ class UserTeamspacesEndpoint(BaseAPIView):
                         "identifier": team.project.identifier,
                     },
                     "your_roles": roles,
-                    "lead": _person(team.lead),
-                    "director": _person(team.director),
+                    "leads": [_person(lead) for lead in team.leads.all()],
+                    "directors": [_person(director) for director in team.directors.all()],
                     "member_count": team.member_count,
                     "kpi_template": _template_name(team.kpi_template_key),
                 }

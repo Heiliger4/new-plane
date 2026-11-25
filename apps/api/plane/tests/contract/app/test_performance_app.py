@@ -570,7 +570,7 @@ class TestMyTeamspaces:
 
         dev_teams = mine(members["dev"])
         assert dev_teams["Core"]["your_roles"] == ["member"]
-        assert dev_teams["Core"]["lead"]["id"] == str(members["teamlead"].id)
+        assert [lead["id"] for lead in dev_teams["Core"]["leads"]] == [str(members["teamlead"].id)]
         assert dev_teams["Core"]["project"]["identifier"] == "PRF"
         assert mine(members["teamlead"])["Core"]["your_roles"] == ["lead"]
         assert mine(members["dev2"]) == {}

@@ -145,7 +145,7 @@ class DemoPerformanceMixin:
             self.api(self.owner, "patch", f"{base}/{target['id']}/", {"is_default": True})
         teams = {team["name"]: team for team in self.api(self.owner, "get", f"{base}/")["teams"]}
         for team in teams.values():
-            unused = not team["member_ids"] and not team["project_ids"] and not team["director_id"]
+            unused = not team["member_ids"] and not team["project_ids"] and not team["director_ids"]
             if team["name"].lower() in BUILT_IN_DEPARTMENTS and unused:
                 self.api(self.owner, "delete", f"{base}/{team['id']}/")
                 self.track("EmptyDepartmentRemoved", True)
@@ -178,13 +178,17 @@ class DemoPerformanceMixin:
         given = 0
         is_current = month == month_bounds(self.today)[0]
         review_day = timezone.make_aware(datetime.combine(month_end, datetime.min.time()) + timedelta(hours=17))
-        teams = ProjectTeam.objects.filter(project__workspace=workspace, lead__isnull=False).select_related(
-            "global_team", "global_team__director", "lead", "project"
+        teams = (
+            ProjectTeam.objects.filter(project__workspace=workspace, lead__isnull=False)
+            .select_related("global_team", "lead", "project")
+            .prefetch_related("global_team__directors")
         )
         for team in teams:
             evaluators = [team.lead]
-            if team.global_team and team.global_team.director_id:
-                evaluators.append(team.global_team.director)
+            # the first of its directors rates the lead (the first rating of a cycle is the one that counts)
+            directors = list(team.global_team.directors.order_by("first_name")) if team.global_team else []
+            if directors:
+                evaluators.append(directors[0])
             url = f"workspaces/{workspace.slug}/projects/{team.project_id}/teams/{team.id}/kpi/ratings/"
             for evaluator in evaluators:
                 panel = self.api(evaluator, "get", url)

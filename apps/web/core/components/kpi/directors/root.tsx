@@ -5,7 +5,7 @@ import { AlertTriangle, ChevronDown, Info, UserCheck } from "lucide-react";
 // plane imports
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { IKPIDirectorRow, IKPIGlobalDirectorRow } from "@plane/types";
-import { CustomSelect, Loader } from "@plane/ui";
+import { CustomSearchSelect, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // components
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
@@ -21,13 +21,11 @@ import { TeamspaceKPIRatingPanel } from "../teamspace/rating-panel";
 import { ProjectsAndLeads } from "./projects-and-leads";
 import { useKPICatalog } from "../use-kpi-catalog";
 
-const NONE = "";
-
 function DirectedTeamspace(props: { workspaceSlug: string; team: IKPIDirectorRow; defaultOpen: boolean }) {
   const { workspaceSlug, team, defaultOpen } = props;
   const { getUserDetails } = useMember();
   const [isOpen, setIsOpen] = useState(defaultOpen);
-  const lead = team.lead_id ? getUserDetails(team.lead_id) : undefined;
+  const leadNames = team.lead_ids.map((id) => getUserDetails(id)?.display_name ?? "Member");
   return (
     <div className="overflow-hidden rounded-lg border border-subtle bg-surface-1">
       <button
@@ -39,7 +37,8 @@ function DirectedTeamspace(props: { workspaceSlug: string; team: IKPIDirectorRow
         <span className="space-y-0.5">
           <span className="block text-14 font-medium text-primary">{team.name}</span>
           <span className="block text-12 text-tertiary">
-            {team.project_name} · Lead: {lead?.display_name ?? "no lead yet"}
+            {team.project_name} · {leadNames.length > 1 ? "Leads" : "Lead"}:{" "}
+            {leadNames.length > 0 ? leadNames.join(", ") : "no lead yet"}
           </span>
         </span>
         <ChevronDown className={cn("h-4 w-4 text-tertiary transition-transform", { "rotate-180": isOpen })} />
@@ -81,22 +80,25 @@ export const KPIDirectorsSettings = observer(function KPIDirectorsSettings(props
       </Loader>
     );
 
-  const directed = data.directed_teams.filter((team) => team.director_id === currentUser?.id);
+  const directed = data.directed_teams.filter((team) => !!currentUser && team.director_ids.includes(currentUser.id));
   const ceoIds = new Set(data.ceo_ids ?? []);
 
-  const handleChange = async (team: IKPIGlobalDirectorRow, directorId: string) => {
+  /** the whole list of a teamspace's directors, saved as it is picked */
+  const handleChange = async (team: IKPIGlobalDirectorRow, directorIds: string[]) => {
     setSavingTeamId(team.id);
+    const names = directorIds.map((directorId) => getUserDetails(directorId)?.display_name ?? "Someone");
     try {
-      await kpiFrameworkService.setDirector(workspaceSlug, team.id, directorId || null);
+      await kpiFrameworkService.setDirectors(workspaceSlug, team.id, directorIds);
       await mutate();
-      // project teamspaces show the global teamspace's director
+      // project teamspaces show the global teamspace's directors
       void globalMutate(globalTeamsKey(workspaceSlug));
       setToast({
         type: TOAST_TYPE.SUCCESS,
-        title: "Director updated",
-        message: directorId
-          ? `${getUserDetails(directorId)?.display_name ?? "The director"} now rates the leads of ${team.name} in every project.`
-          : `${team.name} has no director now.`,
+        title: "Directors updated",
+        message:
+          names.length > 0
+            ? `${names.join(", ")} ${names.length === 1 ? "rates" : "rate"} the leads of ${team.name} in every project.`
+            : `${team.name} has no director now.`,
       });
     } catch (error) {
       setToast({
@@ -117,8 +119,10 @@ export const KPIDirectorsSettings = observer(function KPIDirectorsSettings(props
             <h3 className="text-16 font-semibold text-primary">Assign directors</h3>
             <p className="max-w-3xl text-13 text-secondary">
               A director oversees a teamspace&apos;s leads and rates them every 15 days on the KPI rating dimensions.
-              Directors are set for the whole workspace: every project that uses a teamspace shares its director. Anyone
-              whose role can rate team leads, such as the Director role, can be picked.
+              Directors are set for the whole workspace: every project that uses a teamspace shares them. A teamspace
+              can have several directors (the first rating of a lead in each cycle is the one that counts) and one
+              person can direct several teamspaces. Anyone whose role can rate team leads, such as the Director role,
+              can be picked.
             </p>
           </div>
           {data.eligible_director_ids.length === 0 && (
@@ -134,7 +138,7 @@ export const KPIDirectorsSettings = observer(function KPIDirectorsSettings(props
                   <th className="px-4 py-2.5 font-medium">Teamspace</th>
                   <th className="px-3 py-2.5 font-medium">Projects and leads</th>
                   <th className="px-3 py-2.5 font-medium">KPI template</th>
-                  <th className="w-64 px-3 py-2.5 font-medium">Director</th>
+                  <th className="w-72 px-3 py-2.5 font-medium">Directors</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-subtle">
@@ -146,12 +150,8 @@ export const KPIDirectorsSettings = observer(function KPIDirectorsSettings(props
                   </tr>
                 )}
                 {data.teams.map((team) => {
-                  const director = team.director_id ? getUserDetails(team.director_id) : undefined;
-                  // assignments made before the rules (one teamspace per director, never the C-Suite) are flagged
-                  const alsoDirects = team.director_id
-                    ? data.teams.filter((other) => other.id !== team.id && other.director_id === team.director_id)
-                    : [];
-                  const isCeo = Boolean(team.director_id && ceoIds.has(team.director_id));
+                  // assignments made before the rules (never the C-Suite) are flagged
+                  const ceoDirectors = team.director_ids.filter((directorId) => ceoIds.has(directorId));
                   return (
                     <tr key={team.id} className="hover:bg-layer-1/40">
                       <td className="px-4 py-3">
@@ -165,62 +165,58 @@ export const KPIDirectorsSettings = observer(function KPIDirectorsSettings(props
                         {getTemplate(team.kpi_template_key)?.name ?? team.kpi_template_key}
                       </td>
                       <td className="px-3 py-3">
-                        <CustomSelect
-                          value={team.director_id ?? NONE}
+                        <CustomSearchSelect
+                          multiple
+                          value={team.director_ids}
+                          onChange={(next: string[]) => void handleChange(team, next)}
+                          disabled={savingTeamId === team.id}
+                          buttonClassName="w-full rounded-md border border-subtle px-2 py-1 text-13"
                           label={
-                            <span className="flex items-center gap-1.5 truncate">
-                              {director ? (
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              {team.director_ids.length > 0 ? (
                                 <>
-                                  <ButtonAvatars showTooltip={false} userIds={team.director_id} />
-                                  {director.display_name}
+                                  <ButtonAvatars showTooltip userIds={team.director_ids} />
+                                  <span className="truncate">
+                                    {team.director_ids
+                                      .map((directorId) => getUserDetails(directorId)?.display_name ?? "Someone")
+                                      .join(", ")}
+                                  </span>
                                 </>
                               ) : (
                                 <span className="text-tertiary">No director</span>
                               )}
                             </span>
                           }
-                          onChange={(value: string) => void handleChange(team, value)}
-                          disabled={savingTeamId === team.id}
-                          buttonClassName="w-full rounded-md border border-subtle px-2 py-1 text-13"
-                          input
-                        >
-                          <CustomSelect.Option value={NONE}>
-                            <span className="text-tertiary">No director</span>
-                          </CustomSelect.Option>
-                          {data.eligible_director_ids.map((userId) => {
-                            // a person directs one teamspace: someone directing another is shown, but can't be picked
-                            const directs =
-                              userId === team.director_id
-                                ? undefined
-                                : data.teams.find((other) => other.id !== team.id && other.director_id === userId);
-                            const person = (
-                              <span className="flex items-center gap-1.5">
-                                <ButtonAvatars showTooltip={false} userIds={userId} />
-                                {getUserDetails(userId)?.display_name ?? "Member"}
-                              </span>
-                            );
-                            return directs ? (
-                              <div
-                                key={userId}
-                                className="flex cursor-not-allowed items-center justify-between gap-2 rounded-sm px-1 py-1.5 text-placeholder"
-                                title={`Remove them from ${directs.name} first`}
-                              >
-                                {person}
-                                <span className="flex-shrink-0 text-11">Directs {directs.name}</span>
-                              </div>
-                            ) : (
-                              <CustomSelect.Option key={userId} value={userId}>
-                                {person}
-                              </CustomSelect.Option>
-                            );
+                          options={data.eligible_director_ids.map((userId) => {
+                            // the other teamspaces they direct, for information: a person may direct several
+                            const alsoDirects = data.teams
+                              .filter((other) => other.id !== team.id && other.director_ids.includes(userId))
+                              .map((other) => other.name);
+                            const name = getUserDetails(userId)?.display_name ?? "Member";
+                            return {
+                              value: userId,
+                              query: name,
+                              content: (
+                                <span className="flex w-full items-center justify-between gap-2">
+                                  <span className="flex min-w-0 items-center gap-1.5">
+                                    <ButtonAvatars showTooltip={false} userIds={userId} />
+                                    <span className="truncate">{name}</span>
+                                  </span>
+                                  {alsoDirects.length > 0 && (
+                                    <span className="flex-shrink-0 truncate text-11 text-tertiary">
+                                      Also directs {alsoDirects.join(", ")}
+                                    </span>
+                                  )}
+                                </span>
+                              ),
+                            };
                           })}
-                        </CustomSelect>
-                        {(isCeo || alsoDirects.length > 0) && (
+                        />
+                        {ceoDirectors.length > 0 && (
                           <p className="mt-1 flex items-center gap-1 text-11 text-warning-primary">
                             <AlertTriangle className="h-3 w-3 flex-shrink-0" />
-                            {isCeo
-                              ? "C-Suite members can't be directors. Pick someone else."
-                              : `Also directs ${alsoDirects.map((other) => other.name).join(", ")}. Keep one.`}
+                            C-Suite members can&apos;t be directors. Remove{" "}
+                            {ceoDirectors.map((directorId) => getUserDetails(directorId)?.display_name).join(", ")}.
                           </p>
                         )}
                       </td>

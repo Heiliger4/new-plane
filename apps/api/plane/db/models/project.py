@@ -71,6 +71,7 @@ class Project(BaseModel):
     network = models.PositiveSmallIntegerField(default=0, choices=NETWORK_CHOICES)
     workspace = models.ForeignKey("db.WorkSpace", on_delete=models.CASCADE, related_name="workspace_project")
     identifier = models.CharField(max_length=12, verbose_name="Project Identifier", db_index=True)
+    # the first of `default_assignees`, kept in step (see set_project_people) for code that reads one person
     default_assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -78,12 +79,23 @@ class Project(BaseModel):
         null=True,
         blank=True,
     )
+    # the first of `project_leads`, kept in step (see set_project_people) for code that reads one person
     project_lead = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="project_lead",
         null=True,
         blank=True,
+    )
+    # the project's people in each role, picked from its members; every role can hold several people
+    project_leads = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="led_projects")
+    ctos = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="cto_projects")
+    project_managers = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name="project_manager_projects"
+    )
+    # new work items are assigned to all of them
+    default_assignees = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name="default_assignee_of_projects"
     )
     emoji = models.CharField(max_length=255, null=True, blank=True)
     icon_prop = models.JSONField(null=True)
@@ -174,6 +186,11 @@ class Project(BaseModel):
             self.timezone = workspace_timezone
 
         result = super().save(*args, **kwargs)
+        # older code sets the single project lead / default assignee: they are in the role's list too
+        if self.project_lead_id:
+            self.project_leads.add(self.project_lead_id)
+        if self.default_assignee_id:
+            self.default_assignees.add(self.default_assignee_id)
         if is_creating:
             # Every project follows the workspace estimate scale
             from plane.utils.estimate_scale import sync_project_estimate

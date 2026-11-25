@@ -225,15 +225,15 @@ def raise_underperformance_flags(evaluations):
         ).exists()
         if already_open:
             continue
+        # one of the leads of a teamspace the developer is in (not the developer)
         team_lead_id = (
-            ProjectTeam.objects.filter(
-                workspace_id=evaluation.workspace_id,
-                team_members__member_id=evaluation.developer_id,
-                team_members__deleted_at__isnull=True,
-                lead__isnull=False,
+            ProjectTeam.leads.through.objects.filter(
+                projectteam__workspace_id=evaluation.workspace_id,
+                projectteam__team_members__member_id=evaluation.developer_id,
+                projectteam__team_members__deleted_at__isnull=True,
             )
-            .exclude(lead_id=evaluation.developer_id)
-            .values_list("lead_id", flat=True)
+            .exclude(user_id=evaluation.developer_id)
+            .values_list("user_id", flat=True)
             .first()
         )
         flags.append(

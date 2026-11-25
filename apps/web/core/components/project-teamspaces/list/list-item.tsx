@@ -35,7 +35,7 @@ export const ProjectTeamspaceListItem = observer(function ProjectTeamspaceListIt
   // derived values
   const teamspace = getTeamspaceById(teamspaceId);
   if (!teamspace) return null;
-  const lead = teamspace.lead_id ? getUserDetails(teamspace.lead_id) : undefined;
+  const leadNames = teamspace.lead_ids.map((id) => getUserDetails(id)?.display_name ?? "Member");
   const progress =
     teamspace.work_item_count > 0
       ? Math.round((teamspace.completed_work_item_count / teamspace.work_item_count) * 100)
@@ -69,10 +69,14 @@ export const ProjectTeamspaceListItem = observer(function ProjectTeamspaceListIt
           </div>
         </Link>
         <div className="flex items-center gap-3">
-          <Tooltip tooltipContent={lead ? `Lead: ${lead.display_name}` : "No lead"}>
+          <Tooltip
+            tooltipContent={
+              leadNames.length > 0 ? `${leadNames.length > 1 ? "Leads" : "Lead"}: ${leadNames.join(", ")}` : "No lead"
+            }
+          >
             <span className="relative flex">
-              <ButtonAvatars showTooltip={false} userIds={teamspace.lead_id} />
-              {teamspace.lead_id && (
+              <ButtonAvatars showTooltip={false} userIds={teamspace.lead_ids} />
+              {leadNames.length > 0 && (
                 <span className="absolute -top-1 -left-1 grid h-3 w-3 place-items-center rounded-full bg-accent-primary text-on-color">
                   <UserRound className="h-2 w-2" />
                 </span>

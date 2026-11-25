@@ -10,7 +10,7 @@ from plane.utils.permissions.registry import KPI_RATE_TEAM_LEADS, KPI_RECALCULAT
 
 
 def leads_or_directs_a_team(user, workspace_slug):
-    return ProjectTeam.objects.filter(Q(lead=user) | Q(director=user), workspace__slug=workspace_slug).exists()
+    return ProjectTeam.objects.filter(Q(leads=user) | Q(directors=user), workspace__slug=workspace_slug).exists()
 
 
 def can_view_all_scores(user, workspace_slug):
@@ -32,25 +32,24 @@ def can_recalculate(user, workspace_slug):
 
 def evaluator_role(user, team):
     """
-    'lead' when the user leads the teamspace, 'director' when they direct it and their role still allows
-    rating team leads, else None.
+    'lead' when the user is one of the teamspace's leads, 'director' when they are one of its directors and their
+    role still allows rating team leads, else None.
     """
-    if team.lead_id and team.lead_id == user.id:
+    if team.leads.filter(pk=user.pk).exists():
         return "lead"
-    if (
-        team.director_id
-        and team.director_id == user.id
-        and KPI_RATE_TEAM_LEADS in member_permissions(user, workspace_id=team.workspace_id)
+    if team.directors.filter(pk=user.pk).exists() and KPI_RATE_TEAM_LEADS in member_permissions(
+        user, workspace_id=team.workspace_id
     ):
         return "director"
     return None
 
 
 def rateable_member_ids(user, team, member_ids):
-    """Leads rate the other members; directors rate the lead."""
+    """Leads rate the members who aren't leads; directors rate the leads (a teamspace can have several of each)."""
     role = evaluator_role(user, team)
+    lead_ids = set(team.leads.values_list("id", flat=True))
     if role == "lead":
-        return [member_id for member_id in member_ids if member_id != user.id]
-    if role == "director" and team.lead_id:
-        return [team.lead_id]
+        return [member_id for member_id in member_ids if member_id not in lead_ids]
+    if role == "director":
+        return [member_id for member_id in member_ids if member_id in lead_ids]
     return []

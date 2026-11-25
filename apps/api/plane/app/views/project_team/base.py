@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.project_roles import set_team_leads, team_lead_ids
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.project_team import (
     ProjectTeamActivitySerializer,
@@ -36,7 +37,6 @@ TRACKED_TEAM_FIELDS = [
     "name",
     "description",
     "description_html",
-    "lead_id",
     "kpi_template_key",
     "logo_props",
 ]
@@ -57,6 +57,11 @@ def serialize_teams(teams):
         "team_id", "member_id"
     ):
         members_by_team[team_id].append(member_id)
+    leads_by_team = defaultdict(list)
+    for team_id, user_id in ProjectTeam.leads.through.objects.filter(projectteam_id__in=team_ids).values_list(
+        "projectteam_id", "user_id"
+    ):
+        leads_by_team[team_id].append(str(user_id))
 
     all_member_ids = {member_id for member_ids in members_by_team.values() for member_id in member_ids}
     project_ids = {team.project_id for team in teams}
@@ -97,7 +102,8 @@ def serialize_teams(teams):
                 "logo_props": team.logo_props,
                 "sort_order": team.sort_order,
                 "lead_id": str(team.lead_id) if team.lead_id else None,
-                "director_id": str(team.director_id) if team.director_id else None,
+                "lead_ids": sorted(leads_by_team[team.id]),
+                "director_ids": sorted(str(director.id) for director in team.directors.all()),
                 "kpi_template_key": team.kpi_template_key,
                 "member_ids": [str(member_id) for member_id in member_ids],
                 "project_id": str(team.project_id),
@@ -134,12 +140,13 @@ class ProjectTeamEndpoint(BaseAPIView):
         serializer.is_valid(raise_exception=True)
 
         validated = dict(serializer.validated_data)
-        lead_id = validated.pop("lead_id", None)
+        lead_ids = validated.pop("lead_ids", None) or []
 
         with transaction.atomic():
-            team = ProjectTeam.objects.create(project=project, lead_id=lead_id, **validated)
+            team = ProjectTeam.objects.create(project=project, **validated)
+            set_team_leads(team, lead_ids)
             record_team_activity(team, request.user, "created", field="teamspace", new_value=team.name)
-            # the members are the project's members in the department; the lead is one of them
+            # the members are the project's members in the department; the leads are among them
             sync_project_teamspaces([team.project_id], request.user)
         team.refresh_from_db()
 
@@ -154,31 +161,26 @@ class ProjectTeamEndpoint(BaseAPIView):
         serializer.is_valid(raise_exception=True)
 
         validated = dict(serializer.validated_data)
-        has_lead = "lead_id" in validated
-        lead_id = validated.pop("lead_id", None)
+        lead_ids = validated.pop("lead_ids", None)
 
         with transaction.atomic():
             old_values = {field: getattr(team, field) for field in TRACKED_TEAM_FIELDS}
+            old_leads = team_lead_ids(team)
             for field, value in validated.items():
                 setattr(team, field, value)
-            if has_lead:
-                team.lead_id = lead_id
             team.save()
+            if lead_ids is not None:
+                set_team_leads(team, lead_ids)
+                for removed in sorted(old_leads - set(lead_ids)):
+                    record_team_activity(team, request.user, "updated", field="lead", old_identifier=removed)
+                for added in [lead_id for lead_id in lead_ids if lead_id not in old_leads]:
+                    record_team_activity(team, request.user, "updated", field="lead", new_identifier=added)
 
             for field in TRACKED_TEAM_FIELDS:
                 old_value, new_value = old_values[field], getattr(team, field)
                 if str(old_value or "") == str(new_value or ""):
                     continue
-                if field == "lead_id":
-                    record_team_activity(
-                        team,
-                        request.user,
-                        "updated",
-                        field=field.removesuffix("_id"),
-                        old_identifier=old_value,
-                        new_identifier=new_value,
-                    )
-                elif field == "logo_props":
+                if field == "logo_props":
                     record_team_activity(team, request.user, "updated", field="logo")
                 else:
                     record_team_activity(

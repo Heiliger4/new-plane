@@ -322,6 +322,12 @@ def calculate_workspace(run):
     bug_labels = get_bug_label_names(workspace_id)
     scale = estimate_scale(workspace_id)
 
+    leads_by_team = defaultdict(set)
+    for team_id, user_id in ProjectTeam.leads.through.objects.filter(
+        projectteam_id__in=[team.id for team in teams]
+    ).values_list("projectteam_id", "user_id"):
+        leads_by_team[team_id].add(user_id)
+
     snapshots = []
     for team in teams:
         template = templates[team.id]
@@ -357,7 +363,7 @@ def calculate_workspace(run):
                     global_team_id=team.global_team_id,
                     member_id=member_id,
                     period_start=period_start,
-                    is_lead=team.lead_id == member_id,
+                    is_lead=member_id in leads_by_team[team.id],
                     **result,
                 )
             )

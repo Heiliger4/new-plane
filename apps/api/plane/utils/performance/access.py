@@ -33,9 +33,9 @@ def is_project_lead_or_admin(user, workspace_slug, project_id):
         return False
     if role == ROLE.ADMIN.value:
         return True
-    if Project.objects.filter(pk=project_id, workspace__slug=workspace_slug, project_lead=user).exists():
+    if Project.objects.filter(pk=project_id, workspace__slug=workspace_slug, project_leads=user).exists():
         return True
-    return ProjectTeam.objects.filter(project_id=project_id, workspace__slug=workspace_slug, lead=user).exists()
+    return ProjectTeam.objects.filter(project_id=project_id, workspace__slug=workspace_slug, leads=user).exists()
 
 
 def lead_project_ids(user, workspace_slug):
@@ -45,13 +45,13 @@ def lead_project_ids(user, workspace_slug):
     """
     from django.db.models import Q
 
-    team_led = ProjectTeam.objects.filter(workspace__slug=workspace_slug, lead=user).values_list(
+    team_led = ProjectTeam.objects.filter(workspace__slug=workspace_slug, leads=user).values_list(
         "project_id", flat=True
     )
     return [
         str(project_id)
         for project_id in ProjectMember.objects.filter(member=user, workspace__slug=workspace_slug, is_active=True)
-        .filter(Q(role=ROLE.ADMIN.value) | Q(project__project_lead=user) | Q(project_id__in=team_led))
+        .filter(Q(role=ROLE.ADMIN.value) | Q(project__project_leads=user) | Q(project_id__in=team_led))
         .values_list("project_id", flat=True)
         .distinct()
     ]
@@ -63,6 +63,6 @@ def is_any_lead_or_admin(user, workspace_slug):
         return True
     if not is_workspace_member(user, workspace_slug):
         return False
-    if Project.objects.filter(workspace__slug=workspace_slug, project_lead=user, archived_at__isnull=True).exists():
+    if Project.objects.filter(workspace__slug=workspace_slug, project_leads=user, archived_at__isnull=True).exists():
         return True
-    return ProjectTeam.objects.filter(workspace__slug=workspace_slug, lead=user).exists()
+    return ProjectTeam.objects.filter(workspace__slug=workspace_slug, leads=user).exists()

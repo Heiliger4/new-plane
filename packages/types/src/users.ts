@@ -160,6 +160,21 @@ export interface IUserProfileData {
   priority_distribution: IUserPriorityDistribution[];
   state_distribution: IUserStateDistribution[];
   subscribed_issues: number;
+  /** open work items past their due date */
+  overdue_issues?: number;
+  /** those items (up to 500), most overdue first */
+  overdue_items?: IUserOverdueItem[];
+}
+
+export interface IUserOverdueItem {
+  id: string;
+  name: string;
+  identifier: string;
+  project_id: string;
+  project_name: string;
+  target_date: string;
+  state_name: string | null;
+  state_color: string | null;
 }
 
 export interface IUserProfileProjectSegregation {
@@ -169,6 +184,7 @@ export interface IUserProfileProjectSegregation {
     created_issues: number;
     id: string;
     pending_issues: number;
+    overdue_issues?: number;
   }[];
   user_data: Pick<IUser, "avatar_url" | "cover_image_url" | "display_name" | "first_name" | "last_name"> & {
     date_joined: Date;

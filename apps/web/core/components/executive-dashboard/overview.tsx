@@ -52,7 +52,7 @@ function Panel(props: {
 
 // ---------------------------------------------------------------- headline
 
-function Kpi(props: { label: string; value: ReactNode; detail: string; tone?: "warning" }) {
+function Kpi(props: { label: string; value: ReactNode; detail?: string; tone?: "warning" }) {
   return (
     <div className="space-y-1">
       <p className="text-11 font-medium tracking-wide text-tertiary uppercase">{props.label}</p>
@@ -64,13 +64,25 @@ function Kpi(props: { label: string; value: ReactNode; detail: string; tone?: "w
       >
         {props.value}
       </p>
-      <p className="text-12 text-tertiary">{props.detail}</p>
+      {props.detail && <p className="text-12 text-tertiary">{props.detail}</p>}
     </div>
   );
 }
 
-function Headline(props: { projects: IDashboardProjectCard[]; people: IDashboardPerson[]; attention: number }) {
-  const { projects, people, attention } = props;
+const Headline = observer(function Headline(props: {
+  projects: IDashboardProjectCard[];
+  people: IDashboardPerson[];
+  attention: number;
+  pendingInvites: number;
+}) {
+  const { projects, people, attention, pendingInvites } = props;
+  // everyone with an active account in the workspace (bots aren't listed)
+  const {
+    workspace: { workspaceMemberIds, getWorkspaceMemberDetails },
+  } = useMember();
+  const registered = (workspaceMemberIds ?? []).filter(
+    (memberId) => getWorkspaceMemberDetails(memberId)?.is_active !== false
+  ).length;
   const total = projects.reduce((sum, project) => sum + project.stats.total, 0);
   const completed = projects.reduce((sum, project) => sum + project.stats.completed, 0);
   const sprintsDone = projects.reduce((sum, project) => sum + project.sprints_delivered.completed, 0);
@@ -99,21 +111,19 @@ function Headline(props: { projects: IDashboardProjectCard[]; people: IDashboard
           </h1>
           <p className={cn("text-14", attention ? "text-warning-primary" : "text-success-primary")}>{verdict}</p>
         </div>
-        <div className="grid grid-cols-2 gap-x-10 gap-y-5 sm:grid-cols-4 xl:grid-cols-2">
-          <Kpi label="Active projects" value={`${active} / ${projects.length}`} detail="in progress" />
-          <Kpi label="Sprints delivered" value={`${sprintsDone} / ${sprintsTotal}`} detail="finished of scheduled" />
-          <Kpi label="Contributors" value={contributors} detail="people with open work" />
-          <Kpi
-            label="Needs attention"
-            value={attention}
-            detail="see the list below"
-            tone={attention ? "warning" : undefined}
-          />
+        <div className="grid grid-cols-2 gap-x-10 gap-y-5 sm:grid-cols-3">
+          {/* the label says it all: no line of explanation under each number */}
+          <Kpi label="Active projects" value={`${active} / ${projects.length}`} />
+          <Kpi label="Sprints delivered" value={`${sprintsDone} / ${sprintsTotal}`} />
+          <Kpi label="Registered people" value={registered} />
+          <Kpi label="Contributors" value={contributors} />
+          <Kpi label="Needs attention" value={attention} tone={attention ? "warning" : undefined} />
+          <Kpi label="Pending invites" value={pendingInvites} />
         </div>
       </div>
     </section>
   );
-}
+});
 
 // ---------------------------------------------------------------- attention
 
@@ -524,7 +534,12 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
 
   return (
     <div className="space-y-6">
-      <Headline projects={projects} people={people} attention={urgent} />
+      <Headline
+        projects={projects}
+        people={people}
+        attention={urgent}
+        pendingInvites={projectData.pending_invites ?? 0}
+      />
 
       <DashboardSummaryCards
         workspaceSlug={workspaceSlug}

@@ -73,10 +73,10 @@ export class KPIFrameworkService extends APIService {
     return this.unwrap(this.get(`${this.kpiUrl(workspaceSlug)}/directors/`));
   }
 
-  /** `globalTeamId`: the director is set per global teamspace, for every project */
-  setDirector(workspaceSlug: string, globalTeamId: string, directorId: string | null): Promise<IKPIGlobalDirectorRow> {
+  /** `globalTeamId`: directors are set per global teamspace, for every project; the whole list each time */
+  setDirectors(workspaceSlug: string, globalTeamId: string, directorIds: string[]): Promise<IKPIGlobalDirectorRow> {
     return this.unwrap(
-      this.patch(`${this.kpiUrl(workspaceSlug)}/directors/${globalTeamId}/`, { director_id: directorId })
+      this.patch(`${this.kpiUrl(workspaceSlug)}/directors/${globalTeamId}/`, { director_ids: directorIds })
     );
   }
 

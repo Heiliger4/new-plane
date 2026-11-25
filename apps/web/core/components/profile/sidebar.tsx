@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { Disclosure, Transition } from "@headlessui/react";
@@ -14,6 +14,7 @@ import { Loader } from "@plane/ui";
 import { cn, renderFormattedDate, getFileURL } from "@plane/utils";
 // components
 import { CoverImage } from "@/components/common/cover-image";
+import { ProfilePictureViewer } from "@/components/core/profile-picture-viewer";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
@@ -32,6 +33,8 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
   const { userProjectsData, className = "" } = props;
   // refs
   const ref = useRef<HTMLDivElement>(null);
+  // the profile picture, enlarged
+  const [isPictureOpen, setIsPictureOpen] = useState(false);
   // router
   const { userId } = useParams();
   // store hooks
@@ -76,6 +79,8 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
     window.addEventListener("resize", handleToggleProfileSidebar);
     handleToggleProfileSidebar();
     return () => window.removeEventListener("resize", handleToggleProfileSidebar);
+    // set up once: re-running on every collapse would fight the person's own toggling
+    // oxlint-disable-next-line eslint-plugin-react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -109,7 +114,12 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
               className="h-[110px] w-full"
               showDefaultWhenEmpty
             />
-            <div className="absolute -bottom-[26px] left-5 h-[52px] w-[52px] rounded-sm">
+            <button
+              type="button"
+              onClick={() => setIsPictureOpen(true)}
+              aria-label="See the profile picture"
+              className="absolute -bottom-[26px] left-5 h-[52px] w-[52px] cursor-zoom-in rounded-sm transition-transform hover:scale-105"
+            >
               {userData?.avatar_url && userData?.avatar_url !== "" ? (
                 <img
                   src={getFileURL(userData?.avatar_url)}
@@ -121,7 +131,16 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
                   {userData?.first_name?.[0]}
                 </div>
               )}
-            </div>
+            </button>
+            <ProfilePictureViewer
+              isOpen={isPictureOpen}
+              onClose={() => setIsPictureOpen(false)}
+              src={userData?.avatar_url ? getFileURL(userData.avatar_url) : null}
+              name={
+                `${userData?.first_name ?? ""} ${userData?.last_name ?? ""}`.trim() || (userData?.display_name ?? "")
+              }
+              subtitle={userData?.display_name ? `@${userData.display_name}` : undefined}
+            />
           </div>
           <div className="px-5">
             <div className="mt-[38px]">
@@ -157,7 +176,7 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
                     {({ open }) => (
                       <div className="w-full">
                         <Disclosure.Button className="flex w-full items-center justify-between gap-2">
-                          <div className="flex w-3/4 items-center gap-2">
+                          <div className="flex w-3/4 min-w-0 items-center gap-2">
                             <span className="grid h-7 w-7 flex-shrink-0 place-items-center">
                               <Logo logo={projectDetails.logo_props} />
                             </span>
@@ -263,6 +282,22 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
                                 </div>
                                 <div className="font-medium">
                                   {project.completed_issues} {t("issues")}
+                                </div>
+                              </div>
+                              {/* open work past its due date, in red when there is any */}
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <div className="h-2.5 w-2.5 rounded-xs bg-[#dc2626]" />
+                                  Overdue
+                                </div>
+                                <div
+                                  className={
+                                    (project.overdue_issues ?? 0) > 0
+                                      ? "font-medium text-danger-primary"
+                                      : "font-medium"
+                                  }
+                                >
+                                  {project.overdue_issues ?? 0} {t("issues")}
                                 </div>
                               </div>
                             </div>

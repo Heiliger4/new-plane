@@ -35,6 +35,7 @@ const FLAGS: Record<TPersonFlag, { label: string; className: string }> = {
 };
 
 type TFilter = "all" | TPersonFlag;
+type TPeopleGroup = "members" | "management";
 type TSort = "most_open" | "least_open" | "at_risk" | "lowest_progress" | "name";
 
 const SORTS: { key: TSort; label: string }[] = [
@@ -61,10 +62,19 @@ const personItemsKey = (memberId: string) => `DASHBOARD_PERSON_ITEMS_${memberId}
 const fetchPersonItems = (workspaceSlug: string, memberId: string) => () =>
   executiveDashboardService.getPersonItems(workspaceSlug, memberId);
 
-/** A person's work items, shown when their row unfolds: grouped by project, then by state. */
-function PersonItems(props: { workspaceSlug: string; memberId: string }) {
-  const { workspaceSlug, memberId } = props;
+/**
+ * A person's work items, shown when their row unfolds: grouped by project, then by state. The projects they belong to
+ * with nothing assigned in them follow, so the people who staff projects see every project a person is on.
+ */
+function PersonItems(props: {
+  workspaceSlug: string;
+  memberId: string;
+  memberProjects: { project_id: string; project_name: string }[];
+}) {
+  const { workspaceSlug, memberId, memberProjects } = props;
   const { data, error } = useSWR(personItemsKey(memberId), fetchPersonItems(workspaceSlug, memberId));
+  // a project card picked above the table narrows it to that project
+  const [pickedProject, setPickedProject] = useState<string | null>(null);
   if (error) return <p className="px-4 py-3 text-12 text-danger-primary">{errorMessage(error) ?? "Couldn't load."}</p>;
   if (!data)
     return (
@@ -73,9 +83,51 @@ function PersonItems(props: { workspaceSlug: string; memberId: string }) {
         <Loader.Item height="36px" />
       </Loader>
     );
-  if (data.items.length === 0) return <p className="px-4 py-3 text-12 text-tertiary">No work items assigned.</p>;
+  const withWork = new Set(data.items.map((item) => item.project_id));
+  const idleProjects = sortBy(
+    memberProjects.filter((project) => !withWork.has(project.project_id)),
+    (project) => project.project_name.toLowerCase()
+  );
+  if (data.items.length === 0 && idleProjects.length === 0)
+    return <p className="px-4 py-3 text-12 text-tertiary">No work items assigned and in no project.</p>;
 
-  const items = sortBy(data.items, [
+  // one card per project they're on: their open, overdue and done work there
+  const projectCards = sortBy(
+    [
+      ...Object.values(
+        data.items.reduce<Record<string, { id: string; name: string; open: number; overdue: number; done: number }>>(
+          (cards, item) => {
+            const card = (cards[item.project_id] ??= {
+              id: item.project_id,
+              name: item.project_name,
+              open: 0,
+              overdue: 0,
+              done: 0,
+            });
+            if (item.is_done) card.done += 1;
+            else card.open += 1;
+            if (item.is_overdue) card.overdue += 1;
+            return cards;
+          },
+          {}
+        )
+      ),
+      ...idleProjects.map((project) => ({
+        id: project.project_id,
+        name: project.project_name,
+        open: 0,
+        overdue: 0,
+        done: 0,
+      })),
+    ],
+    (card) => card.name.toLowerCase()
+  );
+  const shownItems = pickedProject ? data.items.filter((item) => item.project_id === pickedProject) : data.items;
+  const shownIdle = pickedProject
+    ? idleProjects.filter((project) => project.project_id === pickedProject)
+    : idleProjects;
+
+  const items = sortBy(shownItems, [
     (item) => item.project_name.toLowerCase(),
     (item) => GROUP_ORDER.indexOf(item.state_group ?? ""),
     (item) => item.state_name ?? "",
@@ -84,65 +136,124 @@ function PersonItems(props: { workspaceSlug: string; memberId: string }) {
   ]);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-subtle bg-surface-1">
-      <table className="w-full table-fixed text-12">
-        <thead className="bg-layer-1/60 text-left text-11 tracking-wide text-tertiary uppercase">
-          <tr>
-            <th className="w-[18%] px-4 py-2 font-medium">Project</th>
-            <th className="w-[17%] px-3 py-2 font-medium">State</th>
-            <th className="px-3 py-2 font-medium">Work item</th>
-            <th className="w-[16%] px-3 py-2 font-medium">Module</th>
-            <th className="w-36 px-4 py-2 text-right font-medium">Due</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item, index) => {
-            const previous = items[index - 1];
-            const newProject = !previous || previous.project_id !== item.project_id;
-            const newState = newProject || previous.state_name !== item.state_name;
-            return (
-              <tr
-                key={item.id}
-                className={cn("border-subtle hover:bg-layer-1", index > 0 && (newProject ? "border-t-2" : "border-t"))}
-              >
-                {/* a project and a state are named once, at the top of their group */}
-                <td className="truncate px-4 py-2.5 font-medium text-primary">{newProject ? item.project_name : ""}</td>
-                <td className="px-3 py-2.5">
-                  {newState && <StateBadge name={item.state_name} color={item.state_color} />}
-                </td>
-                <td className="px-3 py-2.5">
-                  <Link
-                    href={`/${workspaceSlug}/browse/${item.identifier}/`}
-                    className="flex min-w-0 items-baseline gap-2 hover:underline"
-                  >
-                    <span className="font-mono flex-shrink-0 text-11 text-tertiary">{item.identifier}</span>
-                    <span className={cn("truncate", item.is_done ? "text-tertiary line-through" : "text-primary")}>
-                      {item.name}
+    <div className="space-y-3">
+      {/* the projects at a glance; a click shows only that project's work below (again to show all) */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {projectCards.map((card) => {
+          const picked = pickedProject === card.id;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => setPickedProject(picked ? null : card.id)}
+              aria-pressed={picked}
+              className={cn(
+                "space-y-1.5 rounded-lg border bg-surface-1 px-3 py-2.5 text-left transition-colors hover:bg-layer-1",
+                picked ? "border-accent-strong ring-1 ring-accent-strong" : "border-subtle"
+              )}
+            >
+              <p className="truncate text-13 font-semibold text-primary" title={card.name}>
+                {card.name}
+              </p>
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-11 text-secondary">
+                {card.open + card.done === 0 ? (
+                  <span className="text-tertiary">Member · no work yet</span>
+                ) : (
+                  <>
+                    <span>
+                      <span className="font-semibold text-primary">{card.open}</span> open
                     </span>
-                  </Link>
-                </td>
-                <td className="truncate px-3 py-2.5 text-secondary">
-                  {item.modules.length ? item.modules.map((module) => module.name).join(", ") : "—"}
-                </td>
-                <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                  {item.is_overdue && item.target_date ? (
-                    <span
-                      className="rounded-full bg-danger-subtle px-2 py-0.5 font-medium text-danger-primary"
-                      title={`Due ${renderFormattedDate(item.target_date)}`}
-                    >
-                      {lateBy(item.target_date)}
+                    <span>
+                      <span className="font-semibold text-primary">{card.done}</span> done
                     </span>
-                  ) : item.target_date ? (
-                    <span className="text-secondary">{renderFormattedDate(item.target_date)}</span>
-                  ) : (
-                    <span className="text-tertiary">—</span>
+                    {card.overdue > 0 && (
+                      <span className="rounded-full bg-danger-subtle px-1.5 font-medium text-danger-primary">
+                        {card.overdue} overdue
+                      </span>
+                    )}
+                  </>
+                )}
+              </p>
+            </button>
+          );
+        })}
+      </div>
+      <div className="overflow-hidden rounded-lg border border-subtle bg-surface-1">
+        <table className="w-full table-fixed text-12">
+          <thead className="bg-layer-1/60 text-left text-11 tracking-wide text-tertiary uppercase">
+            <tr>
+              <th className="w-[18%] px-4 py-2 font-medium">Project</th>
+              <th className="w-[17%] px-3 py-2 font-medium">State</th>
+              <th className="px-3 py-2 font-medium">Work item</th>
+              <th className="w-[16%] px-3 py-2 font-medium">Module</th>
+              <th className="w-36 px-4 py-2 text-right font-medium">Due</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item, index) => {
+              const previous = items[index - 1];
+              const newProject = !previous || previous.project_id !== item.project_id;
+              const newState = newProject || previous.state_name !== item.state_name;
+              return (
+                <tr
+                  key={item.id}
+                  className={cn(
+                    "border-subtle hover:bg-layer-1",
+                    index > 0 && (newProject ? "border-t-2" : "border-t")
                   )}
+                >
+                  {/* a project and a state are named once, at the top of their group */}
+                  <td className="truncate px-4 py-2.5 font-medium text-primary">
+                    {newProject ? item.project_name : ""}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {newState && <StateBadge name={item.state_name} color={item.state_color} />}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <Link
+                      href={`/${workspaceSlug}/browse/${item.identifier}/`}
+                      className="flex min-w-0 items-baseline gap-2 hover:underline"
+                    >
+                      <span className="font-mono flex-shrink-0 text-11 text-tertiary">{item.identifier}</span>
+                      <span className={cn("truncate", item.is_done ? "text-tertiary line-through" : "text-primary")}>
+                        {item.name}
+                      </span>
+                    </Link>
+                  </td>
+                  <td className="truncate px-3 py-2.5 text-secondary">
+                    {item.modules.length ? item.modules.map((module) => module.name).join(", ") : "—"}
+                  </td>
+                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                    {item.is_overdue && item.target_date ? (
+                      <span
+                        className="rounded-full bg-danger-subtle px-2 py-0.5 font-medium text-danger-primary"
+                        title={`Due ${renderFormattedDate(item.target_date)}`}
+                      >
+                        {lateBy(item.target_date)}
+                      </span>
+                    ) : item.target_date ? (
+                      <span className="text-secondary">{renderFormattedDate(item.target_date)}</span>
+                    ) : (
+                      <span className="text-tertiary">—</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+            {shownIdle.map((project, index) => (
+              <tr
+                key={project.project_id}
+                className={cn("border-subtle", (index > 0 || items.length > 0) && "border-t-2")}
+              >
+                <td className="truncate px-4 py-2.5 font-medium text-primary">{project.project_name}</td>
+                <td colSpan={4} className="px-3 py-2.5 text-tertiary italic">
+                  Member · no work items assigned here yet
                 </td>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -165,9 +276,13 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
     });
   const [filter, setFilter] = useState<TFilter>("all");
   const [sort, setSort] = useState<TSort>("most_open");
-  const { data, error, mutate } = useSWR(`DASHBOARD_PEOPLE_${workspaceSlug}`, () =>
-    executiveDashboardService.getPeople(workspaceSlug)
+  // Members (the Member role), or Management: everyone above them (admins, the C-Suite, directors)
+  const [group, setGroup] = useState<TPeopleGroup>("members");
+  const members = useSWR(`DASHBOARD_PEOPLE_${workspaceSlug}`, () => executiveDashboardService.getPeople(workspaceSlug));
+  const management = useSWR(`DASHBOARD_PEOPLE_MANAGEMENT_${workspaceSlug}`, () =>
+    executiveDashboardService.getPeople(workspaceSlug, "management")
   );
+  const { data, error, mutate } = group === "members" ? members : management;
   const isLoaded = !!data;
   useEffect(() => {
     if (openMemberId && isLoaded)
@@ -176,11 +291,57 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
 
   if (error) return <ErrorBlock message={errorMessage(error)} onRetry={() => void mutate()} />;
   if (!data) return <LoadingBlock />;
+  const groups: { key: TPeopleGroup; label: string; count: number | undefined }[] = [
+    { key: "members", label: "Members", count: members.data?.people.length },
+    { key: "management", label: "Management", count: management.data?.people.length },
+  ];
+  const chip = (active: boolean) =>
+    cn(
+      "flex items-center gap-1.5 rounded-full border px-3 py-1 text-12 font-medium transition-colors",
+      active
+        ? "border-accent-strong bg-accent-subtle text-accent-primary"
+        : "border-subtle text-secondary hover:bg-layer-1"
+    );
+  const groupChips = groups.map((item) => (
+    <button
+      key={item.key}
+      type="button"
+      onClick={() => {
+        setGroup(item.key);
+        setFilter("all");
+      }}
+      aria-pressed={group === item.key}
+      className={chip(group === item.key)}
+    >
+      {item.label}
+      {item.count !== undefined && (
+        <span className={cn("text-11", group === item.key ? "text-accent-primary" : "text-tertiary")}>
+          {item.count}
+        </span>
+      )}
+    </button>
+  ));
   if (data.people.length === 0)
-    return <EmptyBlock title="No people yet" description="Workspace members appear here." />;
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">{groupChips}</div>
+        <EmptyBlock
+          title="No people yet"
+          description={
+            group === "members" ? "Workspace members appear here." : "Admins, the C-Suite and directors appear here."
+          }
+        />
+      </div>
+    );
 
   const maxOpen = Math.max(1, ...data.people.map((person) => person.stats.remaining));
-  const flagsById = new Map(data.people.map((person) => [person.member_id, personFlags(person)]));
+  // the management aren't measured by open work, so "Idle" never applies to them
+  const flagsById = new Map(
+    data.people.map((person) => [
+      person.member_id,
+      personFlags(person).filter((flag) => group === "members" || flag !== "idle"),
+    ])
+  );
   const count = (flag: TPersonFlag) =>
     data.people.filter((person) => flagsById.get(person.member_id)?.includes(flag)).length;
   const visible = data.people.filter((person) => filter === "all" || flagsById.get(person.member_id)?.includes(filter));
@@ -207,9 +368,9 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
         return sortBy(visible, [(person) => -person.stats.remaining, (person) => -person.stats.total, nameOf]);
     }
   })();
-  const filters: { key: TFilter; label: string; count: number }[] = [
-    { key: "all", label: "Everyone", count: data.people.length },
-    { key: "idle", label: "Idle", count: count("idle") },
+  // within the group picked: a second click on a flag shows the whole group again
+  const filters: { key: TPersonFlag; label: string; count: number }[] = [
+    ...(group === "members" ? [{ key: "idle" as const, label: "Idle", count: count("idle") }] : []),
     { key: "no_teamspace", label: "No teamspace", count: count("no_teamspace") },
     { key: "no_project", label: "No project", count: count("no_project") },
   ];
@@ -218,17 +379,15 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
+          {groupChips}
+          <span aria-hidden className="mx-1 h-5 w-px bg-(--border-color-subtle)" />
           {filters.map((item) => (
             <button
               key={item.key}
               type="button"
-              onClick={() => setFilter(item.key)}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full border px-3 py-1 text-12 font-medium transition-colors",
-                filter === item.key
-                  ? "border-accent-strong bg-accent-subtle text-accent-primary"
-                  : "border-subtle text-secondary hover:bg-layer-1"
-              )}
+              onClick={() => setFilter(filter === item.key ? "all" : item.key)}
+              aria-pressed={filter === item.key}
+              className={chip(filter === item.key)}
             >
               {item.label}
               <span className={cn("text-11", filter === item.key ? "text-accent-primary" : "text-tertiary")}>
@@ -311,6 +470,12 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                         />
                         <Avatar name={person.display_name} src={getFileURL(person.avatar_url ?? "")} size="md" />
                         <span className="truncate text-primary">{person.display_name}</span>
+                        {/* the management: what they are in the workspace (Admin, Director, C-Suite...) */}
+                        {group === "management" && person.workspace_role && (
+                          <Pill className="border border-accent-subtle bg-accent-subtle/60 text-accent-primary">
+                            {person.workspace_role}
+                          </Pill>
+                        )}
                         {flags
                           .filter((flag) => flag !== "no_teamspace")
                           .map((flag) => (
@@ -358,7 +523,11 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                   {isOpen && (
                     <tr className="bg-layer-1/40">
                       <td colSpan={6} className="py-3 pr-4 pl-14">
-                        <PersonItems workspaceSlug={workspaceSlug} memberId={person.member_id} />
+                        <PersonItems
+                          workspaceSlug={workspaceSlug}
+                          memberId={person.member_id}
+                          memberProjects={person.projects}
+                        />
                       </td>
                     </tr>
                   )}

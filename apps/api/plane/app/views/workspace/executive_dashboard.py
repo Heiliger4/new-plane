@@ -14,7 +14,7 @@ from plane.utils.permissions.work_items import (
     is_workspace_admin,
 )
 from plane.app.permissions import ROLE, allow_permission
-from plane.db.models import Cycle, Module, Project, Workspace, WorkspaceMember
+from plane.db.models import Cycle, Module, Project, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.utils.executive_dashboard import (
     cycle_items,
     cycle_status,
@@ -24,6 +24,7 @@ from plane.utils.executive_dashboard import (
     module_items,
     on_hold_overview,
     overdue_overview,
+    management_member_ids,
     people_overview,
     person_items,
     project_cycles,
@@ -96,6 +97,10 @@ class DashboardProjectsEndpoint(DashboardBase):
                 {
                     "projects": project_overview(request.user, workspace),
                     "teamspace_count": teamspace_count(workspace),
+                    # invitations sent and not accepted yet
+                    "pending_invites": WorkspaceMemberInvite.objects.filter(
+                        workspace=workspace, accepted=False
+                    ).count(),
                 },
                 status=status.HTTP_200_OK,
             )
@@ -211,7 +216,12 @@ class DashboardPeopleEndpoint(DashboardBase):
     @require_feature_permission(EXECUTIVE_DASHBOARD_VIEW)
     def get(self, request, slug):
         workspace = self.workspace(slug)
-        return Response({"people": people_overview(request.user, workspace)}, status=status.HTTP_200_OK)
+        # the Members (by default) or, with ?group=management, everyone above them (admins, C-Suite, directors)
+        if request.query_params.get("group") == "management":
+            people = people_overview(request.user, workspace, management_member_ids(workspace))
+        else:
+            people = people_overview(request.user, workspace)
+        return Response({"people": people}, status=status.HTTP_200_OK)
 
 
 class DashboardPersonItemsEndpoint(DashboardBase):

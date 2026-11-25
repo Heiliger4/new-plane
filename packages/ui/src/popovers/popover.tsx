@@ -12,6 +12,7 @@ export function Popover(props: TPopover) {
   const {
     popperPosition = "bottom-end",
     popperPadding = 0,
+    popperStrategy = "absolute",
     buttonClassName = "",
     popoverClassName = "",
     button,
@@ -28,6 +29,7 @@ export function Popover(props: TPopover) {
   // react-popper derived values
   const { styles, attributes } = usePopper(referenceElement, popperElement, {
     placement: popperPosition,
+    strategy: popperStrategy,
     modifiers: [
       {
         name: "preventOverflow",

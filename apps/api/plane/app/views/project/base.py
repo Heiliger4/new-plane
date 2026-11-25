@@ -12,6 +12,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.project_roles import project_role_lists, with_role_lists
 from plane.utils.directors import sync_project_access
 from plane.app.permissions import ROLE, ProjectMemberPermission, allow_permission
 from plane.utils.permissions.work_items import is_workspace_admin
@@ -167,6 +168,7 @@ class ProjectViewSet(BaseViewSet):
             )
             .annotate(inbox_view=F("intake_view"))
             .annotate(sort_order=Subquery(sort_order))
+            .annotate(**project_role_lists())
             .distinct()
         ).values(
             "id",
@@ -188,6 +190,10 @@ class ProjectViewSet(BaseViewSet):
             "state_group_order",
             "guest_view_all_features",
             "project_lead",
+            "project_leads_ids",
+            "ctos_ids",
+            "project_managers_ids",
+            "default_assignees_ids",
             "network",
             "created_at",
             "updated_at",
@@ -217,7 +223,7 @@ class ProjectViewSet(BaseViewSet):
                 project_projectmember__member=self.request.user,
                 project_projectmember__is_active=True,
             )
-        return Response(projects, status=status.HTTP_200_OK)
+        return Response(with_role_lists(projects), status=status.HTTP_200_OK)
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def retrieve(self, request, slug, pk):
@@ -270,14 +276,9 @@ class ProjectViewSet(BaseViewSet):
                 role=ROLE.ADMIN.value,
             )
 
-            if serializer.data["project_lead"] is not None and str(serializer.data["project_lead"]) != str(
-                request.user.id
-            ):
-                ProjectMember.objects.create(
-                    project_id=serializer.data["id"],
-                    member_id=serializer.data["project_lead"],
-                    role=ROLE.ADMIN.value,
-                )
+            # every project lead is an admin of it too
+            for lead_id in serializer.instance.project_leads.exclude(pk=request.user.id).values_list("id", flat=True):
+                ProjectMember.objects.create(project_id=serializer.data["id"], member_id=lead_id, role=ROLE.ADMIN.value)
 
             State.objects.bulk_create(
                 [

@@ -63,11 +63,11 @@ const WorkspaceMembersSettingsPage = observer(function WorkspaceMembersSettingsP
         message: t("workspace_settings.settings.members.invitations_sent_successfully"),
       });
     } catch (error: unknown) {
-      let message = undefined;
-      if (error instanceof Error) {
-        const err = error as Error & { error?: string };
-        message = err.error;
-      }
+      // the server's reason (e.g. who is already registered) comes as `error` on the response body
+      const message =
+        error && typeof error === "object" && "error" in error && typeof error.error === "string"
+          ? error.error
+          : undefined;
       setToast({
         type: TOAST_TYPE.ERROR,
         title: "Error!",
@@ -154,6 +154,8 @@ const WorkspaceMembersSettingsPage = observer(function WorkspaceMembersSettingsP
                   }
                   placement="bottom-end"
                   closeOnSelect
+                  // the band above is its own layer, so the menu opens at the page root to sit over the table
+                  portalElement={typeof document === "undefined" ? null : document.body}
                 >
                   <CustomMenu.MenuItem onClick={() => setInviteModal(true)}>Invite by email</CustomMenu.MenuItem>
                   <CustomMenu.MenuItem onClick={() => setDirectCreateModal(true)}>

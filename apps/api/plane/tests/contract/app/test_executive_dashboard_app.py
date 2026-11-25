@@ -9,6 +9,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from plane.utils.project_roles import set_project_people, set_team_leads
 from plane.db.models import (
     Cycle,
     CycleIssue,
@@ -627,23 +628,24 @@ class TestSummaryCards:
     def test_project_detail_lists_the_project_lead_and_dashboard_teamspace_leads(
         self, session_client, workspace, project, states, people
     ):
-        Project.objects.filter(pk=project.pk).update(project_lead=people["lead"])
+        set_project_people(project, "project_leads", [people["lead"], people["qa"]])
         on_dashboard = GlobalTeam.objects.create(
             workspace=workspace, name="Project Management", appear_on_dashboard=True
         )
         hidden = GlobalTeam.objects.create(workspace=workspace, name="Backend")
         pm = ProjectTeam.objects.create(project=project, global_team=on_dashboard, name="Project Management")
-        ProjectTeam.objects.create(project=project, global_team=hidden, name="Backend", lead=people["qa"])
-        ProjectTeam.objects.filter(pk=pm.pk).update(lead=people["dev"])
+        backend = ProjectTeam.objects.create(project=project, global_team=hidden, name="Backend")
+        set_team_leads(backend, [people["qa"]])
+        set_team_leads(pm, [people["dev"]])
 
         leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
-        # the project lead first, then only the teamspaces on the dashboard
-        assert [(lead["key"], lead["title"], lead["member_id"]) for lead in leads] == [
-            ("project", "Project lead", str(people["lead"].id)),
-            (str(pm.id), "Project Management lead", str(people["dev"].id)),
+        # the project leads first (a role can hold several people), then only the teamspaces on the dashboard
+        assert [(lead["key"], lead["title"], sorted(lead["member_ids"])) for lead in leads] == [
+            ("project", "Project lead", sorted([str(people["lead"].id), str(people["qa"].id)])),
+            (str(pm.id), "Project Management lead", [str(people["dev"].id)]),
         ]
         # a role with nobody in it is still listed
-        ProjectTeam.objects.filter(pk=pm.pk).update(lead=None)
-        Project.objects.filter(pk=project.pk).update(project_lead=None)
+        set_team_leads(pm, [])
+        set_project_people(project, "project_leads", [])
         leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
-        assert [lead["member_id"] for lead in leads] == [None, None]
+        assert [lead["member_ids"] for lead in leads] == [[], []]

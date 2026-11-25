@@ -83,10 +83,15 @@ def sync_project_teamspaces(project_ids, actor=None):
         activities += [("removed", member_id, None) for member_id in removed_ids]
         for verb, old_id, new_id in activities:
             _record(team, actor, verb, "members", old_id, new_id)
-        if team.lead_id and str(team.lead_id) not in target_ids:
-            old_lead = team.lead_id
-            ProjectTeam.objects.filter(pk=team.pk).update(lead=None)
-            _record(team, actor, "updated", "lead", old_lead, None)
+        # a lead who is no longer a member stops being one
+        leads = [str(lead_id) for lead_id in team.leads.values_list("id", flat=True)]
+        gone = [lead_id for lead_id in leads if lead_id not in target_ids]
+        if gone or (team.lead_id and str(team.lead_id) not in target_ids):
+            from plane.utils.project_roles import set_team_leads
+
+            set_team_leads(team, [lead_id for lead_id in leads if lead_id in target_ids])
+            for old_lead in gone:
+                _record(team, actor, "updated", "lead", old_lead, None)
 
 
 def sync_member_teamspaces(workspace_id, user_ids, actor=None):
@@ -97,6 +102,31 @@ def sync_member_teamspaces(workspace_id, user_ids, actor=None):
         .distinct()
     )
     sync_project_teamspaces(list(project_ids), actor)
+    drop_ineligible_directors(workspace_id, actor)
+
+
+def drop_ineligible_directors(workspace_id, actor=None):
+    """
+    Directors of a teamspace are people whose role can rate team leads (e.g. Director). Anyone who no longer can
+    (moved to Member, suspended, or their role lost the permission) stops directing every teamspace, in the global
+    teamspace and in each project that uses it. Records an activity per project teamspace they left.
+    """
+    # imported here: the permissions module reaches the models this one is loaded with
+    from plane.utils.permissions.access import users_with_permission
+    from plane.utils.permissions.registry import KPI_RATE_TEAM_LEADS
+
+    eligible = users_with_permission(workspace_id, KPI_RATE_TEAM_LEADS)
+    for model in (GlobalTeam, ProjectTeam):
+        through = model.directors.through
+        owner = f"{model._meta.model_name}_id"
+        stale = through.objects.filter(**{f"{model._meta.model_name}__workspace_id": workspace_id}).exclude(
+            user_id__in=eligible
+        )
+        if model is ProjectTeam:
+            for team_id, user_id in stale.values_list(owner, "user_id"):
+                team = ProjectTeam.objects.select_related("project").get(pk=team_id)
+                _record(team, actor, "updated", "director", user_id, None)
+        stale.delete()
 
 
 def _record(team, actor, verb, field, old_identifier, new_identifier):

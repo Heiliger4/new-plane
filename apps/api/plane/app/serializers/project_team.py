@@ -53,7 +53,9 @@ def get_eligible_member_ids(project_id):
 class ProjectTeamWriteSerializer(BaseSerializer):
     global_team_id = serializers.UUIDField(required=False)
     lead_id = serializers.UUIDField(required=False, allow_null=True)
-    # the director is assigned in Settings, Directors (KPIDirectorEndpoint), never through this API
+    # a teamspace can have several leads ("lead_id", one or none, is still understood)
+    lead_ids = serializers.ListField(child=serializers.UUIDField(), required=False, allow_empty=True)
+    # directors are assigned in Settings, Directors (KPIDirectorEndpoint), never through this API
     member_ids = serializers.ListField(child=serializers.UUIDField(), required=False, allow_empty=True)
 
     class Meta:
@@ -67,6 +69,7 @@ class ProjectTeamWriteSerializer(BaseSerializer):
             "logo_props",
             "sort_order",
             "lead_id",
+            "lead_ids",
             "kpi_template_key",
             "member_ids",
         ]
@@ -146,8 +149,16 @@ class ProjectTeamWriteSerializer(BaseSerializer):
             )
         attrs.pop("member_ids", None)
 
-        lead_id = attrs.get("lead_id")
-        if lead_id is not None:
+        if "lead_ids" in attrs:
+            leads = list(dict.fromkeys(str(lead_id) for lead_id in attrs["lead_ids"]))
+        elif "lead_id" in attrs:
+            leads = [str(attrs["lead_id"])] if attrs["lead_id"] else []
+        else:
+            leads = None
+        attrs.pop("lead_id", None)
+        if leads is not None:
+            attrs["lead_ids"] = leads
+        if leads:
             global_team = attrs.get("global_team") or (self.instance.global_team if self.instance else None)
             if global_team is not None:
                 project_id = self.context["project_id"]
@@ -161,13 +172,10 @@ class ProjectTeamWriteSerializer(BaseSerializer):
                         "member_id", flat=True
                     )
                 }
-            if str(lead_id) not in member_ids:
+            if any(lead_id not in member_ids for lead_id in leads):
                 department = global_team.name if global_team is not None else "this teamspace"
                 raise serializers.ValidationError(
-                    {
-                        "lead_id": f"The lead must be one of this teamspace's members: "
-                        f"the project's members in {department}."
-                    }
+                    {"lead_ids": f"Leads must be this teamspace's members: the project's members in {department}."}
                 )
         return attrs
 

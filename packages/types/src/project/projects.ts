@@ -30,6 +30,14 @@ export interface IPartialProject {
   state_group_order?: TStateGroups[];
   guest_view_all_features?: boolean;
   project_lead?: IUserLite | string | null;
+  /**
+   * The people in each project role, picked from its members (user ids). Every role can hold several people;
+   * `project_lead` and `default_assignee` are the first of their list.
+   */
+  project_leads?: string[];
+  ctos?: string[];
+  project_managers?: string[];
+  default_assignees?: string[];
   network?: number;
   // Timestamps
   created_at?: Date;

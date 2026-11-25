@@ -315,6 +315,10 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                     project_projectmember__member=request.user,
                     project_projectmember__is_active=True,
                     archived_at__isnull=True,
+                    # only the projects this person is part of (not ones they only see through their role)
+                    id__in=ProjectMember.objects.filter(
+                        member_id=user_id, is_active=True, director_access=False
+                    ).values("project_id"),
                 )
                 .annotate(
                     created_issues=Count(
@@ -362,9 +366,22 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                         ),
                     )
                 )
+                .annotate(
+                    overdue_issues=Count(
+                        "project_issue",
+                        filter=Q(
+                            project_issue__target_date__lt=timezone.now().date(),
+                            project_issue__assignees__in=[user_id],
+                            project_issue__archived_at__isnull=True,
+                            project_issue__is_draft=False,
+                        )
+                        & ~Q(project_issue__state__group__in=["completed", "cancelled"]),
+                    )
+                )
                 .values(
                     "id",
                     "logo_props",
+                    "overdue_issues",
                     "created_issues",
                     "assigned_issues",
                     "completed_issues",
@@ -516,6 +533,33 @@ class WorkspaceUserProfileStatsEndpoint(BaseAPIView):
             .count()
         )
 
+        # open work past its due date, most overdue first
+        overdue = (
+            Issue.issue_objects.filter(
+                (Q(assignees__in=[user_id]) & Q(issue_assignee__deleted_at__isnull=True)),
+                ~Q(state__group__in=["completed", "cancelled"]),
+                workspace__slug=slug,
+                target_date__lt=timezone.now().date(),
+                pk__in=visible_issue_ids(request.user, slug),
+            )
+            .filter(**filters)
+            .distinct()
+            .order_by("target_date", "sequence_id")
+        )
+        overdue_items = [
+            {
+                "id": str(item.id),
+                "name": item.name,
+                "identifier": f"{item.project.identifier}-{item.sequence_id}",
+                "project_id": str(item.project_id),
+                "project_name": item.project.name,
+                "target_date": item.target_date,
+                "state_name": item.state.name if item.state else None,
+                "state_color": item.state.color if item.state else None,
+            }
+            for item in overdue.select_related("project", "state")[:500]
+        ]
+
         upcoming_cycles = CycleIssue.objects.filter(
             workspace__slug=slug,
             cycle__start_date__gt=timezone.now(),
@@ -538,6 +582,8 @@ class WorkspaceUserProfileStatsEndpoint(BaseAPIView):
                 "completed_issues": completed_issues_count,
                 "pending_issues": pending_issues_count,
                 "subscribed_issues": subscribed_issues_count,
+                "overdue_issues": overdue.count(),
+                "overdue_items": overdue_items,
                 "present_cycles": present_cycle,
                 "upcoming_cycles": upcoming_cycles,
             }

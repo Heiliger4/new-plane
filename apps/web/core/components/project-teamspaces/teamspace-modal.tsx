@@ -32,14 +32,14 @@ type TFormValues = {
   global_team_id: string | null;
   description: string;
   logo_props: TLogoProps | undefined;
-  lead_id: string | null;
+  lead_ids: string[];
 };
 
 const getDefaultValues = (data?: IProjectTeam | null): TFormValues => ({
   global_team_id: data?.global_team_id ?? null,
   description: data?.description ?? "",
   logo_props: data?.logo_props && "in_use" in data.logo_props ? (data.logo_props as TLogoProps) : undefined,
-  lead_id: data?.lead_id ?? null,
+  lead_ids: data?.lead_ids ?? [],
 });
 
 const getErrorMessage = (error: unknown) => {
@@ -105,7 +105,7 @@ export const ProjectTeamspaceModal = observer(function ProjectTeamspaceModal(pro
     const payload: TProjectTeamFormData = {
       ...(data ? {} : { global_team_id: values.global_team_id ?? undefined }),
       description: values.description,
-      lead_id: values.lead_id,
+      lead_ids: values.lead_ids,
       ...(values.logo_props ? { logo_props: values.logo_props } : {}),
     };
     try {
@@ -174,7 +174,7 @@ export const ProjectTeamspaceModal = observer(function ProjectTeamspaceModal(pro
                     onChange={(next: string) => {
                       onChange(next);
                       // the lead comes from the teamspace's own people
-                      setValue("lead_id", null);
+                      setValue("lead_ids", []);
                     }}
                     buttonClassName="h-9 w-full rounded-md border border-subtle px-3 text-14"
                     // the list opens in a portal, so it needs its own width (w-full would span the whole page)
@@ -218,18 +218,18 @@ export const ProjectTeamspaceModal = observer(function ProjectTeamspaceModal(pro
             )}
           />
           <div className="space-y-1.5">
-            <span className="text-13 text-secondary">Teamspace lead</span>
+            <span className="text-13 text-secondary">Teamspace leads</span>
             <Controller
               control={control}
-              name="lead_id"
+              name="lead_ids"
               render={({ field: { value, onChange } }) => (
                 <div className="h-9">
                   <MemberDropdown
                     memberIds={memberIds ?? []}
                     disabled={isLoadingMembers || !globalTeamId}
                     value={value}
-                    onChange={(leadValue) => onChange(leadValue === value ? null : leadValue)}
-                    multiple={false}
+                    onChange={onChange}
+                    multiple
                     buttonVariant="border-with-text"
                     buttonContainerClassName="w-full text-left"
                     buttonClassName="w-full h-9 px-3 text-13"
@@ -238,7 +238,7 @@ export const ProjectTeamspaceModal = observer(function ProjectTeamspaceModal(pro
                         ? "Choose a teamspace first"
                         : isLoadingMembers
                           ? "Loading members..."
-                          : "Select teamspace lead"
+                          : "Select teamspace leads"
                     }
                     showUserDetails
                     dropdownArrow
@@ -275,22 +275,24 @@ export const ProjectTeamspaceModal = observer(function ProjectTeamspaceModal(pro
               </div>
             </div>
             <div className="space-y-1.5">
-              <span className="text-13 text-secondary">Director</span>
+              <span className="text-13 text-secondary">Directors</span>
               <div
                 className="flex h-9 items-center truncate rounded-md border border-subtle bg-layer-1 px-3 text-13 text-secondary"
                 title="Set in Settings, Directors"
               >
                 {!globalTeam
                   ? "Comes from the teamspace"
-                  : globalTeam.director_id
-                    ? (getUserDetails(globalTeam.director_id)?.display_name ?? "Director")
+                  : globalTeam.director_ids.length > 0
+                    ? globalTeam.director_ids
+                        .map((directorId) => getUserDetails(directorId)?.display_name ?? "Director")
+                        .join(", ")
                     : "No director yet"}
               </div>
             </div>
           </div>
           <p className="text-11 text-tertiary">
-            Members are scored with the selected KPI template. The lead rates members and the director, set in Settings,
-            Directors, rates the lead.
+            Members are scored with the selected KPI template. The leads rate members and the directors, set in
+            Settings, Directors, rate the leads.
           </p>
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-subtle px-5 py-4">

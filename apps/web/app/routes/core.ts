@@ -111,6 +111,10 @@ export const coreRoutes: RouteConfigEntry[] = [
             ":workspaceSlug/profile/:userId/activity",
             "./(all)/[workspaceSlug]/(projects)/profile/[userId]/activity/page.tsx"
           ),
+          route(
+            ":workspaceSlug/profile/:userId/overdue",
+            "./(all)/[workspaceSlug]/(projects)/profile/[userId]/overdue/page.tsx"
+          ),
         ]),
 
         // Stickies

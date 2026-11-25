@@ -41,8 +41,8 @@ export type TMyTeamspaces = {
       name: string;
       project: { id: string; name: string; identifier: string };
       your_roles: ("lead" | "director" | "member")[];
-      lead: TTeamspacePerson;
-      director: TTeamspacePerson;
+      leads: NonNullable<TTeamspacePerson>[];
+      directors: NonNullable<TTeamspacePerson>[];
       member_count: number;
       kpi_template: string;
     }[];

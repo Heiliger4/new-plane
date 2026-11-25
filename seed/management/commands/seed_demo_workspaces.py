@@ -309,14 +309,15 @@ class Command(DemoPerformanceMixin, BaseCommand):
         for person_key, department in spec["directs"].items():
             team = GlobalTeam.objects.get(workspace=workspace, name__iexact=department)
             director = self.users[person_key]
-            if team.director_id is None:
+            current = {str(user_id) for user_id in team.directors.values_list("id", flat=True)}
+            if str(director.id) not in current:
                 self.api(
                     self.owner,
                     "patch",
                     f"workspaces/{slug}/kpi/directors/{team.id}/",
-                    {"director_id": str(director.id)},
+                    {"director_ids": sorted(current | {str(director.id)})},
                 )
-            self.track("Director", team.director_id is None)
+            self.track("Director", str(director.id) not in current)
         return workspace
 
     def seed_person(self, workspace, first_name, last_name, department, role_key):

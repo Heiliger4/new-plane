@@ -311,6 +311,7 @@ def project_overview(user, workspace):
                 "identifier": project.identifier,
                 "logo_props": project.logo_props,
                 "project_lead_id": str(project.project_lead_id) if project.project_lead_id else None,
+                "project_lead_ids": ids_of(project.project_leads.all()),
                 "cycles_enabled": project.cycle_view,
                 "modules_enabled": project.module_view,
                 "status": health(project_stats),
@@ -377,20 +378,49 @@ def project_detail(project):
         "sprints_delivered": sprint_summary(sprints),
         "modules": [serialize_module(module, module_stats.get(module.id)) for module in modules],
         "leads": project_leads(project),
+        # the top of the team structure: always there, empty when nobody holds the role
+        "cto_ids": ids_of(project.ctos.all()),
+        "project_manager_ids": ids_of(project.project_managers.all()),
     }
 
 
+def ids_of(people):
+    """User ids as strings, sorted, from a queryset or list of users."""
+    return sorted(str(person.pk) for person in people)
+
+
+def lead_ids_by_team(team_ids):
+    """{team id: its leads' ids (as strings)}, in one query."""
+    leads = defaultdict(set)
+    for team_id, user_id in ProjectTeam.leads.through.objects.filter(projectteam_id__in=list(team_ids)).values_list(
+        "projectteam_id", "user_id"
+    ):
+        leads[team_id].add(str(user_id))
+    return leads
+
+
 def project_leads(project):
-    """The project lead, then the lead of each of the project's teamspaces that appears on the dashboard."""
-    leads = [{"key": "project", "title": "Project lead", "member_id": project.project_lead_id}]
-    for team in (
+    """
+    The project leads, the CTOs and Project Managers when the project has them, then the leads of each of the
+    project's teamspaces that appear on the dashboard. Every role can hold several people.
+    """
+    leads = [{"key": "project", "title": "Project lead", "member_ids": ids_of(project.project_leads.all())}]
+    ctos = ids_of(project.ctos.all())
+    if ctos:
+        leads.append({"key": "cto", "title": "CTO", "member_ids": ctos})
+    managers = ids_of(project.project_managers.all())
+    if managers:
+        leads.append({"key": "project_manager", "title": "Project Manager", "member_ids": managers})
+    teams = list(
         ProjectTeam.objects.filter(project=project, global_team__appear_on_dashboard=True)
         .select_related("global_team")
         .order_by("global_team__sort_order", "name")
-    ):
-        leads.append({"key": str(team.id), "title": f"{team.name} lead", "member_id": team.lead_id})
-    # a role with nobody in it is listed with no member
-    return [{**lead, "member_id": str(lead["member_id"]) if lead["member_id"] else None} for lead in leads]
+    )
+    team_leads = lead_ids_by_team(team.id for team in teams)
+    for team in teams:
+        leads.append({"key": str(team.id), "title": f"{team.name} lead", "member_ids": sorted(team_leads[team.id])})
+    # a role with nobody in it is listed with no members
+    return leads
 
 
 def serialize_work_item(item):
@@ -607,6 +637,23 @@ def member_roles(workspace, member_ids):
     return result
 
 
+def workspace_role_names(workspace, member_ids):
+    """The workspace role each member holds (e.g. Admin, Director, C-Suite), and Super Admin for instance admins."""
+    from plane.utils.permissions.access import effective_role, ensure_roles, super_admin_ids
+
+    roles_by_key = {role.key: role for role in ensure_roles(workspace.id)}
+    super_admins = {str(user_id) for user_id in super_admin_ids()}
+    result = {}
+    for member in WorkspaceMember.objects.filter(
+        workspace=workspace, member_id__in=member_ids, is_active=True
+    ).select_related("custom_role"):
+        role = effective_role(member, roles_by_key)
+        result[member.member_id] = (
+            "Super Admin" if str(member.member_id) in super_admins else (role.name if role else "")
+        )
+    return result
+
+
 def teamspace_summary(team, member_ids=None):
     """A teamspace with its lead, members and each person's work in the teamspace's project."""
     member_ids = team_member_ids(team) if member_ids is None else member_ids
@@ -622,10 +669,11 @@ def teamspace_summary(team, member_ids=None):
         outer="issue_id",
     )
     titles = member_roles(team.workspace, member_ids)
+    leads = lead_ids_by_team([team.id])[team.id]
     members = [
         {
             "member_id": str(member_id),
-            "is_lead": member_id == team.lead_id,
+            "is_lead": str(member_id) in leads,
             "role": titles.get(member_id, ""),
             "stats": per_member.get(member_id) or empty_stats(),
         }
@@ -639,6 +687,7 @@ def teamspace_summary(team, member_ids=None):
         "project_id": str(team.project_id),
         "project_name": team.project.name,
         "lead_id": str(team.lead_id) if team.lead_id else None,
+        "lead_ids": sorted(leads),
         "member_ids": [str(member_id) for member_id in member_ids],
         "members": members,
         "stats": single_stats(items) if member_ids else empty_stats(),
@@ -656,6 +705,20 @@ def workspace_role_member_ids(workspace):
             workspace=workspace, is_active=True, member__is_bot=False
         ).select_related("custom_role")
         if (role := effective_role(member, roles_by_key)) is not None and role.key == "member"
+    ]
+
+
+def management_member_ids(workspace):
+    """Active people above the Member role: admins, the C-Suite, directors and other named roles (not guests)."""
+    from plane.utils.permissions.access import effective_role, ensure_roles
+
+    roles_by_key = {role.key: role for role in ensure_roles(workspace.id)}
+    return [
+        member.member_id
+        for member in WorkspaceMember.objects.filter(
+            workspace=workspace, is_active=True, member__is_bot=False, role__gt=5
+        ).select_related("custom_role")
+        if (role := effective_role(member, roles_by_key)) is None or role.key != "member"
     ]
 
 
@@ -704,14 +767,18 @@ def people_overview(user, workspace, member_ids=None):
             str(project_id), {"project_id": str(project_id), "project_name": project_name, "stats": empty_stats()}
         )
     teams_by_member = defaultdict(list)
-    for member_id, team_id, team_name, lead_id, team_project_id in ProjectTeamMember.objects.filter(
-        team__in=visible_teamspaces(user, workspace)
-    ).values_list("member_id", "team_id", "team__name", "team__lead_id", "team__project_id"):
+    team_rows = list(
+        ProjectTeamMember.objects.filter(team__in=visible_teamspaces(user, workspace)).values_list(
+            "member_id", "team_id", "team__name", "team__project_id"
+        )
+    )
+    team_leads = lead_ids_by_team({team_id for _, team_id, _, _ in team_rows})
+    for member_id, team_id, team_name, team_project_id in team_rows:
         teams_by_member[member_id].append(
             {
                 "id": str(team_id),
                 "name": team_name,
-                "is_lead": member_id == lead_id,
+                "is_lead": str(member_id) in team_leads[team_id],
                 "project_id": str(team_project_id),
             }
         )
@@ -724,6 +791,7 @@ def people_overview(user, workspace, member_ids=None):
     }
     everyone = set(workspace_members.values_list("member_id", flat=True)) | {pid for pid in totals if pid}
     titles = member_roles(workspace, list(everyone))
+    role_names = workspace_role_names(workspace, list(everyone))
     # names come with the rows, so people who joined after the page loaded its member list still show by name
     users = {user.id: user for user in User.objects.filter(id__in=everyone).select_related("avatar_asset")}
     people = [
@@ -732,6 +800,8 @@ def people_overview(user, workspace, member_ids=None):
             "display_name": users[member_id].display_name if member_id in users else "",
             "avatar_url": users[member_id].avatar_url if member_id in users else None,
             "role": titles.get(member_id, ""),
+            # their workspace role (Admin, Director, C-Suite, Super Admin...), shown for the management
+            "workspace_role": role_names.get(member_id, ""),
             "stats": totals.get(member_id) or empty_stats(),
             "projects": sorted(
                 projects_by_member[member_id].values(),
@@ -856,6 +926,7 @@ def sprint_workload(team, cycle, viewer=None):
         else {}
     )
     people = []
+    leads = lead_ids_by_team([team.id])[team.id]
     for member_id in member_ids:
         row = by_member.get(member_id) or {}
         assigned = row.get("assigned", 0)
@@ -863,7 +934,7 @@ def sprint_workload(team, cycle, viewer=None):
         people.append(
             {
                 "member_id": str(member_id),
-                "is_lead": member_id == team.lead_id,
+                "is_lead": str(member_id) in leads,
                 "role": titles.get(member_id, ""),
                 "assigned": assigned,
                 "completed": completed,
@@ -876,7 +947,12 @@ def sprint_workload(team, cycle, viewer=None):
     people.sort(key=lambda person: (not person["is_lead"], -person["assigned"]))
     team_items = in_sprint.filter(id__in=assigned_to(member_ids))
     return {
-        "team": {"id": str(team.id), "name": team.name, "lead_id": str(team.lead_id) if team.lead_id else None},
+        "team": {
+            "id": str(team.id),
+            "name": team.name,
+            "lead_id": str(team.lead_id) if team.lead_id else None,
+            "lead_ids": sorted(leads),
+        },
         "sprint": serialize_cycle(cycle, None),
         "members": people,
         "team_stats": single_stats(team_items),

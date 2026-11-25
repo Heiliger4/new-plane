@@ -9,6 +9,7 @@ from .base import BaseSerializer, DynamicBaseSerializer
 from django.db.models import Max
 from plane.app.serializers.workspace import WorkspaceLiteSerializer
 from plane.app.serializers.user import UserLiteSerializer, UserAdminLiteSerializer
+from plane.utils.project_roles import PROJECT_ROLE_MIRRORS, PROJECT_ROLES, set_project_people
 from plane.db.models import (
     StateGroup,
     Project,
@@ -86,6 +87,41 @@ class ProjectSerializer(BaseSerializer):
             raise serializers.ValidationError(f"List every state group once: {', '.join(groups)}.")
         return value
 
+    def _project_members(self, people):
+        """Everyone in a project role is a member of the project (only checked once the project exists)."""
+        if self.instance is None or not people:
+            return people
+        member_ids = {
+            str(member_id)
+            for member_id in ProjectMember.objects.filter(
+                project=self.instance, member__in=people, is_active=True
+            ).values_list("member_id", flat=True)
+        }
+        if any(str(person.pk) not in member_ids for person in people):
+            raise serializers.ValidationError("Pick people who are members of this project.")
+        return people
+
+    def validate_project_leads(self, people):
+        return self._project_members(people)
+
+    def validate_ctos(self, people):
+        return self._project_members(people)
+
+    def validate_project_managers(self, people):
+        return self._project_members(people)
+
+    def validate_default_assignees(self, people):
+        return self._project_members(people)
+
+    def _set_roles(self, project, roles, singles):
+        """The role lists given; a single project lead / default assignee (older screens, the API) sets its list."""
+        for role in PROJECT_ROLES:
+            if role in roles:
+                set_project_people(project, role, roles[role])
+        for role, single in PROJECT_ROLE_MIRRORS.items():
+            if role not in roles and single in singles:
+                set_project_people(project, role, [singles[single]] if singles[single] else [])
+
     def validate(self, data):
         # Validate description content for security
         if "description_html" in data and data["description_html"]:
@@ -101,11 +137,25 @@ class ProjectSerializer(BaseSerializer):
 
     def create(self, validated_data):
         workspace_id = self.context["workspace_id"]
+        roles = {role: validated_data.pop(role) for role in PROJECT_ROLES if role in validated_data}
+        singles = {
+            single: validated_data.get(single) for single in PROJECT_ROLE_MIRRORS.values() if single in validated_data
+        }
 
         project = Project.objects.create(**validated_data, workspace_id=workspace_id)
 
         ProjectIdentifier.objects.create(name=project.identifier, project=project, workspace_id=workspace_id)
+        self._set_roles(project, roles, singles)
 
+        return project
+
+    def update(self, instance, validated_data):
+        roles = {role: validated_data.pop(role) for role in PROJECT_ROLES if role in validated_data}
+        singles = {
+            single: validated_data.get(single) for single in PROJECT_ROLE_MIRRORS.values() if single in validated_data
+        }
+        project = super().update(instance, validated_data)
+        self._set_roles(project, roles, singles)
         return project
 
 

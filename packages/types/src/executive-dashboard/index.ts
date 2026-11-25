@@ -46,6 +46,7 @@ export interface IDashboardProjectCard {
   identifier: string;
   logo_props: Record<string, unknown>;
   project_lead_id: string | null;
+  project_lead_ids: string[];
   cycles_enabled: boolean;
   modules_enabled: boolean;
   status: TDashboardProjectStatus;
@@ -80,8 +81,11 @@ export interface IDashboardProjectDetail {
   sprints: IDashboardSprint[];
   sprints_delivered: IDashboardSprintsDelivered;
   modules: IDashboardModule[];
-  /** the project lead, then the lead of each teamspace on the dashboard */
+  /** the project leads, then the leads of each teamspace on the dashboard */
   leads: IDashboardLead[];
+  /** the top of the team structure; empty when nobody holds the role */
+  cto_ids: string[];
+  project_manager_ids: string[];
 }
 
 /** A lead role in a project and the person in it, if any */
@@ -89,7 +93,8 @@ export interface IDashboardLead {
   /** "project" for the project lead, else the project teamspace's id */
   key: string;
   title: string;
-  member_id: string | null;
+  /** everyone in the role (empty when nobody is) */
+  member_ids: string[];
 }
 
 export interface IDashboardWorkItem {
@@ -130,8 +135,9 @@ export interface IDashboardTeamspace {
   project_id: string;
   project_name: string;
   lead_id: string | null;
+  lead_ids: string[];
   member_ids: string[];
-  /** lead first; each person's work in the teamspace's project */
+  /** leads first; each person's work in the teamspace's project */
   members: { member_id: string; is_lead: boolean; role: string; stats: IDashboardStats }[];
   stats: IDashboardStats;
 }
@@ -156,7 +162,7 @@ export interface IDashboardWorkloadRow {
 }
 
 export interface IDashboardWorkload {
-  team: { id: string; name: string; lead_id: string | null };
+  team: { id: string; name: string; lead_id: string | null; lead_ids: string[] };
   sprint: IDashboardSprint;
   members: IDashboardWorkloadRow[];
   team_stats: IDashboardStats;
@@ -168,6 +174,8 @@ export interface IDashboardPerson {
   display_name: string;
   avatar_url: string | null;
   role: string;
+  /** their workspace role (Admin, Director, C-Suite, Super Admin...) */
+  workspace_role?: string;
   stats: IDashboardStats;
   projects: { project_id: string; project_name: string; stats: IDashboardStats }[];
   teamspaces: { id: string; name: string; is_lead: boolean; project_id: string }[];

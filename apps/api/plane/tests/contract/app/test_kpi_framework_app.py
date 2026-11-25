@@ -120,8 +120,10 @@ def people(db, workspace, project):
 
 @pytest.fixture
 def global_team(db, workspace, people):
-    # the director is set on the global teamspace, for every project
-    return GlobalTeam.objects.create(workspace=workspace, name="Core API", director=people["director"])
+    # directors are set on the global teamspace, for every project
+    global_team = GlobalTeam.objects.create(workspace=workspace, name="Core API")
+    global_team.directors.add(people["director"])
+    return global_team
 
 
 @pytest.fixture
@@ -228,14 +230,14 @@ class TestTeamspaceSettings:
     @pytest.mark.django_db
     def test_admin_selects_template_but_not_the_director(self, session_client, workspace, project, team, people):
         url = f"/api/workspaces/{workspace.slug}/projects/{project.id}/teams/{team.id}/"
-        director_id = str(team.director_id) if team.director_id else None
+        director_ids = sorted(str(user_id) for user_id in team.directors.values_list("id", flat=True))
         response = session_client.patch(
-            url, {"kpi_template_key": "development", "director_id": str(people["director2"].id)}, format="json"
+            url, {"kpi_template_key": "development", "director_ids": [str(people["director2"].id)]}, format="json"
         )
         assert response.status_code == status.HTTP_200_OK
         assert response.data["kpi_template_key"] == "development"
-        # the director is only assigned in Settings, Directors
-        assert response.data["director_id"] == director_id
+        # directors are only assigned in Settings, Directors
+        assert response.data["director_ids"] == director_ids
 
     @pytest.mark.django_db
     def test_unknown_and_placeholder_templates_are_rejected(self, session_client, workspace, project, team):
@@ -309,6 +311,9 @@ class TestRatings:
     def test_scores_are_any_percentage_from_0_to_100(self, workspace, project, team, people):
         client = client_for(people["lead"])
         for score, expected in ((75, 201), (0, 201), (100, 201), (101, 400), (-1, 400), ("80", 400), (79.5, 400)):
+            # the first rating in a cycle stands, so each valid score is tried as a fresh first rating
+            if expected == 201:
+                KPIMemberRating.objects.filter(ratee=people["dev1"]).delete()
             response = client.post(
                 ratings_url(workspace, project, team),
                 {"ratings": [{"member_id": str(people["dev1"].id), "dimension_key": "collaboration", "score": score}]},
@@ -628,19 +633,23 @@ class TestWorkspaceCatalog:
         assert "communication" in [item["key"] for item in panel["rating_dimensions"]]
 
 
+def directors_of(team):
+    return {str(user_id) for user_id in team.directors.values_list("id", flat=True)}
+
+
 @pytest.mark.contract
 class TestDirectors:
     @pytest.mark.django_db
     def test_admin_lists_and_assigns_directors(
         self, session_client, workspace, project, team, people, global_team, create_user
     ):
-        assert team.director_id == people["director"].id
-        # a second project using the same global teamspace
+        assert directors_of(team) == {str(people["director"].id)}
+        # a second project using the same global teamspace starts with its directors
         other_project = Project.objects.create(
             name="Second", identifier="SEC", workspace=workspace, created_by=create_user, teamspace_view=True
         )
         other = ProjectTeam.objects.create(project=other_project, global_team=global_team, name="Core API")
-        assert other.director_id == people["director"].id
+        assert directors_of(other) == {str(people["director"].id)}
 
         url = kpi_url(workspace, "directors/")
         response = session_client.get(url)
@@ -648,32 +657,54 @@ class TestDirectors:
         assert {str(people["director"].id), str(people["director2"].id)} <= set(response.data["eligible_director_ids"])
         assert str(people["other"].id) not in response.data["eligible_director_ids"]
         row = next(item for item in response.data["teams"] if item["id"] == str(global_team.id))
-        assert row["director_id"] == str(people["director"].id)
+        assert row["director_ids"] == [str(people["director"].id)]
         assert {item["team_id"] for item in row["projects"]} == {str(team.id), str(other.id)}
 
-        # one director for the global teamspace, in every project
-        response = session_client.patch(
-            f"{url}{global_team.id}/", {"director_id": str(people["director2"].id)}, format="json"
-        )
+        # several directors for the global teamspace, in every project
+        both = sorted([str(people["director"].id), str(people["director2"].id)])
+        response = session_client.patch(f"{url}{global_team.id}/", {"director_ids": both}, format="json")
         assert response.status_code == status.HTTP_200_OK
-        assert response.data["director_id"] == str(people["director2"].id)
+        assert response.data["director_ids"] == both
         for item in (global_team, team, other):
-            item.refresh_from_db()
-            assert item.director_id == people["director2"].id
+            assert directors_of(item) == set(both)
 
+        # only people whose role rates team leads
         response = session_client.patch(
-            f"{url}{global_team.id}/", {"director_id": str(people["other"].id)}, format="json"
+            f"{url}{global_team.id}/", {"director_ids": [*both, str(people["other"].id)]}, format="json"
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert directors_of(global_team) == set(both)
 
-        assert session_client.patch(f"{url}{global_team.id}/", {"director_id": None}, format="json").status_code == 200
+        assert session_client.patch(f"{url}{global_team.id}/", {"director_ids": []}, format="json").status_code == 200
         for item in (global_team, team, other):
-            item.refresh_from_db()
-            assert item.director_id is None
+            assert directors_of(item) == set()
+
+    @pytest.mark.django_db
+    def test_someone_moved_off_the_director_role_stops_directing(
+        self, session_client, workspace, team, people, global_team
+    ):
+        url = kpi_url(workspace, f"directors/{global_team.id}/")
+        both = sorted([str(people["director"].id), str(people["director2"].id)])
+        assert session_client.patch(url, {"director_ids": both}, format="json").status_code == 200
+        # made a Member in Settings, Members: they can no longer rate leads, so they leave every teamspace
+        member = WorkspaceMember.objects.get(workspace=workspace, member=people["director2"])
+        response = session_client.patch(
+            f"/api/workspaces/{workspace.slug}/members/{member.id}/", {"role": 15}, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        for item in (global_team, team):
+            assert directors_of(item) == {str(people["director"].id)}
+
+    @pytest.mark.django_db
+    def test_the_single_director_form_is_still_understood(self, session_client, workspace, people, global_team):
+        url = kpi_url(workspace, f"directors/{global_team.id}/")
+        response = session_client.patch(url, {"director_id": str(people["director2"].id)}, format="json")
+        assert response.status_code == 200 and response.data["director_ids"] == [str(people["director2"].id)]
+        assert session_client.patch(url, {"director_id": None}, format="json").data["director_ids"] == []
 
     @pytest.mark.django_db
     def test_directors_are_admins_and_manage_every_teamspace(self, workspace, team, people, global_team):
-        # Director is an Admin-based role: directors see every global teamspace and may assign its director
+        # Director is an Admin-based role: directors see every global teamspace and may assign its directors
         client = client_for(people["director"])
         response = client.get(kpi_url(workspace, "directors/"))
         assert response.data["can_assign"] is True
@@ -681,7 +712,7 @@ class TestDirectors:
         assert [item["id"] for item in response.data["directed_teams"]] == [str(team.id)]
         response = client.patch(
             kpi_url(workspace, f"directors/{global_team.id}/"),
-            {"director_id": str(people["director2"].id)},
+            {"director_ids": [str(people["director2"].id)]},
             format="json",
         )
         assert response.status_code == status.HTTP_200_OK
@@ -696,19 +727,17 @@ class TestDirectors:
         assert panel["evaluator_role"] is None
 
     @pytest.mark.django_db
-    def test_a_director_directs_one_teamspace_and_never_the_ceo(self, session_client, workspace, people, global_team):
+    def test_one_person_directs_several_teamspaces_but_never_the_ceo(
+        self, session_client, workspace, people, global_team
+    ):
         url = kpi_url(workspace, "directors/")
         dba = GlobalTeam.objects.create(workspace=workspace, name="DBA")
-        # people["director"] already directs Core API
-        response = session_client.patch(f"{url}{dba.id}/", {"director_id": str(people["director"].id)}, format="json")
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert "already directs Core API" in response.data["error"]
-        assert (
-            session_client.patch(
-                f"{url}{dba.id}/", {"director_id": str(people["director2"].id)}, format="json"
-            ).status_code
-            == 200
+        # people["director"] already directs Core API, and can direct DBA too
+        response = session_client.patch(
+            f"{url}{dba.id}/", {"director_ids": [str(people["director"].id)]}, format="json"
         )
+        assert response.status_code == status.HTTP_200_OK
+        assert directors_of(dba) == directors_of(global_team) == {str(people["director"].id)}
 
         # the C-Suite is never offered nor accepted
         ceo_role = next(role for role in ensure_roles(workspace.id) if role.key == "ceo")
@@ -717,19 +746,35 @@ class TestDirectors:
         data = session_client.get(url).data
         assert str(ceo.id) not in data["eligible_director_ids"] and str(ceo.id) in data["ceo_ids"]
         design = GlobalTeam.objects.create(workspace=workspace, name="Design")
-        response = session_client.patch(f"{url}{design.id}/", {"director_id": str(ceo.id)}, format="json")
+        response = session_client.patch(f"{url}{design.id}/", {"director_ids": [str(ceo.id)]}, format="json")
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data["error"] == "C-Suite members can't be directors."
 
     @pytest.mark.django_db
-    def test_assignments_from_before_the_rules_do_not_block_edits(self, session_client, workspace, people, global_team):
-        # people["director"] directs two teamspaces, set before the rule
-        dba = GlobalTeam.objects.create(workspace=workspace, name="DBA", director=people["director"])
-        url = kpi_url(workspace, "directors/")
-        # keeping them is fine; only a newly picked director is checked
-        response = session_client.patch(f"{url}{dba.id}/", {"director_id": str(people["director"].id)}, format="json")
-        assert response.status_code == status.HTTP_200_OK
-        assert session_client.patch(f"{url}{dba.id}/", {"director_id": None}, format="json").status_code == 200
+    def test_the_first_director_rating_of_the_lead_stands_for_its_cycle(
+        self, session_client, workspace, project, team, people, global_team
+    ):
+        both = [str(people["director"].id), str(people["director2"].id)]
+        session_client.patch(kpi_url(workspace, f"directors/{global_team.id}/"), {"director_ids": both}, format="json")
+        url = ratings_url(workspace, project, team)
+        panel = client_for(people["director"]).get(url).data
+        key = panel["rating_dimensions"][0]["key"]
+        rating = {"ratings": [{"member_id": str(team.lead_id), "dimension_key": key, "score": 80}]}
+
+        assert client_for(people["director"]).post(url, rating, format="json").status_code == 201
+        # the other director can't replace it this cycle, and neither can the first
+        for director in ("director2", "director"):
+            refused = client_for(people[director]).post(
+                url, {"ratings": [{**rating["ratings"][0], "score": 40}]}, format="json"
+            )
+            assert refused.status_code == status.HTTP_409_CONFLICT
+            assert "already rated" in refused.data["error"] and "next rating opens on" in refused.data["error"]
+        lead_row = next(row for row in client_for(people["director2"]).get(url).data["members"] if row["is_lead"])
+        assert lead_row["ratings"][key]["score"] == 80 and lead_row["ratings"][key]["locked"] is True
+
+        # once the cycle is over, a director rates again
+        KPIMemberRating.objects.filter(team=team).update(rated_at=timezone.now() - timedelta(days=16))
+        assert client_for(people["director2"]).post(url, rating, format="json").status_code == 201
 
 
 @pytest.mark.contract

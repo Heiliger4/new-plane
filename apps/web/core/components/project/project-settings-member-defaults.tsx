@@ -1,13 +1,10 @@
 import type { ReactNode } from "react";
-import { useEffect } from "react";
 import { observer } from "mobx-react";
-import { Controller, useForm } from "react-hook-form";
 import useSWR from "swr";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import type { IProject, IUserLite, IWorkspace } from "@plane/types";
 import { Loader, ToggleSwitch } from "@plane/ui";
 // constants
 import { PROJECT_DETAILS } from "@plane/constants";
@@ -17,12 +14,16 @@ import { useProject } from "@/hooks/store/use-project";
 import { useProjectTeamspace } from "@/hooks/store/use-project-teamspace";
 import { useUserPermissions } from "@/hooks/store/user";
 // local imports
-import { MemberSelect } from "./member-select";
+import { MembersSelect } from "./member-select";
 
-const defaultValues: Partial<IProject> = {
-  project_lead: null,
-  default_assignee: null,
-};
+/** Project roles; each can hold several of the project's members. */
+const PROJECT_ROLES = [
+  { key: "project_leads", title: "Project Leads", description: "Lead the project." },
+  { key: "ctos", title: "CTO", description: "The project's chief technology officers." },
+  { key: "project_managers", title: "Project Managers", description: "Manage the project." },
+] as const;
+
+type TRoleKey = (typeof PROJECT_ROLES)[number]["key"] | "default_assignees";
 
 type TDefaultSettingItemProps = {
   title: string;
@@ -60,9 +61,9 @@ const TeamspaceLeads = observer(function TeamspaceLeads(props: TTeamspaceLeadsPr
     .map((teamspaceId) => getTeamspaceById(teamspaceId))
     .filter((teamspace) => teamspace?.appear_on_dashboard);
 
-  const handleLeadChange = async (teamspaceId: string, leadId: string) => {
+  const handleLeadChange = async (teamspaceId: string, leadIds: string[]) => {
     try {
-      await updateTeamspace(workspaceSlug, projectId, teamspaceId, { lead_id: leadId === "none" ? null : leadId });
+      await updateTeamspace(workspaceSlug, projectId, teamspaceId, { lead_ids: leadIds });
     } catch {
       setToast({ type: TOAST_TYPE.ERROR, title: "Error!", message: "The lead could not be updated." });
     }
@@ -73,12 +74,12 @@ const TeamspaceLeads = observer(function TeamspaceLeads(props: TTeamspaceLeadsPr
       teamspace && (
         <DefaultSettingItem
           key={teamspace.id}
-          title={`${teamspace.name} Lead`}
-          description={`Leads the ${teamspace.name} teamspace.`}
+          title={`${teamspace.name} Leads`}
+          description={`Lead the ${teamspace.name} teamspace.`}
         >
-          <MemberSelect
-            value={teamspace.lead_id}
-            onChange={(val: string) => void handleLeadChange(teamspace.id, val)}
+          <MembersSelect
+            value={teamspace.lead_ids}
+            onChange={(val) => void handleLeadChange(teamspace.id, val)}
             isDisabled={!isAdmin}
             memberIds={teamspace.member_ids.filter((memberId) => !isDirector(memberId))}
           />
@@ -109,46 +110,15 @@ export const ProjectSettingsMemberDefaults = observer(function ProjectSettingsMe
     workspaceSlug,
     currentProjectDetails?.id
   );
-  // form info
-  const { reset, control } = useForm<IProject>({ defaultValues });
-  // fetching user members
   useSWR(
     workspaceSlug && projectId ? PROJECT_DETAILS(workspaceSlug, projectId) : null,
     workspaceSlug && projectId ? () => fetchProjectDetails(workspaceSlug, projectId) : null
   );
 
-  useEffect(() => {
-    if (!currentProjectDetails) return;
-
-    reset({
-      ...currentProjectDetails,
-      default_assignee:
-        (currentProjectDetails.default_assignee as IUserLite)?.id ?? currentProjectDetails.default_assignee,
-      project_lead: (currentProjectDetails.project_lead as IUserLite)?.id ?? currentProjectDetails.project_lead,
-      workspace: (currentProjectDetails.workspace as IWorkspace).id,
-    });
-  }, [currentProjectDetails, reset]);
-
-  const submitChanges = async (formData: Partial<IProject>) => {
+  const setRole = async (role: TRoleKey, people: string[]) => {
     if (!workspaceSlug || !projectId) return;
-
-    reset({
-      ...currentProjectDetails,
-      default_assignee:
-        (currentProjectDetails?.default_assignee as IUserLite)?.id ?? currentProjectDetails?.default_assignee,
-      project_lead: (currentProjectDetails?.project_lead as IUserLite)?.id ?? currentProjectDetails?.project_lead,
-      ...formData,
-    });
-
     try {
-      await updateProject(workspaceSlug, projectId, {
-        default_assignee:
-          formData.default_assignee === "none"
-            ? null
-            : (formData.default_assignee ?? currentProjectDetails?.default_assignee),
-        project_lead:
-          formData.project_lead === "none" ? null : (formData.project_lead ?? currentProjectDetails?.project_lead),
-      });
+      await updateProject(workspaceSlug, projectId, { [role]: people });
       setToast({
         title: `${t("success")}!`,
         type: TOAST_TYPE.SUCCESS,
@@ -156,8 +126,22 @@ export const ProjectSettingsMemberDefaults = observer(function ProjectSettingsMe
       });
     } catch (err) {
       console.error(err);
+      setToast({ type: TOAST_TYPE.ERROR, title: "Error!", message: "The people could not be updated." });
     }
   };
+
+  const rolePicker = (role: TRoleKey) =>
+    currentProjectDetails ? (
+      <MembersSelect
+        value={currentProjectDetails[role] ?? []}
+        onChange={(people) => void setRole(role, people)}
+        isDisabled={!isAdmin}
+      />
+    ) : (
+      <Loader className="h-9 w-full">
+        <Loader.Item width="100%" height="100%" />
+      </Loader>
+    );
 
   const toggleGuestViewAllIssues = async (value: boolean) => {
     if (!workspaceSlug || !projectId) return;
@@ -178,50 +162,16 @@ export const ProjectSettingsMemberDefaults = observer(function ProjectSettingsMe
 
   return (
     <div className="my-6 flex flex-col gap-y-6">
-      <DefaultSettingItem title="Project Lead" description="Leads the project.">
-        {currentProjectDetails ? (
-          <Controller
-            control={control}
-            name="project_lead"
-            render={({ field: { value } }) => (
-              <MemberSelect
-                value={value}
-                onChange={(val: string) => {
-                  submitChanges({ project_lead: val });
-                }}
-                isDisabled={!isAdmin}
-              />
-            )}
-          />
-        ) : (
-          <Loader className="h-9 w-full">
-            <Loader.Item width="100%" height="100%" />
-          </Loader>
-        )}
-      </DefaultSettingItem>
+      {PROJECT_ROLES.map((role) => (
+        <DefaultSettingItem key={role.key} title={role.title} description={role.description}>
+          {rolePicker(role.key)}
+        </DefaultSettingItem>
+      ))}
       {currentProjectDetails?.teamspace_view && (
         <TeamspaceLeads workspaceSlug={workspaceSlug} projectId={projectId} isAdmin={isAdmin} />
       )}
-      <DefaultSettingItem title="Default Assignee" description="New work items go to them.">
-        {currentProjectDetails ? (
-          <Controller
-            control={control}
-            name="default_assignee"
-            render={({ field: { value } }) => (
-              <MemberSelect
-                value={value}
-                onChange={(val: string) => {
-                  submitChanges({ default_assignee: val });
-                }}
-                isDisabled={!isAdmin}
-              />
-            )}
-          />
-        ) : (
-          <Loader className="h-9 w-full">
-            <Loader.Item width="100%" height="100%" />
-          </Loader>
-        )}
+      <DefaultSettingItem title="Default Assignees" description="New work items go to them.">
+        {rolePicker("default_assignees")}
       </DefaultSettingItem>
       {currentProjectDetails && (
         <DefaultSettingItem title="Guest access" description="Guests can view all work items.">
