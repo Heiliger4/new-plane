@@ -4,6 +4,9 @@ Every role can hold several people. For code that reads one person, the project 
 lead fields hold the first of their list, kept in step here: always set these roles through these helpers.
 """
 
+# Python imports
+from uuid import UUID
+
 # Django imports
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.contrib.postgres.fields import ArrayField
@@ -29,7 +32,8 @@ def set_project_people(project, role, people):
     getattr(project, role).set(ids)
     mirror = PROJECT_ROLE_MIRRORS.get(role)
     if mirror:
-        first = ids[0] if ids else None
+        # an id, not text: code compares it with other ids (e.g. "is the lead the creator?")
+        first = UUID(ids[0]) if ids else None
         Project.objects.filter(pk=project.pk).update(**{f"{mirror}_id": first})
         setattr(project, f"{mirror}_id", first)
 
@@ -59,7 +63,7 @@ def set_team_leads(team, people):
     """Put exactly `people` as a teamspace's leads (keeping `lead` on the first)."""
     ids = _ids(people)
     team.leads.set(ids)
-    first = ids[0] if ids else None
+    first = UUID(ids[0]) if ids else None
     ProjectTeam.objects.filter(pk=team.pk).update(lead_id=first)
     team.lead_id = first
 
