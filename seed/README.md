@@ -19,7 +19,6 @@ for the app itself. Anything after the subcommand is passed on to the command.
 ./seed/run.sh eaglelion                    # the EagleLion dataset
 ./seed/run.sh scenarios --project NFLX     # sample work for one project; --clear removes it again
 ./seed/run.sh activity --workspace SLUG    # sample activity log entries; --clear removes them again
-./seed/run.sh attention --workspace SLUG   # projects with every kind of "Needs your attention" item; --clear too
 ./seed/run.sh pictures [--all]             # profile pictures for people without one (--all: replace drawn ones too)
 ./seed/run.sh dummy                        # random demo data; asks for the workspace and counts
 ./seed/run.sh workspace SLUG               # the starter project, for a workspace created without the seed app
@@ -56,7 +55,7 @@ what it would remove; `--delete` removes it, after you type `delete` (`--no-inpu
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
 | `workspaces` | the seed workspaces, whole, when everything in them is seed data (else only the seed's untouched projects) |
 | `starter`    | the starter project of every workspace, while nobody has worked in it, and then its bot                    |
-| `scenarios`  | `seed_project_scenarios` samples, in any project, and the `seed_attention` projects                        |
+| `scenarios`  | `seed_project_scenarios` samples, in any project                                                           |
 | `activity`   | `seed_activity_log` samples, in any workspace                                                              |
 | `pictures`   | the portraits, drawn faces and covers a seed gave to anyone                                                |
 | `accounts`   | every seed account, and its row in `seed/credentials.md` (the file goes when no seed account is left)      |
