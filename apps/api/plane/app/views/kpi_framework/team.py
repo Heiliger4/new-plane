@@ -24,7 +24,7 @@ from .. import BaseAPIView
 
 
 def get_team_for_rating(user, slug, project_id, team_id):
-    """The teamspace, if the user may open its KPI panel: project members, its director, or workspace admins."""
+    """The teamspace, if the user may open its KPI panel: project members, its directors, or workspace admins."""
     team = get_object_or_404(
         ProjectTeam.objects.select_related("project"),
         pk=team_id,
@@ -33,7 +33,7 @@ def get_team_for_rating(user, slug, project_id, team_id):
         project__archived_at__isnull=True,
     )
     allowed = (
-        team.director_id == user.id
+        team.directors.filter(pk=user.pk).exists()
         or is_workspace_admin(user, slug)
         or ProjectMember.objects.filter(
             project_id=project_id, member=user, is_active=True, role__gte=ROLE.MEMBER.value
@@ -49,12 +49,23 @@ def team_rating_dimensions(team):
     return template, rating_dimensions(template, version)
 
 
+def rating_in_cycle(rating, now=None):
+    """
+    A teamspace can have several leads and several directors: the first rating of a person in each cycle is the one
+    that counts. Once someone (a lead rating a member, a director rating a lead) has rated them on a dimension, that
+    rating stands until its next rating is due.
+    """
+    now = now or timezone.now()
+    return rating is not None and rating.rated_at > now - timedelta(days=RATING_CADENCE_DAYS)
+
+
 def rating_panel(user, slug, team):
     template, dimensions = team_rating_dimensions(team)
     dimension_keys = [dimension["key"] for dimension in dimensions]
     member_ids = list(ProjectTeamMember.objects.filter(team=team).values_list("member_id", flat=True))
     rateable = set(rateable_member_ids(user, team, member_ids))
     role = evaluator_role(user, team)
+    lead_ids = set(team.leads.values_list("id", flat=True))
     # Ratings are visible to the people who give them and to workspace admins; members see their own
     sees_all = role is not None or is_workspace_admin(user, slug)
 
@@ -80,6 +91,8 @@ def rating_panel(user, slug, team):
                     "rated_at": rating.rated_at,
                     "rated_by": str(rating.rater_id) if rating.rater_id else None,
                     "next_due": (rating.rated_at + timedelta(days=cadence)).date().isoformat(),
+                    # the first rating of a cycle stands: nobody can change it until next_due
+                    "locked": rating_in_cycle(rating),
                 }
                 if rating
                 else None
@@ -87,7 +100,7 @@ def rating_panel(user, slug, team):
         members.append(
             {
                 "member_id": str(member_id),
-                "is_lead": member_id == team.lead_id,
+                "is_lead": member_id in lead_ids,
                 "can_rate": member_id in rateable,
                 "ratings": ratings,
             }
@@ -98,7 +111,8 @@ def rating_panel(user, slug, team):
         "template": {"key": template.key, "name": template.name},
         "evaluator_role": role,
         "lead_id": str(team.lead_id) if team.lead_id else None,
-        "director_id": str(team.director_id) if team.director_id else None,
+        "lead_ids": sorted(str(lead_id) for lead_id in lead_ids),
+        "director_ids": sorted(str(director_id) for director_id in team.directors.values_list("id", flat=True)),
         "rating_dimensions": [
             {
                 "key": dimension["key"],
@@ -132,7 +146,7 @@ class KPITeamRatingEndpoint(BaseAPIView):
             return Response({"error": "You cannot see this teamspace."}, status=status.HTTP_403_FORBIDDEN)
         if evaluator_role(request.user, team) is None:
             return Response(
-                {"error": "Only the teamspace lead or its director can submit ratings."},
+                {"error": "Only the teamspace lead or one of its directors can submit ratings."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -168,6 +182,25 @@ class KPITeamRatingEndpoint(BaseAPIView):
             cleaned[(member_id, key)] = score
 
         now = timezone.now()
+        # the first rating of a person in a cycle is the one that counts (several leads, several directors)
+        labels = {dimension["key"]: dimension["label"] for dimension in dimensions}
+        for (member_id, key), _ in cleaned.items():
+            rating = (
+                KPIMemberRating.objects.filter(team=team, ratee_id=member_id, dimension_key=key)
+                .select_related("rater", "ratee")
+                .order_by("-rated_at")
+                .first()
+            )
+            if rating_in_cycle(rating, now):
+                rater = rating.rater.display_name if rating.rater else "Someone"
+                next_due = (rating.rated_at + timedelta(days=RATING_CADENCE_DAYS)).date().isoformat()
+                return Response(
+                    {
+                        "error": f"{rater} already rated {rating.ratee.display_name} on "
+                        f"{labels.get(key, key)} this cycle; the next rating opens on {next_due}."
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
         with transaction.atomic():
             KPIMemberRating.objects.bulk_create(
                 [

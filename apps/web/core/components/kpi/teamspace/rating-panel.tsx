@@ -14,6 +14,7 @@ import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { getErrorMessage } from "@/components/performance/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
+import { useUser } from "@/hooks/store/user";
 // services
 import { kpiFrameworkService } from "@/services/kpi-framework.service";
 // local imports
@@ -62,6 +63,7 @@ const toneFor = (score: number) =>
 export const TeamspaceKPIRatingPanel = observer(function TeamspaceKPIRatingPanel(props: Props) {
   const { workspaceSlug, projectId, teamspaceId, compact = false, onlyRateable = false } = props;
   const { getUserDetails } = useMember();
+  const { data: currentUser } = useUser();
   const [draft, setDraft] = useState<TDraft>({});
   const [isSaving, setIsSaving] = useState(false);
 
@@ -82,6 +84,8 @@ export const TeamspaceKPIRatingPanel = observer(function TeamspaceKPIRatingPanel
     for (const member of panel.members) {
       if (!member.can_rate) continue;
       for (const dimension of panel.rating_dimensions) {
+        // a director rating of the lead stands for its cycle
+        if (member.ratings[dimension.key]?.locked) continue;
         const score = parseScore(draft[member.member_id]?.[dimension.key]);
         if (score === null) continue;
         if (member.ratings[dimension.key]?.score !== score)
@@ -106,12 +110,8 @@ export const TeamspaceKPIRatingPanel = observer(function TeamspaceKPIRatingPanel
 
   const evaluator = panel.evaluator_role;
   const canRateAnyone = panel.members.some((member) => member.can_rate);
-  const evaluatorName =
-    evaluator === "lead"
-      ? getUserDetails(panel.lead_id ?? "")?.display_name
-      : evaluator === "director"
-        ? getUserDetails(panel.director_id ?? "")?.display_name
-        : undefined;
+  // whoever rates here is the viewer, one of the teamspace's leads or directors
+  const evaluatorName = evaluator ? currentUser?.display_name : undefined;
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -195,16 +195,20 @@ export const TeamspaceKPIRatingPanel = observer(function TeamspaceKPIRatingPanel
                           {dimension.label}
                         </span>
                         <span className="text-11 text-tertiary">
-                          {current
-                            ? `Rated ${renderFormattedDate(current.rated_at)} · due ${renderFormattedDate(current.next_due)}`
-                            : `Not rated yet · default ${dimension.default_rating ?? 60}%`}
+                          {current?.locked
+                            ? `Rated by ${getUserDetails(current.rated_by ?? "")?.display_name ?? "another director"} ${renderFormattedDate(current.rated_at)} · next rating ${renderFormattedDate(current.next_due)}`
+                            : current
+                              ? `Rated ${renderFormattedDate(current.rated_at)} · due ${renderFormattedDate(current.next_due)}`
+                              : `Not rated yet · default ${dimension.default_rating ?? 60}%`}
                         </span>
                       </div>
                       {(() => {
                         const text = draft[member.member_id]?.[dimension.key] ?? "";
                         const parsed = parseScore(text);
                         const invalid = text.trim() !== "" && parsed === null;
-                        const shown = member.can_rate ? parsed : (current?.score ?? null);
+                        // a director rating of the lead stands for its cycle: shown, not editable
+                        const editable = member.can_rate && !current?.locked;
+                        const shown = editable ? parsed : (current?.score ?? null);
                         return (
                           <div className="flex items-center gap-3">
                             <div className="flex items-center gap-1">
@@ -214,9 +218,9 @@ export const TeamspaceKPIRatingPanel = observer(function TeamspaceKPIRatingPanel
                                 min={0}
                                 max={100}
                                 step={1}
-                                value={member.can_rate ? text : (current?.score?.toString() ?? "")}
-                                placeholder={member.can_rate ? `${dimension.default_rating ?? 60}` : "-"}
-                                disabled={!member.can_rate}
+                                value={editable ? text : (current?.score?.toString() ?? "")}
+                                placeholder={editable ? `${dimension.default_rating ?? 60}` : "-"}
+                                disabled={!editable}
                                 hasError={invalid}
                                 onChange={(event) =>
                                   setDraft((prev) => ({

@@ -23,7 +23,8 @@ export const ProjectsAndLeads = observer(function ProjectsAndLeads(props: Props)
 
   if (projects.length === 0) return <span className="text-tertiary">Not used in a project yet</span>;
 
-  const leadCount = projects.filter((project) => project.lead_id).length;
+  const leadIds = [...new Set(projects.flatMap((project) => project.lead_ids))];
+  const leadCount = leadIds.length;
   const summary = `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${
     leadCount === 0 ? "no leads" : `${leadCount} ${leadCount === 1 ? "lead" : "leads"}`
   }`;
@@ -38,12 +39,7 @@ export const ProjectsAndLeads = observer(function ProjectsAndLeads(props: Props)
       >
         <span className="flex min-w-0 items-center gap-1.5">
           {/* the leads at a glance */}
-          {leadCount > 0 && (
-            <ButtonAvatars
-              showTooltip={false}
-              userIds={projects.flatMap((project) => (project.lead_id ? [project.lead_id] : []))}
-            />
-          )}
+          {leadCount > 0 && <ButtonAvatars showTooltip={false} userIds={leadIds} />}
           <span className="truncate">{summary}</span>
         </span>
         <ChevronDown className="h-3 w-3 flex-shrink-0 text-tertiary" />
@@ -53,14 +49,16 @@ export const ProjectsAndLeads = observer(function ProjectsAndLeads(props: Props)
           <p className="px-3 pt-1 pb-1.5 text-11 tracking-wide text-tertiary uppercase">Projects and leads</p>
           <ul className="max-h-72 overflow-y-auto">
             {projects.map((project) => {
-              const lead = project.lead_id ? getUserDetails(project.lead_id) : undefined;
+              const names = project.lead_ids.map((id) => getUserDetails(id)?.display_name ?? "Member");
               return (
                 <li key={project.team_id} className="flex items-center gap-3 px-3 py-1.5 text-13">
                   <span className="min-w-0 flex-1 truncate text-primary">{project.project_name}</span>
-                  {lead ? (
+                  {names.length > 0 ? (
                     <span className="flex max-w-[50%] flex-shrink-0 items-center gap-1.5 text-secondary">
-                      <ButtonAvatars showTooltip={false} userIds={project.lead_id} />
-                      <span className="truncate">{lead.display_name}</span>
+                      <ButtonAvatars showTooltip={false} userIds={project.lead_ids} />
+                      <span className="truncate" title={names.join(", ")}>
+                        {names.join(", ")}
+                      </span>
                     </span>
                   ) : (
                     <span className="flex-shrink-0 text-tertiary">No lead</span>

@@ -7,6 +7,7 @@ from rest_framework import serializers
 import re
 
 # Module imports
+from plane.utils.project_roles import sync_single_roles
 from plane.db.models import Project, ProjectIdentifier, WorkspaceMember, State
 
 from plane.utils.content_validator import (
@@ -158,6 +159,7 @@ class ProjectCreateSerializer(BaseSerializer):
             }
 
         project = Project.objects.create(**validated_data, workspace_id=self.context["workspace_id"])
+        sync_single_roles(project, validated_data)
         return project
 
 
@@ -198,7 +200,9 @@ class ProjectUpdateSerializer(ProjectCreateSerializer):
 
         # A project's estimate is its copy of the workspace estimate scale; it can't be switched or turned off
         validated_data.pop("estimate", None)
-        return super().update(instance, validated_data)
+        project = super().update(instance, validated_data)
+        sync_single_roles(project, validated_data)
+        return project
 
 
 class ProjectSerializer(BaseSerializer):
@@ -284,6 +288,7 @@ class ProjectSerializer(BaseSerializer):
             raise serializers.ValidationError(detail="Project Identifier is taken")
 
         project = Project.objects.create(**validated_data, workspace_id=self.context["workspace_id"])
+        sync_single_roles(project, validated_data)
         _ = ProjectIdentifier.objects.create(
             name=project.identifier,
             project=project,

@@ -223,7 +223,7 @@ const TeamspaceRow = observer(function TeamspaceRow(props: {
 }) {
   const { team, onOpen, matching } = props;
   const { getUserDetails } = useMember();
-  const lead = team.lead_id ? getUserDetails(team.lead_id) : undefined;
+  const leadNames = team.lead_ids.map((id) => getUserDetails(id)?.display_name ?? "Lead");
   const others = team.members.filter((member) => !member.is_lead);
   return (
     <GroupRow
@@ -231,7 +231,8 @@ const TeamspaceRow = observer(function TeamspaceRow(props: {
       subtitle={
         <>
           <Crown className="h-3 w-3 text-warning-primary" />
-          {lead?.display_name ?? "No lead"} · {others.length} member{others.length === 1 ? "" : "s"}
+          {leadNames.length > 0 ? leadNames.join(", ") : "No lead"} · {others.length} member
+          {others.length === 1 ? "" : "s"}
         </>
       }
       count={
@@ -569,7 +570,7 @@ export const DashboardTeamspaceDetail = observer(function DashboardTeamspaceDeta
   if (!team) return <LoadingBlock />;
 
   const sprint = team.sprints.find((item) => item.id === activeSprintId);
-  const others = team.member_ids.filter((id) => id !== team.lead_id);
+  const others = team.member_ids.filter((id) => !team.lead_ids.includes(id));
 
   return (
     <div className="space-y-5">
@@ -581,10 +582,10 @@ export const DashboardTeamspaceDetail = observer(function DashboardTeamspaceDeta
         <div className="flex flex-wrap items-center gap-4 text-12 text-secondary">
           <span className="flex items-center gap-1.5">
             <Crown className="h-3.5 w-3.5 text-warning-primary" />
-            {team.lead_id ? (
+            {team.lead_ids.length > 0 ? (
               <>
-                <ButtonAvatars showTooltip={false} userIds={team.lead_id} />
-                {getUserDetails(team.lead_id)?.display_name ?? "Lead"}
+                <ButtonAvatars showTooltip={false} userIds={team.lead_ids} />
+                {team.lead_ids.map((id) => getUserDetails(id)?.display_name ?? "Lead").join(", ")}
               </>
             ) : (
               "No lead"

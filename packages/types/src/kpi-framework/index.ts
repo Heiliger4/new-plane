@@ -234,6 +234,8 @@ export interface IKPIMemberRating {
   rated_at: string;
   rated_by: string | null;
   next_due: string;
+  /** a director rating of the lead stands for its cycle: no director can change it until next_due */
+  locked?: boolean;
 }
 
 export interface IKPIRatingPanel {
@@ -241,7 +243,9 @@ export interface IKPIRatingPanel {
   template: { key: string; name: string };
   evaluator_role: "lead" | "director" | null;
   lead_id: string | null;
-  director_id: string | null;
+  lead_ids: string[];
+  /** a teamspace can have several directors */
+  director_ids: string[];
   rating_dimensions: {
     key: string;
     formula: string;
@@ -275,17 +279,18 @@ export interface IKPIDirectorRow {
   project_name: string;
   project_identifier: string;
   lead_id: string | null;
-  director_id: string | null;
+  lead_ids: string[];
+  director_ids: string[];
   kpi_template_key: string;
   member_count: number;
   logo_props: Record<string, unknown>;
 }
 
-/** A global teamspace's director, shared by every project that uses the teamspace */
+/** A global teamspace's directors, shared by every project that uses the teamspace */
 export interface IKPIGlobalDirectorRow {
   id: string;
   name: string;
-  director_id: string | null;
+  director_ids: string[];
   kpi_template_key: string;
   member_count: number;
   logo_props: Record<string, unknown>;
@@ -296,6 +301,7 @@ export interface IKPIGlobalDirectorRow {
     project_name: string;
     project_identifier: string;
     lead_id: string | null;
+    lead_ids: string[];
   }[];
 }
 

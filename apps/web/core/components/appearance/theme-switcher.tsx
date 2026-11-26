@@ -24,7 +24,7 @@ export const ThemeSwitcher = observer(function ThemeSwitcher(props: {
   // store hooks
   const { data: userProfile, updateUserTheme } = useUserProfile();
   // theme
-  const { setTheme } = useTheme();
+  const { theme: activeTheme, setTheme } = useTheme();
   // translation
   const { t } = useTranslation();
   // derived values
@@ -36,7 +36,9 @@ export const ThemeSwitcher = observer(function ThemeSwitcher(props: {
 
   const handleThemeChange = useCallback(
     async (themeOption: I_THEME_OPTION) => {
+      const previousTheme = activeTheme;
       try {
+        // the theme applies at once (next-themes swaps the class; the store wrapper applies or clears custom colours)
         setTheme(themeOption.value);
 
         // If switching to custom theme and user has saved custom colors, apply them immediately
@@ -58,21 +60,21 @@ export const ThemeSwitcher = observer(function ThemeSwitcher(props: {
           loading: "Updating theme...",
           success: {
             title: "Theme updated",
-            message: () => "Reloading to apply changes...",
+            message: () => "Theme saved.",
           },
           error: {
             title: "Error!",
             message: () => "Failed to update theme. Please try again.",
           },
         });
-        // Wait for the promise to resolve, then reload after showing toast
         await updatePromise;
-        window.location.reload();
       } catch (error) {
+        // not saved: go back to the theme that was showing
+        if (previousTheme) setTheme(previousTheme);
         console.error("Error updating theme:", error);
       }
     },
-    [setTheme, updateUserTheme, userProfile]
+    [activeTheme, setTheme, updateUserTheme, userProfile]
   );
 
   if (!userProfile) return null;

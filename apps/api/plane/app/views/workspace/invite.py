@@ -74,10 +74,31 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         ).select_related("member", "member__avatar_asset")
 
         if workspace_members:
+            registered = sorted({member.member.email for member in workspace_members})
             return Response(
                 {
-                    "error": "Some users are already member of workspace",
+                    "error": f"Already registered in this workspace: {', '.join(registered)}. "
+                    "Remove them from the list and invite the others.",
                     "workspace_users": WorkSpaceMemberSerializer(workspace_members, many=True).data,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # someone invited before who hasn't joined yet: a second invite would be dropped, and its email's link
+        # wouldn't work; their first invite can be resent from the invitations list instead
+        invited = sorted(
+            WorkspaceMemberInvite.objects.filter(
+                workspace_id=workspace.id,
+                accepted=False,
+                email__in=[str(email.get("email") or "").strip().lower() for email in emails],
+            ).values_list("email", flat=True)
+        )
+        if invited:
+            return Response(
+                {
+                    "error": f"Already invited and not joined yet: {', '.join(invited)}. "
+                    "Their earlier invitation is still pending in the members list;"
+                    " remove it there to invite them again."
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )

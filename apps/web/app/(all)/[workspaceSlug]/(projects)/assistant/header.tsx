@@ -11,9 +11,7 @@ export const CEOAssistantHeader = observer(function CEOAssistantHeader() {
       <Header.LeftItem>
         <Breadcrumbs>
           <Breadcrumbs.Item
-            component={
-              <BreadcrumbLink label="Griffin · AI assistant" icon={<GriffinIcon className="h-4 w-4 text-tertiary" />} />
-            }
+            component={<BreadcrumbLink label="Griffin" icon={<GriffinIcon className="h-4 w-4 text-tertiary" />} />}
           />
         </Breadcrumbs>
       </Header.LeftItem>

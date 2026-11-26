@@ -233,7 +233,7 @@ export class ProjectTeamspaceStore implements IProjectTeamspaceStore {
     const teamspace = await this.teamspaceService.update(workspaceSlug, projectId, teamspaceId, data);
     runInAction(() => set(this.teamspaceMap, [teamspace.id], teamspace));
     // membership drives which work items belong to the teamspace, so cached cycle metrics are stale
-    if (data.member_ids || data.lead_id !== undefined) this.invalidateTeamData(teamspaceId);
+    if (data.member_ids || data.lead_ids !== undefined) this.invalidateTeamData(teamspaceId);
     return teamspace;
   };
 

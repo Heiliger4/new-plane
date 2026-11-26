@@ -18,7 +18,7 @@ from plane.utils.directors import (
     revoke_director_access,
     sync_project_access,
 )
-from plane.utils.global_teams import sync_member_teamspaces
+from plane.utils.global_teams import drop_ineligible_directors, sync_member_teamspaces
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import ProjectMember, Workspace, WorkspaceMember, WorkspaceRole
 from plane.utils.permissions.access import effective_role, ensure_roles, has_permission, role_permissions
@@ -192,6 +192,8 @@ class WorkspaceRoleEndpoint(BaseAPIView):
         if could_see_all != (PROJECTS_VIEW_ALL in role_permissions(role)):
             # "See all projects" was ticked or unticked: the role's people gain or lose their access now
             sync_project_access(workspace.id, holders_of(role))
+        # people whose role can no longer rate team leads stop directing teamspaces
+        drop_ineligible_directors(workspace.id, request.user)
         count = WorkspaceMember.objects.filter(workspace=workspace, custom_role=role, is_active=True).count()
         return Response(serialize_role(role, count), status=status.HTTP_200_OK)
 
@@ -214,6 +216,7 @@ class WorkspaceRoleEndpoint(BaseAPIView):
             WorkspaceRole.objects.filter(pk=role.pk).update(deleted_at=timezone.now())
             # their access now follows their base role
             sync_project_access(workspace.id, holder_ids)
+            drop_ineligible_directors(workspace.id, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

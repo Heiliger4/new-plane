@@ -10,6 +10,8 @@ scripts/
 ├── run.sh     the whole app (web, Super Admin, space, live, API, background jobs, Telegram bot, the containers,
 │              Vault, and Jenkins in the background; --no-jenkins leaves it off), then a table of every service's
 │              address, port and where its login comes from (no passwords).
+│              --prod: the web app as a production build (built at start, served by lib/serve-static.mjs):
+│              use it on a server, where the development server makes every page load slowly
 │              run.sh logins: the same with the passwords from Vault, also saved to docs/scripts/LOCAL-ACCESS.md
 │              (git-ignored, readable by you only; made again on every run.sh logins)
 ├── services.sh every service of both copies on this PC (eagleup and plane-custom), numbered, with logins and a

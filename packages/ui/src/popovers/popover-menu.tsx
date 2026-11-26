@@ -10,6 +10,7 @@ export function PopoverMenu<T>(props: TPopoverMenu<T>) {
   const {
     popperPosition = "bottom-end",
     popperPadding = 0,
+    popperStrategy,
     buttonClassName = "",
     button,
     disabled,
@@ -25,6 +26,7 @@ export function PopoverMenu<T>(props: TPopoverMenu<T>) {
     <Popover
       popperPosition={popperPosition}
       popperPadding={popperPadding}
+      popperStrategy={popperStrategy}
       buttonClassName={buttonClassName}
       button={button}
       disabled={disabled}
@@ -37,6 +39,8 @@ export function PopoverMenu<T>(props: TPopoverMenu<T>) {
     >
       <Fragment>
         {data.map((item, index) => (
+          // the key comes from the caller's keyExtractor; the index is only handed on to it
+          // oxlint-disable-next-line eslint-plugin-react/no-array-index-key
           <Fragment key={keyExtractor(item, index)}>{render(item, index)}</Fragment>
         ))}
       </Fragment>

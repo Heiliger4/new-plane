@@ -21,8 +21,8 @@ export interface IGlobalTeam {
   can_decide_intake: boolean;
   /** whether the teamspace appears on the dashboard */
   appear_on_dashboard: boolean;
-  /** rates the leads of its project teamspaces in every project; set in Settings, Directors */
-  director_id: string | null;
+  /** rate the leads of its project teamspaces in every project; set in Settings, Directors */
+  director_ids: string[];
   sort_order: number;
   member_ids: string[];
   /** projects that have this team enabled */
@@ -63,9 +63,12 @@ export interface IProjectTeam {
   description_html: string;
   logo_props: TLogoProps | Record<string, never>;
   sort_order: number;
+  /** the first of `lead_ids` */
   lead_id: string | null;
-  /** rates the lead on the KPI rating dimensions */
-  director_id: string | null;
+  /** a teamspace can have several leads */
+  lead_ids: string[];
+  /** rate the leads on the KPI rating dimensions */
+  director_ids: string[];
   /** key of the KPI template this teamspace is scored with */
   kpi_template_key: string;
   member_ids: string[];
@@ -85,8 +88,7 @@ export type TProjectTeamFormData = {
   description?: string;
   description_html?: string;
   logo_props?: TLogoProps;
-  lead_id?: string | null;
-  director_id?: string | null;
+  lead_ids?: string[];
   kpi_template_key?: string;
   member_ids?: string[];
 };

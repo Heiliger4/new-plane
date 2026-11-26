@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { ChevronRight, Users } from "lucide-react";
+import { ChevronRight, Network, Users } from "lucide-react";
 // plane imports
 import type {
   IDashboardBreakdown,
@@ -35,6 +35,7 @@ import {
   moduleStatusLabel,
 } from "./common";
 import type { TDashboardStatFilter } from "./common";
+import { TeamStructureModal } from "./team-structure";
 import { DashboardProjectTeamspaces } from "./teamspaces";
 
 export type TProjectDetailView = "modules" | "sprints";
@@ -47,6 +48,8 @@ type Props = {
   selectedId: string | null;
   onViewChange: (view: TProjectDetailView) => void;
   onSelect: (id: string | null) => void;
+  /** opened from "Needs your attention": this stat card starts picked and its items are scrolled to */
+  initialFilter?: TDashboardStatFilter | null;
 };
 
 function ItemList(props: { workspaceSlug: string; title: string; items: IDashboardWorkItem[]; empty: string }) {
@@ -189,21 +192,21 @@ function Row(props: {
   );
 }
 
-/** The project lead and the lead of each teamspace on the dashboard. */
+/** The project leads and the leads of each teamspace on the dashboard (a role can hold several people). */
 const LeadCards = observer(function LeadCards(props: { leads: IDashboardLead[] }) {
   const { getUserDetails } = useMember();
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {props.leads.map((lead) => {
-        const person = lead.member_id ? getUserDetails(lead.member_id) : undefined;
+        const names = lead.member_ids.map((memberId) => getUserDetails(memberId)?.display_name ?? "Someone");
         return (
           <div key={lead.key} className="space-y-3 rounded-lg border border-subtle bg-surface-1 p-4">
             <p className="text-11 font-medium tracking-wide text-tertiary uppercase">{lead.title}</p>
-            {lead.member_id ? (
+            {names.length > 0 ? (
               <span className="flex items-center gap-2.5">
-                <ButtonAvatars showTooltip={false} userIds={lead.member_id} size="lg" />
-                <span className="min-w-0 truncate text-14 font-semibold text-primary">
-                  {person?.display_name ?? "Someone"}
+                <ButtonAvatars showTooltip={false} userIds={lead.member_ids} size="lg" />
+                <span className="min-w-0 truncate text-14 font-semibold text-primary" title={names.join(", ")}>
+                  {names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(" and ")}
                 </span>
               </span>
             ) : (
@@ -220,12 +223,20 @@ const range = (start: string | null, end: string | null) =>
   start || end ? `${start ? renderFormattedDate(start) : "?"} to ${end ? renderFormattedDate(end) : "?"}` : "No dates";
 
 export const DashboardProjectDetail = observer(function DashboardProjectDetail(props: Props) {
-  const { workspaceSlug, projectId, view, selectedId, onViewChange, onSelect, onOpenTeamspace } = props;
+  const { workspaceSlug, projectId, view, selectedId, onViewChange, onSelect, onOpenTeamspace, initialFilter } = props;
   const { data, error, mutate } = useSWR(`DASHBOARD_PROJECT_${projectId}`, () =>
     executiveDashboardService.getProject(workspaceSlug, projectId)
   );
   // the stat card picked above the Teamspaces list, which it narrows to that kind of work
-  const [filter, setFilter] = useState<TDashboardStatFilter | null>(null);
+  const [filter, setFilter] = useState<TDashboardStatFilter | null>(initialFilter ?? null);
+  // the team structure (CTO, Project Manager, teamspaces) opened from the title row
+  const [isStructureOpen, setIsStructureOpen] = useState(false);
+  const itemsRef = useRef<HTMLElement>(null);
+  const isLoaded = !!data;
+  // arriving for a kind of work (overdue, blocked): bring its list into view, past the sprints
+  useEffect(() => {
+    if (initialFilter && isLoaded) itemsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [initialFilter, isLoaded]);
   const { data: breakdown, error: breakdownError } = useSWR(selectedId ? `DASHBOARD_${view}_${selectedId}` : null, () =>
     view === "sprints"
       ? executiveDashboardService.getSprint(workspaceSlug, projectId, selectedId as string)
@@ -251,7 +262,23 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
             · {data.sprints_delivered.completed} of {data.sprints_delivered.total} sprints delivered
           </span>
         )}
+        <button
+          type="button"
+          onClick={() => setIsStructureOpen(true)}
+          className="ml-auto flex items-center gap-1.5 rounded-md border border-subtle px-3 py-1.5 text-13 font-medium text-secondary hover:bg-layer-1 hover:text-primary"
+        >
+          <Network className="size-4" /> Team structure
+        </button>
       </div>
+      <TeamStructureModal
+        isOpen={isStructureOpen}
+        onClose={() => setIsStructureOpen(false)}
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        projectName={data.name}
+        ctoIds={data.cto_ids}
+        projectManagerIds={data.project_manager_ids}
+      />
       <StatsTiles stats={data.stats} unassigned={data.unassigned} filter={filter} onFilterChange={setFilter} />
 
       <div className="flex w-fit items-center gap-1 self-start rounded-lg border border-subtle bg-layer-1/50 p-1">
@@ -320,7 +347,7 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
 
       <LeadCards leads={data.leads} />
 
-      <section className="space-y-3">
+      <section ref={itemsRef} className="scroll-mt-4 space-y-3">
         <div>
           <h3 className="flex items-center gap-2 text-16 font-semibold text-primary">
             <Users className="h-4 w-4 text-accent-primary" /> Teamspaces

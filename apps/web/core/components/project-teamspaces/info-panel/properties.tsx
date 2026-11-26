@@ -60,19 +60,16 @@ export const ProjectTeamspaceProperties = observer(function ProjectTeamspaceProp
   const project = getProjectById(projectId);
   const isAdmin = allowPermissions([EUserProjectRoles.ADMIN], EUserPermissionsLevel.PROJECT, workspaceSlug, projectId);
   if (!teamspace) return null;
-  const lead = teamspace.lead_id ? getUserDetails(teamspace.lead_id) : undefined;
+  const leadNames = teamspace.lead_ids.map((id) => getUserDetails(id)?.display_name).filter(Boolean);
   // the lead is one of the teamspace's members (the project's people in its department)
   const leadOptionIds = teamspace.member_ids.filter((id) => !isDirector(id));
   // set on the global teamspace in Settings, Directors, for every project
-  const directorId = getTeam(teamspace.global_team_id)?.director_id ?? teamspace.director_id;
-  const director = directorId ? getUserDetails(directorId) : undefined;
+  const directorIds = getTeam(teamspace.global_team_id)?.director_ids ?? teamspace.director_ids;
   const baseHref = `/${workspaceSlug}/projects/${projectId}/teamspaces/${teamspaceId}`;
 
-  const handleLeadChange = async (leadId: string | null) => {
+  const handleLeadChange = async (leadIds: string[]) => {
     try {
-      await updateTeamspace(workspaceSlug, projectId, teamspaceId, {
-        lead_id: leadId === teamspace.lead_id ? null : leadId,
-      });
+      await updateTeamspace(workspaceSlug, projectId, teamspaceId, { lead_ids: leadIds });
     } catch {
       setToast({ type: TOAST_TYPE.ERROR, title: "Error!", message: "The lead could not be updated." });
     }
@@ -92,16 +89,16 @@ export const ProjectTeamspaceProperties = observer(function ProjectTeamspaceProp
         <h4 className="mb-2 text-13 font-medium text-primary">Properties</h4>
         <div className="flex items-center gap-2 py-2 text-13">
           <span className="flex w-28 items-center gap-2 text-secondary">
-            <UserRound className="h-4 w-4" /> Lead
+            <UserRound className="h-4 w-4" /> {teamspace.lead_ids.length > 1 ? "Leads" : "Lead"}
           </span>
           {isAdmin ? (
             <div className="h-7">
               <MemberDropdown
                 projectId={projectId}
                 memberIds={leadOptionIds}
-                value={teamspace.lead_id}
+                value={teamspace.lead_ids}
                 onChange={(value) => void handleLeadChange(value)}
-                multiple={false}
+                multiple
                 buttonVariant="transparent-with-text"
                 placeholder="No lead"
                 showUserDetails
@@ -109,8 +106,8 @@ export const ProjectTeamspaceProperties = observer(function ProjectTeamspaceProp
             </div>
           ) : (
             <span className="flex items-center gap-1.5 text-primary">
-              <ButtonAvatars showTooltip={false} userIds={teamspace.lead_id} />
-              {lead?.display_name ?? "No lead"}
+              <ButtonAvatars showTooltip={false} userIds={teamspace.lead_ids} />
+              {leadNames.length > 0 ? leadNames.join(", ") : "No lead"}
             </span>
           )}
         </div>
@@ -126,12 +123,16 @@ export const ProjectTeamspaceProperties = observer(function ProjectTeamspaceProp
         )}
         <div className="flex items-center gap-2 py-2 text-13">
           <span className="flex w-28 items-center gap-2 text-secondary">
-            <UserCheck className="h-4 w-4" /> Director
+            <UserCheck className="h-4 w-4" /> {directorIds.length > 1 ? "Directors" : "Director"}
           </span>
           {/* assigned in Settings, Directors; read-only here */}
-          <span className="flex items-center gap-1.5 text-primary" title="Set in Settings, Directors">
-            <ButtonAvatars showTooltip={false} userIds={directorId} />
-            {director?.display_name ?? "No director"}
+          <span className="flex min-w-0 items-center gap-1.5 text-primary" title="Set in Settings, Directors">
+            {directorIds.length > 0 && <ButtonAvatars showTooltip userIds={directorIds} />}
+            <span className="truncate">
+              {directorIds.length > 0
+                ? directorIds.map((directorId) => getUserDetails(directorId)?.display_name ?? "Director").join(", ")
+                : "No director"}
+            </span>
           </span>
         </div>
         <div className="flex items-center gap-2 py-2 text-13">

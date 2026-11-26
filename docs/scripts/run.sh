@@ -6,6 +6,9 @@
 #                                (no passwords). Ctrl+C stops the app processes.
 #                                Jenkins (CI) starts too, in the background: --no-jenkins leaves it off.
 #                                Already running: it says so and stops; --restart stops the app processes first.
+#                                --prod serves the web app as a built production bundle (what a server should use):
+#                                built once at start (about a minute), then pages load from a few compressed files
+#                                instead of the development server compiling every source file on request.
 #   ./docs/scripts/run.sh logins the same table with the logins and passwords from Vault, also written to
 #                                docs/scripts/LOCAL-ACCESS.md (git-ignored, readable by you only)
 #   ./docs/scripts/run.sh services [both|eagleup|plane-custom] [--no-secrets]
@@ -266,7 +269,24 @@ echo ""
 
 # the web app, Super Admin and the public pages (space); their settings are the same addresses
 # (on this copy's own ports: the package.json scripts name the default ones)
-for app in web:13000 admin:13001 space:13002; do
+DEV_APPS="web:13000 admin:13001 space:13002"
+if [[ " $* " == *" --prod "* ]]; then
+  # the web app from a production build: the shared packages it uses, then the app with its settings from Vault
+  # (they are built into the bundle), served as files on its usual port
+  echo "📦 Building the web app for production (about a minute; log: apps/api/logs/web-build.log)..."
+  if ! (pnpm turbo run build --filter=web^... && cd apps/web && $VAULT_RUN web -- ./node_modules/.bin/react-router build) \
+    >"$LOGS/web-build.log" 2>&1; then
+    echo "✗ The web app's production build failed: see apps/api/logs/web-build.log (nothing else was changed)."
+    kill $(jobs -p) 2>/dev/null || true
+    "$PROJECT_ROOT/docs/scripts/stop.sh" --app
+    exit 1
+  fi
+  (cd apps/web && exec node "$PROJECT_ROOT/docs/scripts/lib/serve-static.mjs" build/client 13000 127.0.0.1) \
+    >"$LOGS/web.log" 2>&1 &
+  echo "🌐 Web app: production build on http://localhost:13000 (rebuilt on every start with --prod)"
+  DEV_APPS="admin:13001 space:13002"
+fi
+for app in $DEV_APPS; do
   # each app's own react-router, not through pnpm: three pnpm runs at once (with the live build's) race on pnpm's
   # workspace state file and fail with "Unexpected end of JSON input"
   (cd "apps/${app%%:*}" && exec $VAULT_RUN "${app%%:*}" -- ./node_modules/.bin/react-router dev --port "${app#*:}" --strictPort) &

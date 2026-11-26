@@ -25,13 +25,17 @@ type TChartSpec = {
 
 const COLOURS = BRAND_SERIES.map((triple) => rgb(triple));
 
+// the theme's own colours, so the hover box reads in light and dark mode alike
 const TOOLTIP_STYLE = {
-  background: "var(--bg-surface-1)",
-  border: "1px solid var(--border-subtle)",
+  background: "var(--background-color-surface-1)",
+  border: "1px solid var(--border-color-subtle)",
   borderRadius: 8,
   fontSize: 12,
-  color: "var(--txt-primary)",
+  color: "var(--text-color-primary)",
+  boxShadow: "0 8px 24px -12px rgba(0, 0, 0, 0.45)",
 };
+// recharts colours each line of the box itself (dark by default); the theme's text colour keeps it readable
+const TOOLTIP_TEXT = { color: "var(--text-color-primary)" };
 
 /** Reads the assistant's chart JSON; anything malformed is dropped rather than drawn wrong. */
 const parseSpec = (source: string): TChartSpec | null => {
@@ -84,7 +88,7 @@ export function AnswerChart(props: { source: string }) {
                   <Cell key={label} fill={COLOURS[index % COLOURS.length]} />
                 ))}
               </Pie>
-              <Tooltip contentStyle={TOOLTIP_STYLE} />
+              <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_TEXT} labelStyle={TOOLTIP_TEXT} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
             </PieChart>
           ) : spec.type === "line" ? (
@@ -92,7 +96,7 @@ export function AnswerChart(props: { source: string }) {
               <CartesianGrid stroke="currentColor" strokeOpacity={0.12} vertical={false} />
               <XAxis dataKey="label" {...axis} />
               <YAxis {...axis} allowDecimals={false} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} />
+              <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_TEXT} labelStyle={TOOLTIP_TEXT} />
               {spec.series.length > 1 && <Legend wrapperStyle={{ fontSize: 11 }} />}
               {spec.series.map((item, index) => (
                 <Line
@@ -110,7 +114,12 @@ export function AnswerChart(props: { source: string }) {
               <CartesianGrid stroke="currentColor" strokeOpacity={0.12} vertical={false} />
               <XAxis dataKey="label" {...axis} />
               <YAxis {...axis} allowDecimals={false} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "currentColor", fillOpacity: 0.06 }} />
+              <Tooltip
+                contentStyle={TOOLTIP_STYLE}
+                itemStyle={TOOLTIP_TEXT}
+                labelStyle={TOOLTIP_TEXT}
+                cursor={{ fill: "currentColor", fillOpacity: 0.06 }}
+              />
               {spec.series.length > 1 && <Legend wrapperStyle={{ fontSize: 11 }} />}
               {spec.series.map((item, index) => (
                 <Bar

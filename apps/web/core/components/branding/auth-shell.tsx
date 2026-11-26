@@ -170,35 +170,129 @@ function Eyelid(props: { scene: TScene; eye: TBox; animation: string }) {
   );
 }
 
+/** The picture and its moving parts, filling the nearest container (`--k` is measured against it). */
+function SceneLayers(props: { scene: TScene }) {
+  const { scene } = props;
+  const { eagle, lion } = scene;
+  const k = `max(100cqw / ${scene.width}, 100cqh / ${scene.height})`;
+  return (
+    <div className="absolute inset-0" style={{ "--k": k } as CSSProperties}>
+      <img src={scene.src} alt="" className={IMG} />
+      <Part scene={scene} part={eagle.body} animation={`auth-eagle-sway 8s ${EASE} infinite`}>
+        <Part scene={scene} part={eagle.head} animation={`auth-eagle-head 13s ${EASE} 2s infinite`}>
+          <Glance scene={scene} eye={eagle.eye} animation={`auth-eagle-look 10s ${EASE} 1s infinite`} />
+          <Eyelid scene={scene} eye={eagle.eye} animation="auth-blink 5.5s ease-in-out 1.5s infinite" />
+        </Part>
+      </Part>
+      <Part scene={scene} part={lion.chest} animation={`auth-lion-chest 5.5s ${EASE} infinite`} />
+      <Glance scene={scene} eye={lion.eye} animation={`auth-lion-look 13s ${EASE} 3s infinite`} />
+      <Eyelid scene={scene} eye={lion.eye} animation="auth-blink-slow 9s ease-in-out 2s infinite" />
+    </div>
+  );
+}
+
+/*
+ * Both pictures have a glass panel painted between the eagle and the lion, for the card to sit on. They are much
+ * wider than most screens (about 2.27 : 1), so filling a phone, tablet or ordinary laptop screen with them would cut
+ * the eagle's head and the lion's face off at its sides. On any screen narrower than 2 : 1 the panel is left out
+ * instead, bringing the two closer: the eagle's side (up to EAGLE_END) and the lion's
+ * side (from LION_START) are drawn apart, with real scenery between them, the plain background at the picture's right
+ * edge (from GAP_FROM, past the lion's nose), once mirrored and once as is so the two halves meet seamlessly. Each
+ * side cross-fades into the gap over FADE. Shares of the picture's width throughout.
+ */
+const EAGLE_END = 0.37;
+const LION_START = 0.63;
+const GAP_FROM = 0.965;
+const FADE = 0.035;
+const GAP_HALF = 1 - GAP_FROM;
+// where each piece starts along the band, and the band's width, in the same shares of the picture's width
+const MIRRORED_AT = EAGLE_END - FADE;
+const STRIP_AT = MIRRORED_AT + GAP_HALF;
+const LION_AT = STRIP_AT + GAP_HALF - FADE;
+const BAND = LION_AT + (1 - LION_START);
+/** A whole copy of the picture, positioned so its pixel `x` (a share of its width) lands at `start` along the band. */
+const piece = (x: number, start: number, mask: string, mirrored = false): CSSProperties => ({
+  left: `${((start - (mirrored ? 1 - x : x)) / BAND) * 100}%`,
+  width: `${100 / BAND}%`,
+  maskImage: mask,
+  WebkitMaskImage: mask,
+  transform: mirrored ? "scaleX(-1)" : undefined,
+});
+const pct = (share: number) => `${share * 100}%`;
+const EAGLE_SIDE = piece(
+  0,
+  0,
+  `linear-gradient(to right, black ${pct(EAGLE_END - FADE)}, transparent ${pct(EAGLE_END)})`
+);
+// mirrored: its right edge (the picture's own edge) comes first along the band, fading in over the eagle's side
+const GAP_MIRRORED = piece(
+  1,
+  MIRRORED_AT,
+  // it runs a little past the middle, under the other half, so no hairline shows where the two meet
+  `linear-gradient(to right, transparent ${pct(GAP_FROM - 0.01)}, black ${pct(GAP_FROM - 0.01)}, black ${pct(1 - FADE)}, transparent)`,
+  true
+);
+const GAP_STRIP = piece(
+  GAP_FROM,
+  STRIP_AT,
+  `linear-gradient(to right, transparent ${pct(GAP_FROM)}, black ${pct(GAP_FROM)})`
+);
+const LION_SIDE = piece(
+  LION_START,
+  LION_AT,
+  `linear-gradient(to right, transparent ${pct(LION_START)}, black ${pct(LION_START + FADE)})`
+);
+const PIECE = "[container-type:size] absolute inset-y-0";
+// The band put together that way is BAND_ASPECT wide by 1 high. It fills the scene like `object-fit: cover`, except
+// that its sides are never cut by more than MAX_SIDE_CROP each (the eagle's beak and the lion's nose are near them):
+// on a boxy screen (4:3) it stops short of the top and bottom instead, and fades into the page there.
+const BAND_ASPECT = BAND * 2.27;
+const MAX_SIDE_CROP = 0.03;
+const BAND_FADE = "linear-gradient(to bottom, transparent, black 7%, black 93%, transparent)";
+const JOINED: CSSProperties = {
+  width: `max(100cqw, min(calc(100cqh * ${BAND_ASPECT}), calc(100cqw * ${1 + 2 * MAX_SIDE_CROP})))`,
+  aspectRatio: `${BAND_ASPECT}`,
+  maskImage: BAND_FADE,
+  WebkitMaskImage: BAND_FADE,
+};
+
 /**
  * The eagle (left) and the lion (right) are parts of one still picture; copies cut out to just their moving parts
  * play over it. The eagle sways gently, now and then turns its head a touch as if watching something far off, glances
  * and blinks quickly; the lion breathes in its chest and shoulders, glances and blinks slowly, heavy-lidded.
  *
  * On a wide screen (4:3 or wider) the picture fills the page. On a tall one (phones, tablets held upright) filling it
- * would show only the empty sky between the two, so there the whole picture is a band under the top bar, fading into
- * the page, with the card below it.
+ * would show only the empty sky between the two, so there the picture is a band under the top bar, fading into the
+ * page, with the card below it, and without the glass panel strip between the two (see EAGLE_SIDE_FADE).
  */
 function AuthScene(props: { scene: TScene; className: string }) {
   const { scene, className } = props;
-  const { eagle, lion } = scene;
-  const k = `max(100cqw / ${scene.width}, 100cqh / ${scene.height})`;
   return (
     <div
       aria-hidden
-      className={`[container-type:size] pointer-events-none absolute inset-x-0 top-16 -z-10 aspect-[2.27] overflow-hidden [@media(min-aspect-ratio:4/3)]:top-0 [@media(min-aspect-ratio:4/3)]:bottom-0 [@media(min-aspect-ratio:4/3)]:aspect-auto ${className}`}
+      className={`[container-type:size] pointer-events-none absolute inset-x-0 top-16 -z-10 aspect-[1.68] overflow-hidden [@media(min-aspect-ratio:4/3)]:top-0 [@media(min-aspect-ratio:4/3)]:bottom-0 [@media(min-aspect-ratio:4/3)]:aspect-auto ${className}`}
     >
-      <div className="absolute inset-0" style={{ "--k": k } as CSSProperties}>
-        <img src={scene.src} alt="" className={IMG} />
-        <Part scene={scene} part={eagle.body} animation={`auth-eagle-sway 8s ${EASE} infinite`}>
-          <Part scene={scene} part={eagle.head} animation={`auth-eagle-head 13s ${EASE} 2s infinite`}>
-            <Glance scene={scene} eye={eagle.eye} animation={`auth-eagle-look 10s ${EASE} 1s infinite`} />
-            <Eyelid scene={scene} eye={eagle.eye} animation="auth-blink 5.5s ease-in-out 1.5s infinite" />
-          </Part>
-        </Part>
-        <Part scene={scene} part={lion.chest} animation={`auth-lion-chest 5.5s ${EASE} infinite`} />
-        <Glance scene={scene} eye={lion.eye} animation={`auth-lion-look 13s ${EASE} 3s infinite`} />
-        <Eyelid scene={scene} eye={lion.eye} animation="auth-blink-slow 9s ease-in-out 2s infinite" />
+      {/* very wide screens: the whole picture, the card sitting on the glass panel painted between the two */}
+      <div className="hidden [@media(min-aspect-ratio:2/1)]:block">
+        <SceneLayers scene={scene} />
+      </div>
+      {/* everything narrower: the panel left out, real scenery between the two, so neither is cut off */}
+      <div
+        className="[container-type:size] absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 [@media(min-aspect-ratio:2/1)]:hidden"
+        style={JOINED}
+      >
+        <div className={PIECE} style={EAGLE_SIDE}>
+          <SceneLayers scene={scene} />
+        </div>
+        <div className={PIECE} style={GAP_MIRRORED}>
+          <img src={scene.src} alt="" className={IMG} />
+        </div>
+        <div className={PIECE} style={GAP_STRIP}>
+          <img src={scene.src} alt="" className={IMG} />
+        </div>
+        <div className={PIECE} style={LION_SIDE}>
+          <SceneLayers scene={scene} />
+        </div>
       </div>
       {/* on tall screens the band fades into the page under it */}
       <div className="absolute inset-x-0 bottom-0 h-1/4 bg-gradient-to-b from-transparent to-[#f4ede1] dark:to-[#140a0d] [@media(min-aspect-ratio:4/3)]:hidden" />
@@ -243,7 +337,7 @@ export function EaglelionAuthShell(props: Props) {
       </header>
 
       {/* the card (on tall screens just under the picture band); in dark mode its submit button is gold */}
-      <main className="flex flex-1 items-start justify-center overflow-y-auto px-4 pt-[calc(44vw-1.25rem)] pb-8 [@media(min-aspect-ratio:4/3)]:items-center [@media(min-aspect-ratio:4/3)]:py-8">
+      <main className="flex flex-1 items-start justify-center overflow-y-auto px-4 pt-[calc(59.5vw-1.25rem)] pb-8 [@media(min-aspect-ratio:4/3)]:items-center [@media(min-aspect-ratio:4/3)]:py-8">
         <div
           className="relative w-full max-w-[28rem] overflow-hidden rounded-3xl border border-[#e6d3a8] bg-[#fdf9f3] px-6 py-8 shadow-[0_24px_60px_rgba(120,90,30,0.22)] sm:px-10 sm:py-10 dark:border-[#c9a227]/45 dark:bg-[#120d10]/92 dark:shadow-[0_30px_80px_rgba(0,0,0,0.6)] dark:[&_button[type=submit]:not(:disabled)]:bg-[linear-gradient(180deg,#e2c06a,#b98d2e)] dark:[&_button[type=submit]:not(:disabled)]:text-[#1a1208] dark:[&_button[type=submit]:not(:disabled):hover]:brightness-110"
           style={{ animation: "auth-rise 0.6s ease-out both" }}

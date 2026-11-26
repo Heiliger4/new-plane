@@ -13,6 +13,8 @@ export type TPopoverDefaultOptions = TPopoverButtonDefaultOptions & {
   // popper styling
   popperPosition?: Placement | undefined;
   popperPadding?: number | undefined;
+  /** "fixed" places the panel against the window, so a scrolling or clipped container around it can't cut it off */
+  popperStrategy?: "absolute" | "fixed";
   // panel styling
   panelClassName?: string;
   popoverClassName?: string;

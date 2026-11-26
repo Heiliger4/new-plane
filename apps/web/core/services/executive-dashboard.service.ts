@@ -43,7 +43,9 @@ export class ExecutiveDashboardService extends APIService {
       });
   }
 
-  getProjects(workspaceSlug: string): Promise<{ projects: IDashboardProjectCard[]; teamspace_count: number }> {
+  getProjects(
+    workspaceSlug: string
+  ): Promise<{ projects: IDashboardProjectCard[]; teamspace_count: number; pending_invites?: number }> {
     return this.unwrap(this.get(`${this.url(workspaceSlug)}/projects/`));
   }
 
@@ -71,8 +73,9 @@ export class ExecutiveDashboardService extends APIService {
     return this.unwrap(this.get(`${this.url(workspaceSlug)}/teamspaces/${teamId}/`));
   }
 
-  getPeople(workspaceSlug: string): Promise<{ people: IDashboardPerson[] }> {
-    return this.unwrap(this.get(`${this.url(workspaceSlug)}/people/`));
+  /** the Members, or with "management" everyone above them (admins, the C-Suite, directors) */
+  getPeople(workspaceSlug: string, group?: "management"): Promise<{ people: IDashboardPerson[] }> {
+    return this.unwrap(this.get(`${this.url(workspaceSlug)}/people/`, group ? { params: { group } } : {}));
   }
 
   getPersonItems(workspaceSlug: string, memberId: string): Promise<{ items: IDashboardPersonItem[] }> {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import { sortBy } from "lodash-es";
@@ -23,6 +24,7 @@ import {
   formatCompletion,
 } from "./common";
 import { PACE, attentionItems, daysLeft, sprintPace } from "./insights";
+import type { TAttentionTarget } from "./insights";
 import type { TSummarySection } from "./summary-cards";
 import { DashboardSummaryCards } from "./summary-cards";
 
@@ -35,21 +37,22 @@ function Panel(props: {
 }) {
   const { title, icon: Icon, action, children, className } = props;
   return (
-    <section className={cn("flex flex-col rounded-xl border border-subtle bg-surface-1", className)}>
+    // min-w-0: in the dashboard's grid a panel keeps to its column on a phone; wide content scrolls inside it
+    <section className={cn("flex min-w-0 flex-col rounded-xl border border-subtle bg-surface-1", className)}>
       <div className="flex items-center justify-between gap-2 border-b border-subtle px-5 py-3.5">
         <h2 className="flex items-center gap-2 text-14 font-semibold text-primary">
           <Icon className="h-4 w-4 text-accent-primary" /> {title}
         </h2>
         {action}
       </div>
-      <div className="flex-1 p-5">{children}</div>
+      <div className="min-w-0 flex-1 p-5">{children}</div>
     </section>
   );
 }
 
 // ---------------------------------------------------------------- headline
 
-function Kpi(props: { label: string; value: ReactNode; detail: string; tone?: "warning" }) {
+function Kpi(props: { label: string; value: ReactNode; detail?: string; tone?: "warning" }) {
   return (
     <div className="space-y-1">
       <p className="text-11 font-medium tracking-wide text-tertiary uppercase">{props.label}</p>
@@ -61,13 +64,25 @@ function Kpi(props: { label: string; value: ReactNode; detail: string; tone?: "w
       >
         {props.value}
       </p>
-      <p className="text-12 text-tertiary">{props.detail}</p>
+      {props.detail && <p className="text-12 text-tertiary">{props.detail}</p>}
     </div>
   );
 }
 
-function Headline(props: { projects: IDashboardProjectCard[]; people: IDashboardPerson[]; attention: number }) {
-  const { projects, people, attention } = props;
+const Headline = observer(function Headline(props: {
+  projects: IDashboardProjectCard[];
+  people: IDashboardPerson[];
+  attention: number;
+  pendingInvites: number;
+}) {
+  const { projects, people, attention, pendingInvites } = props;
+  // everyone with an active account in the workspace (bots aren't listed)
+  const {
+    workspace: { workspaceMemberIds, getWorkspaceMemberDetails },
+  } = useMember();
+  const registered = (workspaceMemberIds ?? []).filter(
+    (memberId) => getWorkspaceMemberDetails(memberId)?.is_active !== false
+  ).length;
   const total = projects.reduce((sum, project) => sum + project.stats.total, 0);
   const completed = projects.reduce((sum, project) => sum + project.stats.completed, 0);
   const sprintsDone = projects.reduce((sum, project) => sum + project.sprints_delivered.completed, 0);
@@ -96,23 +111,24 @@ function Headline(props: { projects: IDashboardProjectCard[]; people: IDashboard
           </h1>
           <p className={cn("text-14", attention ? "text-warning-primary" : "text-success-primary")}>{verdict}</p>
         </div>
-        <div className="grid grid-cols-2 gap-x-10 gap-y-5 sm:grid-cols-4 xl:grid-cols-2">
-          <Kpi label="Active projects" value={`${active} / ${projects.length}`} detail="in progress" />
-          <Kpi label="Sprints delivered" value={`${sprintsDone} / ${sprintsTotal}`} detail="finished of scheduled" />
-          <Kpi label="Contributors" value={contributors} detail="people with open work" />
-          <Kpi
-            label="Needs attention"
-            value={attention}
-            detail="see the list below"
-            tone={attention ? "warning" : undefined}
-          />
+        <div className="grid grid-cols-2 gap-x-10 gap-y-5 sm:grid-cols-3">
+          {/* the label says it all: no line of explanation under each number */}
+          <Kpi label="Active projects" value={`${active} / ${projects.length}`} />
+          <Kpi label="Sprints delivered" value={`${sprintsDone} / ${sprintsTotal}`} />
+          <Kpi label="Registered people" value={registered} />
+          <Kpi label="Contributors" value={contributors} />
+          <Kpi label="Needs attention" value={attention} tone={attention ? "warning" : undefined} />
+          <Kpi label="Pending invites" value={pendingInvites} />
         </div>
       </div>
     </section>
   );
-}
+});
 
 // ---------------------------------------------------------------- attention
+
+/** How many items the card shows before "Show all". */
+const ATTENTION_PREVIEW = 7;
 
 const SEVERITY = {
   high: { icon: AlertOctagon, className: "text-danger-primary bg-danger-subtle" },
@@ -122,10 +138,10 @@ const SEVERITY = {
 
 function AttentionList(props: {
   items: ReturnType<typeof attentionItems>;
-  onOpenProject: (id: string) => void;
-  onOpenPeople: () => void;
+  onOpen: (target: TAttentionTarget) => void;
 }) {
-  const { items, onOpenProject, onOpenPeople } = props;
+  const { items, onOpen } = props;
+  const [isShowingAll, setIsShowingAll] = useState(false);
   if (items.length === 0)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 py-6 text-center">
@@ -136,20 +152,14 @@ function AttentionList(props: {
     );
   return (
     <ul className="-my-1 space-y-1">
-      {items.slice(0, 7).map((item) => {
+      {(isShowingAll ? items : items.slice(0, ATTENTION_PREVIEW)).map((item) => {
         const { icon: Icon, className } = SEVERITY[item.severity];
-        const action = item.projectId
-          ? () => onOpenProject(item.projectId as string)
-          : item.goToPeople
-            ? onOpenPeople
-            : undefined;
         return (
           <li key={item.key}>
             <button
               type="button"
-              disabled={!action}
-              onClick={action}
-              className="group flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left hover:bg-layer-1 disabled:hover:bg-transparent"
+              onClick={() => onOpen(item.target)}
+              className="group flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left hover:bg-layer-1"
             >
               <span className={cn("mt-0.5 grid h-7 w-7 flex-shrink-0 place-items-center rounded-md", className)}>
                 <Icon className="h-3.5 w-3.5" />
@@ -158,12 +168,23 @@ function AttentionList(props: {
                 <span className="block text-13 font-medium text-primary">{item.title}</span>
                 <span className="block truncate text-12 text-tertiary">{item.detail}</span>
               </span>
-              {action && <ArrowRight className="mt-1.5 h-3.5 w-3.5 text-tertiary opacity-0 group-hover:opacity-100" />}
+              <ArrowRight className="mt-1.5 h-3.5 w-3.5 text-tertiary opacity-0 group-hover:opacity-100" />
             </button>
           </li>
         );
       })}
-      {items.length > 7 && <li className="px-2 pt-1 text-12 text-tertiary">+{items.length - 7} more</li>}
+      {items.length > ATTENTION_PREVIEW && (
+        <li>
+          <button
+            type="button"
+            onClick={() => setIsShowingAll((showing) => !showing)}
+            aria-expanded={isShowingAll}
+            className="rounded-md px-2 pt-1 text-12 font-medium text-accent-primary hover:underline"
+          >
+            {isShowingAll ? "Show fewer" : `Show all ${items.length} (+${items.length - ATTENTION_PREVIEW} more)`}
+          </button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -406,14 +427,18 @@ function ProjectStatusChart(props: { projects: IDashboardProjectCard[]; onOpenPr
   const chartHeight = 200;
 
   return (
-    <div className="grid grid-cols-1 items-center gap-8 2xl:grid-cols-[auto_1fr]">
-      <div className="flex items-center gap-6">
+    <div className="grid min-w-0 grid-cols-1 items-center gap-8 2xl:grid-cols-[auto_1fr]">
+      {/* on a phone the legend goes under the ring: side by side they are wider than the screen */}
+      <div className="flex min-w-0 flex-col items-center gap-6 sm:flex-row">
         <StatusDonut values={totals} />
-        <ul className="space-y-3">
+        <ul className="w-full space-y-3 sm:w-auto">
           {totals.map((segment) => (
             <li key={segment.key} className="flex items-center gap-2.5">
-              <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: SEGMENT_COLORS[segment.key] }} />
-              <span className="w-24 text-13 text-secondary">{segment.label}</span>
+              <span
+                className="h-3 w-3 flex-shrink-0 rounded-sm"
+                style={{ backgroundColor: SEGMENT_COLORS[segment.key] }}
+              />
+              <span className="min-w-0 flex-1 text-13 text-secondary sm:w-24 sm:flex-none">{segment.label}</span>
               <span className="w-10 text-right text-14 font-semibold text-primary">{segment.value}</span>
               <span className="w-12 text-right text-12 text-tertiary">
                 {grand ? `${Math.round((segment.value / grand) * 100)}%` : "-"}
@@ -483,10 +508,10 @@ function ProjectStatusChart(props: { projects: IDashboardProjectCard[]; onOpenPr
 export const DashboardOverview = observer(function DashboardOverview(props: {
   workspaceSlug: string;
   onOpenProject: (projectId: string) => void;
-  onOpenPeople: () => void;
+  onOpenAttention: (target: TAttentionTarget) => void;
   onOpenSection: (section: TSummarySection) => void;
 }) {
-  const { workspaceSlug, onOpenProject, onOpenPeople, onOpenSection } = props;
+  const { workspaceSlug, onOpenProject, onOpenAttention, onOpenSection } = props;
   const { getUserDetails } = useMember();
   const {
     data: projectData,
@@ -509,7 +534,12 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
 
   return (
     <div className="space-y-6">
-      <Headline projects={projects} people={people} attention={urgent} />
+      <Headline
+        projects={projects}
+        people={people}
+        attention={urgent}
+        pendingInvites={projectData.pending_invites ?? 0}
+      />
 
       <DashboardSummaryCards
         workspaceSlug={workspaceSlug}
@@ -521,7 +551,7 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <Panel title="Needs your attention" icon={AlertTriangle} className="xl:col-span-2">
-          <AttentionList items={attention} onOpenProject={onOpenProject} onOpenPeople={onOpenPeople} />
+          <AttentionList items={attention} onOpen={onOpenAttention} />
         </Panel>
         <Panel title="Project status" icon={BarChart3} className="xl:col-span-3">
           <ProjectStatusChart projects={projects} onOpenProject={onOpenProject} />

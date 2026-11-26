@@ -12,6 +12,7 @@ from .project import ProjectLiteSerializer
 from .cycle import CycleBaseSerializer
 from .module import ModuleBaseSerializer
 from .workspace import WorkspaceLiteSerializer
+from plane.utils.project_roles import default_assignee_ids
 from plane.db.models import (
     User,
     Issue,
@@ -302,7 +303,8 @@ class IssueCreateSerializer(BaseSerializer):
 
         project_id = self.context["project_id"]
         workspace_id = self.context["workspace_id"]
-        default_assignee_id = self.context["default_assignee_id"]
+        # nobody picked: the project's default assignees (all of them) get it
+        default_assignees = default_assignee_ids(project_id)
 
         issue = Issue.objects.create(**validated_data, project_id=project_id)
 
@@ -326,16 +328,20 @@ class IssueCreateSerializer(BaseSerializer):
                 batch_size=10,
             )
         else:
-            # Then assign it to default assignee
-            if default_assignee_id is not None:
-                IssueAssignee.objects.create(
-                    assignee_id=default_assignee_id,
-                    issue=issue,
-                    project_id=project_id,
-                    workspace_id=workspace_id,
-                    created_by_id=created_by_id,
-                    updated_by_id=updated_by_id,
-                )
+            # Then assign it to the default assignees (active members only)
+            IssueAssignee.objects.bulk_create(
+                [
+                    IssueAssignee(
+                        assignee_id=assignee_id,
+                        issue=issue,
+                        project_id=project_id,
+                        workspace_id=workspace_id,
+                        created_by_id=created_by_id,
+                        updated_by_id=updated_by_id,
+                    )
+                    for assignee_id in default_assignees
+                ]
+            )
 
         if labels is not None and len(labels):
             IssueLabel.objects.bulk_create(

@@ -61,7 +61,7 @@ def serialize_global_teams(workspace):
                 "can_decide_intake": team.can_decide_intake,
                 "appear_on_dashboard": team.appear_on_dashboard,
                 # set in Settings, Directors; shared by every project teamspace of it
-                "director_id": str(team.director_id) if team.director_id else None,
+                "director_ids": sorted(str(director.id) for director in team.directors.all()),
                 "sort_order": team.sort_order,
                 "member_ids": members[team.id],
                 "project_ids": projects[team.id],

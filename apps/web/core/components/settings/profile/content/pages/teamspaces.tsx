@@ -78,8 +78,14 @@ export function TeamspacesProfileSettings() {
                         <span className="truncate text-12 text-tertiary">
                           {teamspace.project.name} ({teamspace.project.identifier}) · {teamspace.member_count}{" "}
                           {teamspace.member_count === 1 ? "member" : "members"}
-                          {teamspace.lead ? ` · led by ${teamspace.lead.display_name}` : " · no lead yet"}
-                          {teamspace.director ? ` · director ${teamspace.director.display_name}` : ""}
+                          {teamspace.leads.length > 0
+                            ? ` · led by ${teamspace.leads.map((lead) => lead.display_name).join(", ")}`
+                            : " · no lead yet"}
+                          {teamspace.directors.length > 0
+                            ? ` · ${teamspace.directors.length === 1 ? "director" : "directors"} ${teamspace.directors
+                                .map((director) => director.display_name)
+                                .join(", ")}`
+                            : ""}
                         </span>
                       </div>
                       <div className="flex flex-shrink-0 gap-1.5">

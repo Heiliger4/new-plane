@@ -244,7 +244,7 @@ class TestTeamspaceCrud:
             url, {"global_team_id": str(backend.id), "lead_id": str(members["alice"].id)}, format="json"
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert "the project's members in Backend" in str(response.data["lead_id"])
+        assert "the project's members in Backend" in str(response.data["lead_ids"])
         # an inactive project member isn't a member of the teamspace either
         ProjectMember.objects.filter(project=project, member=members["carol"]).update(is_active=False)
         response = session_client.post(

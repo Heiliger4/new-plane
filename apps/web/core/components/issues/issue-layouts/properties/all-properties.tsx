@@ -83,7 +83,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
   const cannotMove = isReadOnly || !canMoveWorkItems;
   const cannotEdit = isReadOnly || !canCreateWorkItems;
-  // project admins set start and due dates and the estimate whatever their teamspace allows
+  // project admins set start and due dates, the estimate and the priority whatever their teamspace allows
   const canSetDates = useCanSetWorkItemDates(workspaceSlug?.toString(), issue.project_id);
   const cannotSetDates = isReadOnly || !canSetDates;
   // only project admins set modules and releases
@@ -295,7 +295,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
           <PriorityDropdown
             value={issue?.priority}
             onChange={handlePriority}
-            disabled={cannotEdit}
+            disabled={cannotSetDates}
             buttonVariant="border-without-text"
             renderByDefault={isMobile}
             showTooltip

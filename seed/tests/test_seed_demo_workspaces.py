@@ -142,7 +142,7 @@ class TestSeedDemoWorkspaces:
         # directors direct one department each and are no project's participants
         for person_key, department in data.DIRECTS.items():
             team = GlobalTeam.objects.get(workspace=eaglelion, name=department)
-            assert team.director.first_name.lower() == person_key
+            assert person_key in [director.first_name.lower() for director in team.directors.all()]
         assert not ProjectMember.objects.filter(
             project__workspace=eaglelion, member__first_name="Dawit", director_access=False
         ).exists()

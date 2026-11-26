@@ -36,13 +36,19 @@ export const PACE: Record<TPace, { label: string; className: string }> = {
   unknown: { label: "No data", className: "bg-layer-1 text-tertiary" },
 };
 
+/** Where an attention item leads: straight to the work, the sprint or the person it is about. */
+export type TAttentionTarget =
+  | { type: "project"; projectId: string }
+  | { type: "items"; projectId: string; kind: "overdue" | "blocked"; count: number }
+  | { type: "sprint"; projectId: string; sprintId: string }
+  | { type: "person"; memberId: string };
+
 export type TAttention = {
   key: string;
   severity: "high" | "medium" | "low";
   title: string;
   detail: string;
-  projectId?: string;
-  goToPeople?: boolean;
+  target: TAttentionTarget;
 };
 
 /** What a leader should look at first, most serious first. Everything is derived from the dashboard data. */
@@ -61,7 +67,7 @@ export const attentionItems = (
         severity: "high",
         title: `${sprint.name} is behind schedule`,
         detail: `${project.name}: ${Math.round(sprint.stats.completion ?? 0)}% done with ${elapsed}% of the sprint's time used`,
-        projectId: project.id,
+        target: { type: "sprint", projectId: project.id, sprintId: sprint.id },
       });
     }
     if (project.stats.overdue)
@@ -70,7 +76,7 @@ export const attentionItems = (
         severity: "high",
         title: `${project.stats.overdue} overdue work item${project.stats.overdue === 1 ? "" : "s"}`,
         detail: project.name,
-        projectId: project.id,
+        target: { type: "items", projectId: project.id, kind: "overdue", count: project.stats.overdue },
       });
     if (project.stats.blocked)
       items.push({
@@ -78,7 +84,7 @@ export const attentionItems = (
         severity: "medium",
         title: `${project.stats.blocked} blocked work item${project.stats.blocked === 1 ? "" : "s"}`,
         detail: project.name,
-        projectId: project.id,
+        target: { type: "items", projectId: project.id, kind: "blocked", count: project.stats.blocked },
       });
     const left = sprint ? daysLeft(sprint) : null;
     if (sprint && left !== null && left <= 3 && sprint.stats.remaining > 0)
@@ -87,7 +93,7 @@ export const attentionItems = (
         severity: "medium",
         title: `${sprint.name} ends in ${Math.max(0, left)} day${left === 1 ? "" : "s"}`,
         detail: `${project.name}: ${sprint.stats.remaining} item${sprint.stats.remaining === 1 ? "" : "s"} still open`,
-        projectId: project.id,
+        target: { type: "sprint", projectId: project.id, sprintId: sprint.id },
       });
   }
 
@@ -99,7 +105,7 @@ export const attentionItems = (
       severity: "medium",
       title: `${nameOf(person.member_id)} carries a heavy load`,
       detail: `${person.stats.remaining} open items across ${person.projects.length} project${person.projects.length === 1 ? "" : "s"}, team average ${Math.round(average)}`,
-      goToPeople: true,
+      target: { type: "person", memberId: person.member_id },
     });
   }
 
@@ -109,7 +115,7 @@ export const attentionItems = (
       severity: "low",
       title: `${project.name} hasn't started`,
       detail: project.stats.total ? "Nothing done or under way yet" : "No work items yet",
-      projectId: project.id,
+      target: { type: "project", projectId: project.id },
     });
 
   return (["high", "medium", "low"] as const).flatMap((severity) => items.filter((item) => item.severity === severity));

@@ -14,9 +14,11 @@ import { useAppRouter } from "@/hooks/use-app-router";
 // services
 import { executiveDashboardService } from "@/services/executive-dashboard.service";
 // local imports
-import { LoadingBlock } from "./common";
+import { LoadingBlock, STAT_FILTER_LABEL } from "./common";
+import type { TDashboardStatFilter } from "./common";
 import { DashboardPeople } from "./people";
 import { DashboardOnHoldPage, DashboardOverduePage } from "./follow-up";
+import type { TAttentionTarget } from "./insights";
 import { DashboardOverview, DashboardProjectsPage } from "./overview";
 import type { TProjectDetailView } from "./project-detail";
 import { DashboardProjectDetail } from "./project-detail";
@@ -52,6 +54,10 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
   const selectedId = searchParams.get("item");
   const teamId = searchParams.get("team");
   const sprintId = searchParams.get("sprint");
+  // the stat card to open the project page on (from "Needs your attention"), and the person to unfold on People
+  const requestedShow = searchParams.get("show") as TDashboardStatFilter | null;
+  const show = requestedShow && requestedShow in STAT_FILTER_LABEL ? requestedShow : null;
+  const personId = searchParams.get("person");
 
   // project names for the breadcrumb (same request the overview makes, so it is cached)
   const { data: projects } = useSWR(allowed ? `DASHBOARD_PROJECTS_${workspaceSlug}` : null, () =>
@@ -68,6 +74,26 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
     for (const [key, value] of Object.entries(params)) if (value) next.set(key, value);
     const query = next.toString();
     router.push(query ? `${pathname}?${query}` : pathname);
+  };
+
+  /** An attention item opens what it is about: the work item itself when there is just one, else the list of them. */
+  const openAttention = async (target: TAttentionTarget) => {
+    if (target.type === "person") return navigate({ section: "people", person: target.memberId });
+    if (target.type === "sprint")
+      return navigate({ project: target.projectId, view: "sprints", item: target.sprintId });
+    if (target.type === "items") {
+      if (target.count === 1) {
+        try {
+          const found = await executiveDashboardService.getProjectItems(workspaceSlug, target.projectId, target.kind);
+          const only = found.items.length === 1 ? found.items[0] : null;
+          if (only) return router.push(`/${workspaceSlug}/browse/${only.identifier}/`);
+        } catch {
+          // couldn't look it up: the project's list of them below still gets there
+        }
+      }
+      return navigate({ project: target.projectId, show: target.kind });
+    }
+    return navigate({ project: target.projectId });
   };
 
   if (!isLoaded)
@@ -152,13 +178,15 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
           </div>
         )}
 
-        {section === "people" && <DashboardPeople workspaceSlug={workspaceSlug} />}
+        {section === "people" && (
+          <DashboardPeople key={personId} workspaceSlug={workspaceSlug} openMemberId={personId} />
+        )}
 
         {section === "overview" && !projectId && (
           <DashboardOverview
             workspaceSlug={workspaceSlug}
             onOpenProject={(id) => navigate({ project: id })}
-            onOpenPeople={() => navigate({ section: "people" })}
+            onOpenAttention={(target) => void openAttention(target)}
             onOpenSection={(next) => navigate({ section: next })}
           />
         )}
@@ -173,8 +201,10 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
 
         {section === "overview" && projectId && !teamId && (
           <DashboardProjectDetail
+            key={`${projectId}-${show ?? ""}`}
             workspaceSlug={workspaceSlug}
             projectId={projectId}
+            initialFilter={show}
             view={projectView}
             selectedId={selectedId}
             onViewChange={(view) => navigate({ project: projectId, view })}
