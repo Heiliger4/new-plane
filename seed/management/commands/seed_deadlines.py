@@ -1,0 +1,243 @@
+"""
+Sample missed-deadline cases for a demonstration, built from the workspace's real teamspaces, people and work items:
+cases waiting for the justification, the team lead, the director and the CTO, approved and rejected ones, one sent
+back, sent to the CTO, and late ones that escalated. The work items themselves are left as
+they are, nobody is notified, and every sample is marked so `--clear` removes exactly these.
+
+    python manage.py seed_deadlines --workspace eaglelion-system-technology
+    python manage.py seed_deadlines --workspace eaglelion-system-technology --clear
+"""
+
+# Python imports
+import random
+from datetime import timedelta
+from unittest import mock
+
+# Django imports
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+from django.utils import timezone
+
+# Module imports
+from plane.db.models import (
+    DelayCase,
+    DelayDecision,
+    Issue,
+    IssueAssignee,
+    ProjectTeam,
+    User,
+    WorkItemDeadline,
+    Workspace,
+)
+
+# what marks the samples (the "case opened" step of a sample case, and a sample due date change's reason)
+SAMPLE_CASE = "Sample case"
+SAMPLE_CHANGE = "Sample change"
+
+# what each sample case goes through
+SCENARIOS = [
+    "awaiting",
+    "awaiting_late",
+    "lead",
+    "lead_late",
+    "director",
+    "cto",
+    "approved",
+    "approved",
+    "rejected",
+    "returned",
+    "approved",
+    "director",
+]
+JUSTIFICATIONS = [
+    ("third_party", "The bank's sandbox API was down for three days; I switched to their mock and finished the rest."),
+    ("blocked", "Blocked by the authentication change in the parent work item, which landed two days late."),
+    ("scope_change", "The product owner added the reversal flow halfway through the sprint."),
+    ("underestimated", "The migration touched far more records than estimated; the dry run alone took a day."),
+    ("other", "I was out sick for two days and the hand-over notes were incomplete."),
+    ("third_party", "We waited a week for the telecom partner to whitelist our IPs."),
+]
+APPROVALS = [
+    "Confirmed with the partner; justified.",
+    "Fair reason, and the rest was delivered on time.",
+    "OK. Please flag blockers earlier next time.",
+    "Agreed, the scope change was ours.",
+]
+RETURNS = ["Please add when the blocker was raised and who you told.", "Which part slipped? Add the dates."]
+REJECTIONS = ["This was known at planning; the estimate should have been raised then."]
+
+
+def _sample_cases(workspace):
+    sample_ids = DelayDecision.objects.filter(
+        case__workspace=workspace, decision="opened", comment__startswith=SAMPLE_CASE
+    ).values("case_id")
+    return DelayCase.objects.filter(id__in=sample_ids)
+
+
+def _sample_changes(workspace):
+    return WorkItemDeadline.objects.filter(workspace=workspace, reason__startswith=SAMPLE_CHANGE)
+
+
+class Command(BaseCommand):
+    help = "Add sample missed-deadline cases to a workspace for a demonstration (or remove them with --clear)"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--workspace", required=True, help="Workspace slug")
+        parser.add_argument("--clear", action="store_true", help="Remove the samples instead")
+
+    def handle(self, *args, **options):
+        workspace = Workspace.objects.filter(slug=options["workspace"]).first()
+        if workspace is None:
+            raise CommandError(f"No workspace with slug {options['workspace']!r}")
+        cases, changes = _sample_cases(workspace), _sample_changes(workspace)
+        if options["clear"]:
+            removed = cases.count()
+            cases.delete()
+            changes.delete()
+            self.stdout.write(self.style.SUCCESS(f"Removed {removed} sample cases and their due date changes."))
+            return
+        cases.delete()
+        changes.delete()
+
+        pairs = self.pick_work(workspace)
+        if not pairs:
+            raise CommandError(
+                "The workspace needs a project teamspace with a lead, members and work items assigned to them."
+            )
+        # deadline approvals are always on; a workspace that never had them counts its deadlines from now
+        from plane.utils.deadlines.settings import setting_for
+
+        setting_for(workspace.id)
+
+        random.seed(workspace.id.int % 10_000)
+        # nobody is notified about samples
+        with (
+            mock.patch("plane.utils.deadlines.notify.case_event"),
+            mock.patch("plane.utils.deadlines.notify.deadline_change_requested"),
+            # approved samples don't change the real work items' due dates
+            mock.patch("plane.utils.deadlines.cases._apply_requested_date"),
+            transaction.atomic(),
+        ):
+            made = [
+                self.make_case(workspace, issue, developer, scenario, index)
+                for index, ((issue, developer), scenario) in enumerate(zip(pairs, SCENARIOS))
+            ]
+        self.stdout.write(
+            self.style.SUCCESS(f"Added {len([case for case in made if case])} sample cases to {workspace.slug}.")
+        )
+
+    def pick_work(self, workspace):
+        """
+        (work item, developer) pairs from teamspaces that have a lead: the developer is assigned to the work item. Taken
+        in turns from each developer, so the samples spread over as many people as possible.
+        """
+        wanted = len(SCENARIOS) + 3
+        queues = []
+        teams = ProjectTeam.objects.filter(workspace=workspace, deleted_at__isnull=True).prefetch_related("leads")
+        for team in teams:
+            leads = {lead.id for lead in team.leads.all()}
+            if not leads:
+                continue
+            members = User.objects.filter(
+                project_team_memberships__team=team,
+                project_team_memberships__deleted_at__isnull=True,
+                is_active=True,
+                is_bot=False,
+            ).exclude(id__in=leads)
+            for developer in members:
+                issue_ids = IssueAssignee.objects.filter(
+                    assignee=developer, project_id=team.project_id, deleted_at__isnull=True
+                ).values("issue_id")
+                issues = list(Issue.issue_objects.filter(id__in=issue_ids).select_related("project")[:wanted])
+                if issues:
+                    queues.append([(issue, developer) for issue in issues])
+        random.Random(workspace.id.int % 10_000).shuffle(queues)
+        pairs, used = [], set()
+        while queues and len(pairs) < wanted:
+            for queue in list(queues):
+                if not queue:
+                    queues.remove(queue)
+                    continue
+                issue, developer = queue.pop(0)
+                if issue.id not in used:
+                    used.add(issue.id)
+                    pairs.append((issue, developer))
+                if len(pairs) >= wanted:
+                    break
+        return pairs
+
+    def make_case(self, workspace, issue, developer, scenario, index):
+        from plane.utils.deadlines import cases
+
+        today = timezone.localdate()
+        missed = (
+            issue.target_date if issue.target_date and issue.target_date < today else today - timedelta(days=3 + index)
+        )
+        case, created = cases.open_case(issue, developer, missed)
+        if not created:
+            return None
+        DelayDecision.objects.filter(case=case, decision="opened").update(
+            comment=f"{SAMPLE_CASE}: the deadline {missed:%d %b %Y} was missed"
+        )
+        steps = {
+            "awaiting": [],
+            "awaiting_late": [],
+            "lead": ["submit"],
+            "lead_late": ["submit"],
+            "director": ["submit", "approve"],
+            "cto": ["submit", "approve", "forward"],
+            "approved": ["submit", "approve", "approve"],
+            "rejected": ["submit", "approve", "reject"],
+            "returned": ["submit", "return", "submit"],
+        }[scenario]
+        category, justification = JUSTIFICATIONS[index % len(JUSTIFICATIONS)]
+        for step in steps:
+            case.refresh_from_db()
+            if not case.is_open:
+                break
+            if step == "submit":
+                text = (
+                    justification if case.return_count == 0 else f"{justification} It was raised in standup on day one."
+                )
+                cases.submit(case, developer, text, category, (today + timedelta(days=7 + index)).isoformat())
+                continue
+            approver = self.approver_for(case)
+            if approver is None:
+                break
+            comment = {
+                "approve": random.choice(APPROVALS),
+                "return": random.choice(RETURNS),
+                "reject": REJECTIONS[0],
+                "forward": "The CTO should decide this one.",
+            }[step]
+            cases.decide(case, approver, step, comment)
+
+        # spread the history over the past days, as if it happened then
+        case.refresh_from_db()
+        start = timezone.now() - timedelta(days=2 + len(steps) * 2 + index % 4, hours=index * 3)
+        decisions = list(DelayDecision.objects.filter(case=case).order_by("created_at"))
+        for position, decision in enumerate(decisions):
+            DelayDecision.objects.filter(pk=decision.pk).update(
+                created_at=start + timedelta(days=position * 2, hours=position)
+            )
+        last = start + timedelta(days=(len(decisions) - 1) * 2, hours=len(decisions) - 1)
+        updates = {"created_at": start}
+        if case.is_open:
+            updates["step_started_at"] = last
+            updates["step_due_at"] = last + timedelta(days=2)
+            if scenario.endswith("_late"):
+                updates["step_due_at"] = timezone.now() - timedelta(days=1)
+        else:
+            updates["closed_at"] = last
+        if case.submitted_at:
+            updates["submitted_at"] = start + timedelta(days=2, hours=1)
+        DelayCase.objects.filter(pk=case.pk).update(**updates)
+        if scenario.endswith("_late"):
+            case.refresh_from_db()
+            cases.refresh(case)
+        return case
+
+    @staticmethod
+    def approver_for(case):
+        ids = [user_id for user_id in case.current_approver_ids or [] if user_id != str(case.developer_id)]
+        return User.objects.filter(id__in=ids).order_by("display_name").first()

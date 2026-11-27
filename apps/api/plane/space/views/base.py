@@ -22,6 +22,7 @@ from rest_framework.viewsets import ModelViewSet
 from plane.utils.exception_logger import log_exception
 from plane.utils.paginator import BasePaginator
 from plane.authentication.session import BaseSessionAuthentication
+from plane.utils.project_freeze import refuse_if_frozen
 
 
 class TimezoneMixin:
@@ -36,6 +37,8 @@ class TimezoneMixin:
             timezone.activate(zoneinfo.ZoneInfo(request.user.user_timezone))
         else:
             timezone.deactivate()
+        # nothing changes inside a project on hold (plane.utils.project_freeze)
+        refuse_if_frozen(request, kwargs)
 
 
 class BaseViewSet(TimezoneMixin, ModelViewSet, BasePaginator):

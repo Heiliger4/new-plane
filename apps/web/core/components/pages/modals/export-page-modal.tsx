@@ -95,6 +95,19 @@ const defaultValues: TFormValues = {
   content_variety: "everything",
 };
 
+const initiateDownload = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+};
+
+// handle export as a PDF
+
 export function ExportPageModal(props: Props) {
   const { editorRef, isOpen, onClose, pageTitle } = props;
   // states
@@ -106,10 +119,11 @@ export function ExportPageModal(props: Props) {
     defaultValues,
   });
   // parse editor content
-  const { replaceCustomComponentsFromHTMLContent, replaceCustomComponentsFromMarkdownContent } = useParseEditorContent({
-    projectId,
-    workspaceSlug: workspaceSlug ?? "",
-  });
+  const { replaceCustomComponentsFromHTMLContent, replaceCustomComponentsFromMarkdownContent, embedMarkdownImages } =
+    useParseEditorContent({
+      projectId,
+      workspaceSlug: workspaceSlug ?? "",
+    });
   // derived values
   const selectedExportFormat = watch("export_format");
   const selectedPageFormat = watch("page_format");
@@ -127,18 +141,6 @@ export function ExportPageModal(props: Props) {
     }, 300);
   };
 
-  const initiateDownload = (blob: Blob, filename: string) => {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    link.click();
-    setTimeout(() => {
-      URL.revokeObjectURL(url);
-    }, 1000);
-  };
-
-  // handle export as a PDF
   const handleExportAsPDF = async () => {
     try {
       const pageContent = `<h1 class="page-title">${pageTitle}</h1>${editorRef?.getDocument().html ?? "<p></p>"}`;
@@ -150,7 +152,7 @@ export function ExportPageModal(props: Props) {
       const blob = await pdf(<PDFDocument content={parsedPageContent} pageFormat={selectedPageFormat} />).toBlob();
       initiateDownload(blob, `${fileName}-${selectedPageFormat.toString().toLowerCase()}.pdf`);
     } catch (error) {
-      throw new Error(`Error in exporting as a PDF: ${error}`);
+      throw new Error(`Error in exporting as a PDF: ${error}`, { cause: error });
     }
   };
   // handle export as markdown
@@ -162,10 +164,15 @@ export function ExportPageModal(props: Props) {
         noAssets: selectedContentVariety === "no-assets",
       });
 
-      const blob = new Blob([parsedMarkdownContent], { type: "text/markdown" });
+      // the images go inside the file, so they show wherever it's opened
+      const withImages =
+        selectedContentVariety === "no-assets"
+          ? parsedMarkdownContent
+          : await embedMarkdownImages(parsedMarkdownContent);
+      const blob = new Blob([withImages], { type: "text/markdown" });
       initiateDownload(blob, `${fileName}.md`);
     } catch (error) {
-      throw new Error(`Error in exporting as markdown: ${error}`);
+      throw new Error(`Error in exporting as markdown: ${error}`, { cause: error });
     }
   };
   // handle export

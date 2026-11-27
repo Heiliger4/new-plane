@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 import {
+  CalendarClock,
   AtSign,
+  ClipboardList,
   Bell,
   CircleCheckBig,
   Mail,
@@ -22,11 +24,12 @@ import type {
   TNotificationCategory,
   TNotificationChannel,
   TNotificationSettingsUpdate,
+  TPolicyCategory,
   TWorkspaceNotificationSettings,
 } from "@/services/workspace-notification-settings.service";
 import { workspaceNotificationSettingsService } from "@/services/workspace-notification-settings.service";
 
-const CATEGORY: Record<TNotificationCategory, { label: string; short: string; hint: string; icon: LucideIcon }> = {
+const CATEGORY: Record<TPolicyCategory, { label: string; short: string; hint: string; icon: LucideIcon }> = {
   property_change: {
     label: "Property changes",
     short: "Properties",
@@ -56,6 +59,18 @@ const CATEGORY: Record<TNotificationCategory, { label: string; short: string; hi
     short: "Mentions",
     hint: "Someone is @mentioned in a work item, comment, page or teamspace discussion",
     icon: AtSign,
+  },
+  deadline: {
+    label: "Missed deadlines",
+    short: "Deadlines",
+    hint: "A deadline is missed, a delay justification or due date change waits for someone, or it was decided",
+    icon: CalendarClock,
+  },
+  deadline_report: {
+    label: "Daily missed-deadline report",
+    short: "Daily report",
+    hint: "At 6 PM, one message listing the work items that missed their deadline that day",
+    icon: ClipboardList,
   },
 };
 const CHANNELS: { key: TNotificationChannel; label: string; icon: LucideIcon }[] = [
@@ -164,7 +179,7 @@ export function WorkspaceNotificationSettings(props: { workspaceSlug: string }) 
           ))}
         </div>
         <ul>
-          {categories.map((category) => {
+          {(data.policy_categories ?? categories).map((category) => {
             const meta = CATEGORY[category];
             return (
               <li
@@ -179,7 +194,7 @@ export function WorkspaceNotificationSettings(props: { workspaceSlug: string }) 
                   </div>
                 </div>
                 {CHANNELS.map((channel) => {
-                  const value = data.policy[channel.key][category];
+                  const value = data.policy[channel.key][category] ?? true;
                   return (
                     <span key={channel.key} className="flex justify-center">
                       <ToggleSwitch

@@ -30,7 +30,8 @@ import { Rocket } from "lucide-react";
 import { IssueTimeTrackingCard } from "@/components/performance/issue-detail/issue-time-tracking-card";
 // helpers
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
-import { useCanSetWorkItemDates, useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
+import type { TWorkItemProperty } from "@plane/types";
+import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
@@ -62,15 +63,15 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   const { getUserDetails } = useMember();
   // what the person's teamspace allows: "move only" changes the state and the assignees, "view only" nothing;
   // what they may not change is shown read-only instead of failing when saved
-  const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug);
-  const cannotMove = disabled || !canMoveWorkItems;
-  const cannotEdit = disabled || !canCreateWorkItems;
-  // project admins set start and due dates, the estimate and the priority whatever their teamspace allows
-  const canSetDates = useCanSetWorkItemDates(workspaceSlug, projectId);
-  const cannotSetDates = disabled || !canSetDates;
+  // (their own work items, created by or assigned to them, and others' follow different boxes of the grid)
+  const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug);
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
   const cannotAdminEdit = disabled || !isProjectAdmin;
+  // each property follows its own box on the teamspace's Permissions page (their own work items or others');
+  // project admins set dates, the estimate and the priority whatever their teamspace allows
+  const canChange = (property: TWorkItemProperty) =>
+    !disabled && canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin);
   // not Done while its sub-work items are open
   const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));
   // derived values
@@ -96,7 +97,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             value={issue?.state_id}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
             projectId={projectId}
-            disabled={cannotMove}
+            disabled={!canChange("state")}
             blockedStateGroups={doneBlocked}
             buttonVariant="transparent-with-text"
             className="group w-full grow"
@@ -111,7 +112,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           <MemberDropdown
             value={issue?.assignee_ids ?? undefined}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
-            disabled={cannotMove}
+            disabled={!canChange("assignees")}
             projectId={projectId}
             placeholder={t("issue.add.assignee")}
             multiple
@@ -129,7 +130,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           <PriorityDropdown
             value={issue?.priority}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { priority: val })}
-            disabled={cannotSetDates}
+            disabled={!canChange("priority")}
             buttonVariant="transparent-with-text"
             className="h-7.5 w-full grow rounded-sm"
             buttonContainerClassName="w-full text-left h-7.5"
@@ -164,7 +165,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             placeholder={t("issue.add.start_date")}
             buttonVariant="transparent-with-text"
             maxDate={maxDate ?? undefined}
-            disabled={cannotSetDates}
+            disabled={!canChange("start_date")}
             className="group w-full grow"
             buttonContainerClassName="w-full text-left h-7.5"
             buttonClassName={`text-body-xs-medium ${issue?.start_date ? "" : "text-placeholder"}`}
@@ -185,7 +186,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               placeholder={t("issue.add.due_date")}
               buttonVariant="transparent-with-text"
               minDate={minDate ?? undefined}
-              disabled={cannotSetDates}
+              disabled={!canChange("target_date")}
               className="group w-full grow"
               buttonContainerClassName="w-full text-left h-7.5"
               buttonClassName={cn("text-body-xs-medium", {
@@ -205,7 +206,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { estimate_point: val })}
               projectId={projectId}
               stateGroup={stateDetails?.group}
-              disabled={cannotSetDates}
+              disabled={!canChange("estimate")}
               buttonVariant="transparent-with-text"
               className="group w-full grow"
               buttonContainerClassName="w-full text-left h-7.5"
@@ -258,7 +259,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
         <SidebarPropertyListItem icon={ParentPropertyIcon} label={t("common.parent")}>
           <IssueParentSelectRoot
             className="h-7.5 w-full grow"
-            disabled={cannotEdit}
+            disabled={!canChange("parent")}
             issueId={issueId}
             issueOperations={issueOperations}
             projectId={projectId}
@@ -267,7 +268,12 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
         </SidebarPropertyListItem>
 
         <SidebarPropertyListItem icon={LabelPropertyIcon} label={t("common.labels")}>
-          <IssueLabel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={cannotEdit} />
+          <IssueLabel
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            issueId={issueId}
+            disabled={!canChange("labels")}
+          />
         </SidebarPropertyListItem>
       </div>
       <IssueTimeTrackingCard

@@ -1,0 +1,515 @@
+"""Missed deadlines: the approved deadline, delay cases, the approval chain, escalation, history and the API."""
+
+from datetime import timedelta
+from unittest import mock
+from uuid import uuid4
+
+import pytest
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from plane.db.models import (
+    DeadlineChangeStatus,
+    DelayCase,
+    DelayDecision,
+    Issue,
+    IssueAssignee,
+    Project,
+    ProjectMember,
+    ProjectTeam,
+    ProjectTeamMember,
+    State,
+    User,
+    WorkItemDeadline,
+    WorkspaceDeadlineSetting,
+    WorkspaceMember,
+)
+from plane.utils.deadlines import cases
+from plane.utils.deadlines.detection import check_workspace
+from plane.utils.deadlines.history import approved_deadline, record_deadline_change
+
+# a proposed new due date (required with every justification)
+FUTURE = (timezone.localdate() + timedelta(days=10)).isoformat()
+
+
+@pytest.fixture(autouse=True)
+def no_background_tasks():
+    with (
+        mock.patch("plane.db.mixins.soft_delete_related_objects.delay"),
+        mock.patch("plane.bgtasks.deadline_task.send_deadline_email.delay") as email,
+        mock.patch("plane.bgtasks.deadline_task.send_deadline_telegram.delay"),
+    ):
+        yield email
+
+
+def person(workspace, prefix, role=15):
+    uid = uuid4().hex[:8]
+    user = User.objects.create(
+        email=f"{prefix}-{uid}@eaglelionsystems.com", username=f"{prefix}_{uid}", first_name=prefix.title()
+    )
+    WorkspaceMember.objects.create(workspace=workspace, member=user, role=role)
+    return user
+
+
+def client_for(user):
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+@pytest.fixture
+def org(workspace, create_user):
+    """A project with a teamspace: a developer, a team lead, a director and a CTO."""
+    project = Project.objects.create(name="Wallet", identifier="WAL", workspace=workspace)
+    ProjectMember.objects.create(project=project, member=create_user, role=20)
+    people = {key: person(workspace, key) for key in ("developer", "lead", "director", "cto", "outsider")}
+    for user in people.values():
+        ProjectMember.objects.create(project=project, member=user, role=15)
+    team = ProjectTeam.objects.create(project=project, name="Backend")
+    team.leads.set([people["lead"]])
+    team.directors.set([people["director"]])
+    for key in ("developer", "lead"):
+        ProjectTeamMember.objects.create(team=team, member=people[key], project=project, workspace=workspace)
+    project.ctos.set([people["cto"]])
+    state = State.objects.create(name="Todo", project=project, group="unstarted", default=True)
+    setting = WorkspaceDeadlineSetting.objects.create(
+        workspace=workspace, enabled=True, enabled_at=timezone.now() - timedelta(days=30)
+    )
+    return {"project": project, "team": team, "state": state, "setting": setting, "admin": create_user, **people}
+
+
+def late_item(org, days_late=3, assignee="developer", name="Build the wallet"):
+    issue = Issue.objects.create(
+        name=name,
+        project=org["project"],
+        workspace=org["project"].workspace,
+        state=org["state"],
+        target_date=timezone.localdate() - timedelta(days=days_late),
+    )
+    IssueAssignee.objects.create(
+        issue=issue, assignee=org[assignee], project=org["project"], workspace=org["project"].workspace
+    )
+    return issue
+
+
+def open_case(org, **kwargs):
+    issue = late_item(org, **kwargs)
+    check_workspace(org["setting"])
+    return DelayCase.objects.get(issue=issue)
+
+
+@pytest.mark.contract
+class TestApprovedDeadline:
+    @pytest.mark.django_db
+    def test_every_change_is_recorded_with_the_rank_of_who_made_it(self, org):
+        issue = late_item(org, days_late=-5)
+        original = issue.target_date
+        record_deadline_change(issue.id, org["developer"].id, original, original + timedelta(days=1))
+        record_deadline_change(issue.id, org["lead"].id, original + timedelta(days=1), original + timedelta(days=3))
+        record_deadline_change(issue.id, org["director"].id, original + timedelta(days=3), original + timedelta(days=4))
+        levels = list(
+            WorkItemDeadline.objects.filter(issue=issue).order_by("created_at").values_list("level", flat=True)
+        )
+        assert levels == [0, 1, 2]
+        assert approved_deadline(issue) == original + timedelta(days=4)
+
+    @pytest.mark.django_db
+    def test_a_lower_rank_cannot_change_a_higher_ranks_date(self, org):
+        from plane.utils.deadlines.history import deadline_edit_denied
+
+        issue = late_item(org, days_late=-5)
+        record_deadline_change(issue.id, org["lead"].id, issue.target_date, issue.target_date + timedelta(days=3))
+        assert "team lead" in deadline_edit_denied(org["developer"], issue)
+        assert deadline_edit_denied(org["lead"], issue) is None
+        record_deadline_change(issue.id, org["director"].id, issue.target_date, issue.target_date + timedelta(days=5))
+        assert "director" in deadline_edit_denied(org["lead"], issue)
+        assert deadline_edit_denied(org["cto"], issue) is None and deadline_edit_denied(org["admin"], issue) is None
+        # deadline approvals can't be switched off any more: a setting saved while off doesn't unlock it
+        org["setting"].enabled = False
+        org["setting"].save()
+        assert "director" in deadline_edit_denied(org["developer"], issue)
+
+    @pytest.mark.django_db
+    def test_the_work_item_refuses_the_change(self, org):
+        issue = late_item(org, days_late=-5)
+        record_deadline_change(issue.id, org["director"].id, issue.target_date, issue.target_date + timedelta(days=5))
+        url = f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{issue.id}/"
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            refused = client_for(org["lead"]).patch(url, {"target_date": "2030-01-01"}, format="json")
+        assert refused.status_code == 403 and "director" in refused.data["error"]
+
+
+@pytest.mark.contract
+class TestDetection:
+    @pytest.mark.django_db
+    def test_a_missed_deadline_opens_one_case_per_assignee_once(self, org):
+        issue = late_item(org)
+        check_workspace(org["setting"])
+        check_workspace(org["setting"])
+        case = DelayCase.objects.get(issue=issue)
+        assert case.developer == org["developer"] and case.status == "awaiting_justification"
+        assert case.missed_date == issue.target_date and case.days_late == 3
+        assert DelayCase.objects.filter(issue=issue).count() == 1
+
+    @pytest.mark.django_db
+    def test_nothing_opens_for_a_deadline_missed_before_the_workspace_counted_them(self, org):
+        org["setting"].enabled_at = timezone.now()
+        org["setting"].save()
+        late_item(org, days_late=5)
+        check_workspace(org["setting"])
+        assert not DelayCase.objects.exists()
+
+    @pytest.mark.django_db
+    def test_on_hold_and_done_on_time_are_not_late(self, org):
+        held = State.objects.create(
+            name="On hold", project=org["project"], group="started", system_key="third_party_on_hold"
+        )
+        issue = late_item(org)
+        Issue.objects.filter(pk=issue.pk).update(state=held)
+        check_workspace(org["setting"])
+        assert not DelayCase.objects.exists()
+
+    @pytest.mark.django_db
+    def test_overdue_the_day_after_its_due_date_whatever_grace_period_was_saved(self, org):
+        org["setting"].grace_days = 5
+        org["setting"].save()
+        due_today = late_item(org, days_late=0, name="Due today")
+        late = late_item(org, days_late=1, name="Due yesterday")
+        check_workspace(org["setting"])
+        assert list(DelayCase.objects.values_list("issue_id", flat=True)) == [late.id]
+        assert not DelayCase.objects.filter(issue=due_today).exists()
+
+    @pytest.mark.django_db
+    def test_every_workspace_is_checked_counting_from_when_it_first_was(self, org, create_user):
+        from plane.db.models import Workspace, WorkspaceDeadlineSetting
+        from plane.utils.deadlines.detection import daily_check
+
+        # a workspace that never had a setting, and one that had approvals switched off
+        other = Workspace.objects.create(name="Other", owner=create_user, slug=f"other-{uuid4().hex[:6]}")
+        org["setting"].enabled = False
+        org["setting"].save()
+        late_item(org, days_late=2)
+        daily_check()
+        new = WorkspaceDeadlineSetting.objects.get(workspace=other)
+        assert new.enabled and new.enabled_at is not None
+        org["setting"].refresh_from_db()
+        assert org["setting"].enabled and org["setting"].enabled_at > timezone.now() - timedelta(minutes=5)
+        # their deadlines count from now: the item missed two days ago opens no case
+        assert not DelayCase.objects.exists()
+
+
+@pytest.mark.contract
+class TestApprovalChain:
+    @pytest.mark.django_db
+    def test_developer_lead_then_the_director_decides(self, org):
+        case = open_case(org)
+        assert "Propose the new due date" in cases.submit(case, org["developer"], "The API was down", "third_party")
+        assert cases.submit(case, org["developer"], "The API was down", "third_party", FUTURE) is None
+        case.refresh_from_db()
+        assert case.status == "pending_lead" and case.current_approver_ids == [str(org["lead"].id)]
+        # the lead sets their own date
+        lead_date = (timezone.localdate() + timedelta(days=6)).isoformat()
+        assert cases.decide(case, org["lead"], "approve", "Fine", lead_date) is None
+        case.refresh_from_db()
+        assert case.status == "pending_director" and case.requested_date.isoformat() == lead_date
+        # the director's approval is final and sets the date
+        assert cases.decide(case, org["director"], "approve", "OK") is None
+        case.refresh_from_db()
+        assert case.status == "approved" and case.closed_at is not None
+        assert Issue.objects.get(pk=case.issue_id).target_date.isoformat() == lead_date
+        steps = list(DelayDecision.objects.filter(case=case).order_by("created_at").values_list("step", "decision"))
+        assert steps == [
+            ("system", "opened"),
+            ("developer", "submitted"),
+            ("team_lead", "approved"),
+            ("director", "approved"),
+        ]
+
+    @pytest.mark.django_db
+    def test_a_director_can_send_it_to_the_cto(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine")
+        assert "can't decide" in cases.decide(DelayCase.objects.get(pk=case.pk), org["cto"], "forward", "x")
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["director"], "forward", "CTO should look") is None
+        case.refresh_from_db()
+        assert case.status == "pending_cto" and case.current_approver_ids == [str(org["cto"].id)]
+        cto_date = (timezone.localdate() + timedelta(days=20)).isoformat()
+        assert cases.decide(case, org["cto"], "approve", "Agreed", cto_date) is None
+        case.refresh_from_db()
+        assert case.status == "approved"
+        assert Issue.objects.get(pk=case.issue_id).target_date.isoformat() == cto_date
+
+    @pytest.mark.django_db
+    def test_only_the_current_step_decides_and_nobody_their_own(self, org):
+        case = open_case(org)
+        assert "isn't waiting for an approval" in cases.decide(case, org["lead"], "approve", "Early")
+        assert "Only the developer" in cases.submit(case, org["lead"], "x", "other", FUTURE)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        assert "can't decide" in cases.decide(case, org["cto"], "approve", "Skipping ahead")
+        assert "can't decide" in cases.decide(case, org["outsider"], "approve", "Me too")
+        assert "comment is required" in cases.decide(case, org["lead"], "approve", " ")
+        # a workspace admin can act at any step
+        assert cases.decide(case, org["admin"], "approve", "Admin approves") is None
+
+    @pytest.mark.django_db
+    def test_a_missing_lead_is_skipped(self, org):
+        org["team"].leads.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        assert case.status == "pending_director"
+        assert DelayDecision.objects.filter(case=case, step="team_lead", decision="skipped").exists()
+
+    @pytest.mark.django_db
+    def test_nobody_in_the_chain_goes_to_admins(self, org):
+        org["team"].leads.clear()
+        org["team"].directors.clear()
+        org["project"].ctos.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        assert case.status == "pending_admin" and str(org["admin"].id) in case.current_approver_ids
+        assert cases.decide(case, org["admin"], "approve", "OK") is None
+        case.refresh_from_db()
+        assert case.status == "approved"
+
+    @pytest.mark.django_db
+    def test_one_person_in_two_roles_approves_both_at_once(self, org):
+        org["team"].directors.set([org["lead"]])
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine")
+        case.refresh_from_db()
+        # as the director too, their approval is final
+        assert case.status == "approved"
+        assert DelayDecision.objects.filter(case=case, actor=org["lead"], decision="approved").count() == 2
+
+    @pytest.mark.django_db
+    def test_a_lead_who_is_late_goes_straight_to_the_director(self, org):
+        case = open_case(org, assignee="lead")
+        cases.submit(case, org["lead"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        assert case.status == "pending_director"
+
+    @pytest.mark.django_db
+    def test_send_back_as_often_as_needed(self, org):
+        case = open_case(org)
+        for round_ in range(3):
+            cases.submit(DelayCase.objects.get(pk=case.pk), org["developer"], f"Try {round_}", "other", FUTURE)
+            assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "return", "More detail") is None
+        case.refresh_from_db()
+        assert case.status == "awaiting_justification" and case.return_count == 3
+        cases.submit(case, org["developer"], "Final", "other", FUTURE)
+        # every version of the justification stays in the history
+        assert list(
+            DelayDecision.objects.filter(case=case, decision="submitted")
+            .order_by("created_at")
+            .values_list("justification", flat=True)
+        ) == ["Try 0", "Try 1", "Try 2", "Final"]
+
+    @pytest.mark.django_db
+    def test_a_rejected_case_can_be_resubmitted(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "reject", "Not acceptable") is None
+        case.refresh_from_db()
+        assert case.status == "rejected" and not case.is_open
+        assert "isn't waiting" in cases.decide(case, org["director"], "approve", "Late")
+        assert cases.submit(case, org["developer"], "Better reason", "other", FUTURE) is None
+        case.refresh_from_db()
+        assert case.status == "pending_lead" and case.closed_at is None
+
+
+@pytest.mark.contract
+class TestUpkeep:
+    @pytest.mark.django_db
+    def test_a_late_step_escalates_once_and_the_next_level_may_decide(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        DelayCase.objects.filter(pk=case.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        assert check_workspace(org["setting"])["escalated"] == 1
+        assert check_workspace(org["setting"])["escalated"] == 0
+        case.refresh_from_db()
+        assert str(org["director"].id) in case.current_approver_ids
+        assert cases.decide(case, org["director"], "approve", "Taking it over") is None
+        case.refresh_from_db()
+        # the director decided in the lead's place, and as director their approval is final
+        assert case.status == "approved"
+
+    @pytest.mark.django_db
+    def test_the_history_outlives_a_deleted_work_item(self, org):
+        case = open_case(org)
+        Issue.objects.filter(pk=case.issue_id).update(deleted_at=timezone.now())
+        check_workspace(org["setting"])
+        case.refresh_from_db()
+        assert case.status == "cancelled" and case.issue_identifier.startswith("WAL-")
+        assert DelayDecision.objects.filter(case=case).count() == 2
+
+
+@pytest.mark.contract
+class TestApprovalsApi:
+    def url(self, org, path):
+        return f"/api/workspaces/{org['project'].workspace.slug}/{path}"
+
+    @pytest.mark.django_db
+    def test_the_whole_flow_through_the_api(self, org):
+        case = open_case(org)
+        developer, lead = client_for(org["developer"]), client_for(org["lead"])
+
+        summary = developer.get(self.url(org, "approvals/summary/")).data
+        assert summary["show"] and summary["to_justify"] == 1
+        mine = developer.get(self.url(org, "delay-cases/?tab=mine")).data["cases"]
+        assert mine[0]["can_submit"] is True
+        # filtered by status
+        assert len(developer.get(self.url(org, "delay-cases/?tab=mine&status=open")).data["cases"]) == 1
+        assert developer.get(self.url(org, "delay-cases/?tab=mine&status=approved")).data["cases"] == []
+        submitted = developer.post(
+            self.url(org, f"delay-cases/{case.id}/submit/"),
+            {"justification": "Waiting on the bank", "category": "third_party", "requested_date": FUTURE},
+            format="json",
+        )
+        assert submitted.status_code == 200, submitted.data
+
+        waiting = lead.get(self.url(org, "delay-cases/?tab=waiting")).data["cases"]
+        assert [row["id"] for row in waiting] == [str(case.id)] and waiting[0]["acting_as"] == "team_lead"
+        assert (
+            lead.post(
+                self.url(org, f"delay-cases/{case.id}/decide/"), {"decision": "approve"}, format="json"
+            ).status_code
+            == 400
+        )
+        decided = lead.post(
+            self.url(org, f"delay-cases/{case.id}/decide/"), {"decision": "approve", "comment": "Fine"}, format="json"
+        )
+        assert decided.status_code == 200 and decided.data["status"] == "pending_director"
+        # decided by me, filtered by status and by the missed date
+        listed = lead.get(self.url(org, "delay-cases/?tab=decided&status=open")).data["cases"]
+        assert [row["id"] for row in listed] == [str(case.id)]
+        assert lead.get(self.url(org, "delay-cases/?tab=decided&status=approved")).data["cases"] == []
+        missed = case.missed_date.isoformat()
+        assert len(lead.get(self.url(org, f"delay-cases/?tab=decided&from={missed}&to={missed}")).data["cases"]) == 1
+        later = (case.missed_date + timedelta(days=1)).isoformat()
+        assert lead.get(self.url(org, f"delay-cases/?tab=decided&from={later}")).data["cases"] == []
+        assert [row["decision"] for row in decided.data["decisions"]][-1] == "approved"
+
+        # someone outside the case doesn't see it
+        assert client_for(org["outsider"]).get(self.url(org, f"delay-cases/{case.id}/")).status_code == 404
+        assert client_for(org["outsider"]).get(self.url(org, "delay-cases/?tab=all")).status_code == 403
+
+    @pytest.mark.django_db
+    def test_work_item_panel_settings_metrics_and_export(self, org):
+        case = open_case(org)
+        admin = client_for(org["admin"])
+        panel = (
+            client_for(org["developer"])
+            .get(self.url(org, f"projects/{org['project'].id}/issues/{case.issue_id}/deadline/"))
+            .data
+        )
+        assert panel["enabled"] and panel["cases"][0]["id"] == str(case.id)
+
+        assert (
+            client_for(org["developer"])
+            .patch(self.url(org, "deadline-settings/"), {"step_days": 3}, format="json")
+            .status_code
+            == 403
+        )
+        # only the time per step is set; approvals stay on and there is no grace period
+        saved = admin.patch(
+            self.url(org, "deadline-settings/"), {"enabled": False, "grace_days": 2, "step_days": 3}, format="json"
+        )
+        assert saved.status_code == 200 and saved.data["step_days"] == 3 and saved.data["enabled"] is True
+        assert "grace_days" not in saved.data
+        org["setting"].refresh_from_db()
+        assert org["setting"].enabled and org["setting"].grace_days == 0
+        assert admin.patch(self.url(org, "deadline-settings/"), {"step_days": 0}, format="json").status_code == 400
+
+        metrics = admin.get(self.url(org, "deadline-metrics/")).data
+        assert metrics["metrics"]["cases_by_step"] == {"awaiting_justification": 1}
+        assert metrics["organization"]["levels"] == 4
+        export = admin.get(self.url(org, "delay-cases/export/"))
+        assert export.status_code == 200 and b"Build the wallet" in export.content
+        workbook = admin.get(self.url(org, "delay-cases/export/?file=xlsx"))
+        assert workbook.status_code == 200 and workbook["Content-Type"].startswith("application/vnd.openxmlformats")
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
+        sheets = load_workbook(BytesIO(workbook.content))
+        assert sheets.sheetnames == ["Cases", "History"]
+        assert sheets["Cases"]["B2"].value == "Build the wallet"
+
+    @pytest.mark.django_db
+    def test_approvers_and_admins_see_it_and_others_only_with_a_case(self, org):
+        # a setting saved while approvals could be switched off doesn't hide them
+        org["setting"].enabled = False
+        org["setting"].save()
+        assert client_for(org["lead"]).get(self.url(org, "approvals/summary/")).data["show"] is True
+        assert client_for(org["admin"]).get(self.url(org, "approvals/summary/")).data["show"] is True
+        assert client_for(org["outsider"]).get(self.url(org, "approvals/summary/")).data["show"] is False
+
+
+@pytest.mark.contract
+class TestAskingForANewDate:
+    def url(self, org, path):
+        return f"/api/workspaces/{org['project'].workspace.slug}/{path}"
+
+    @pytest.mark.django_db
+    def test_the_requested_date_becomes_the_due_date_once_approved(self, org):
+        case = open_case(org)
+        new_date = timezone.localdate() + timedelta(days=10)
+        assert "after today" in cases.submit(
+            case, org["developer"], "Reason", "other", timezone.localdate().isoformat()
+        )
+        assert cases.submit(case, org["developer"], "Reason", "other", new_date.isoformat()) is None
+        for approver in ("lead", "director"):
+            assert cases.decide(DelayCase.objects.get(pk=case.pk), org[approver], "approve", "OK") is None
+        issue = Issue.objects.get(pk=case.issue_id)
+        assert issue.target_date == new_date
+        assert approved_deadline(issue) == new_date
+        change = WorkItemDeadline.objects.get(issue=issue, target_date=new_date)
+        assert change.status == DeadlineChangeStatus.APPROVED and change.decided_by == org["director"]
+        # set by the director: theirs (and above) to change
+        assert change.level == 2
+
+    @pytest.mark.django_db
+    def test_a_rejected_case_leaves_the_due_date(self, org):
+        case = open_case(org)
+        before = Issue.objects.get(pk=case.issue_id).target_date
+        cases.submit(case, org["developer"], "Reason", "other", (timezone.localdate() + timedelta(days=5)).isoformat())
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "reject", "No")
+        assert Issue.objects.get(pk=case.issue_id).target_date == before
+
+    @pytest.mark.django_db
+    def test_an_assignee_asks_now_instead_of_waiting_for_the_daily_check(self, org):
+        issue = late_item(org)
+        path = f"projects/{org['project'].id}/issues/{issue.id}/deadline/"
+        panel = client_for(org["developer"]).get(self.url(org, path)).data
+        assert panel["is_overdue"] and panel["can_request"]
+        assert client_for(org["outsider"]).post(self.url(org, f"{path}request/")).status_code in (400, 403)
+        asked = client_for(org["developer"]).post(self.url(org, f"{path}request/"))
+        assert asked.status_code == 201
+        case = DelayCase.objects.get(pk=asked.data["case_id"])
+        assert case.developer == org["developer"] and case.status == "awaiting_justification"
+        # asking again opens the same case
+        assert client_for(org["developer"]).post(self.url(org, f"{path}request/")).data["case_id"] == str(case.id)
+        assert client_for(org["developer"]).get(self.url(org, path)).data["can_request"] is False
+
+    @pytest.mark.django_db
+    def test_with_nobody_assigned_its_creator_asks(self, org):
+        issue = Issue.objects.create(
+            name="Unassigned",
+            project=org["project"],
+            workspace=org["project"].workspace,
+            state=org["state"],
+            target_date=timezone.localdate() - timedelta(days=3),
+        )
+        Issue.objects.filter(pk=issue.pk).update(created_by=org["developer"])
+        path = f"projects/{org['project'].id}/issues/{issue.id}/deadline/"
+        assert client_for(org["developer"]).get(self.url(org, path)).data["can_request"] is True
+        assert client_for(org["outsider"]).get(self.url(org, path)).data["can_request"] is False
+        asked = client_for(org["developer"]).post(self.url(org, f"{path}request/"))
+        assert asked.status_code == 201
+        # anyone who may see it then gets the case from the overdue banner
+        assert client_for(org["lead"]).get(self.url(org, path)).data["open_case_id"] == asked.data["case_id"]

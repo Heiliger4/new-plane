@@ -1,29 +1,170 @@
-import type { IGlobalTeam } from "@plane/types";
+import type { IGlobalTeam, TWorkItemPermissionKey, TWorkItemPermissions, TWorkItemProperty } from "@plane/types";
 
-/** What a teamspace's people may do with work items (admins can always do everything). */
-export type TWorkItemAccess = "edit" | "move" | "view";
+export type TWhose = "own" | "others";
+type TGroupRow = {
+  action: "create" | "view" | "delete";
+  own: TWorkItemPermissionKey;
+  others: TWorkItemPermissionKey | null;
+};
 
-export const WORK_ITEM_ACCESS_OPTIONS: { key: TWorkItemAccess; label: string; description: string }[] = [
-  {
-    key: "edit",
-    label: "Create and edit",
-    description: "Create, edit and move work items, and delete the ones they created (project admins delete any).",
-  },
-  {
-    key: "move",
-    label: "Move only",
-    description: "Change a work item's state, assignees or order; not create, edit or delete work items.",
-  },
-  { key: "view", label: "View only", description: "See work items; not create, edit, delete or move them." },
+/** Rows without properties, in the order the permissions page shows them */
+export const SIMPLE_ROWS: (TGroupRow & { label: string; description: string })[] = [
+  { action: "create", label: "Create", description: "New work items", own: "create", others: null },
+  { action: "view", label: "View", description: "Open and read", own: "view_own", others: "view_others" },
+  { action: "delete", label: "Delete", description: "Remove for good", own: "delete_own", others: "delete_others" },
 ];
 
-export const workItemAccess = (team: Pick<IGlobalTeam, "can_create_work_items" | "can_move_work_items">) =>
-  team.can_create_work_items ? "edit" : team.can_move_work_items ? "move" : "view";
+/** Edit and Move: each a group of work item properties with their own boxes */
+export const PROPERTY_GROUPS: {
+  group: "edit" | "move";
+  label: string;
+  description: string;
+  properties: { key: TWorkItemProperty; label: string }[];
+}[] = [
+  {
+    group: "edit",
+    label: "Edit",
+    description: "Change details",
+    properties: [
+      { key: "title_description", label: "Title & description" },
+      { key: "priority", label: "Priority" },
+      { key: "start_date", label: "Start date" },
+      { key: "target_date", label: "Due date" },
+      { key: "estimate", label: "Estimate" },
+      { key: "parent", label: "Parent" },
+      { key: "labels", label: "Labels" },
+    ],
+  },
+  {
+    group: "move",
+    label: "Move",
+    description: "State, assignees, order",
+    properties: [
+      { key: "state", label: "State" },
+      { key: "assignees", label: "Assignees" },
+    ],
+  },
+];
 
-export const workItemAccessFlags = (access: TWorkItemAccess) => ({
-  can_create_work_items: access === "edit",
-  can_move_work_items: access !== "view",
+export const PROPERTY_GROUP: Record<TWorkItemProperty, "edit" | "move"> = Object.fromEntries(
+  PROPERTY_GROUPS.flatMap((group) => group.properties.map((property) => [property.key, group.group]))
+) as Record<TWorkItemProperty, "edit" | "move">;
+
+/** Viewing can't be switched off yet: hiding work items would need every list, board and search filtered */
+export const ALWAYS_ON_PERMISSIONS: TWorkItemPermissionKey[] = ["view_own", "view_others"];
+
+/** Every property follows its group's boxes */
+export const fieldsFromGroups = (
+  grid: Pick<TWorkItemPermissions, "edit_own" | "edit_others" | "move_own" | "move_others">
+): TWorkItemPermissions["fields"] =>
+  Object.fromEntries(
+    Object.entries(PROPERTY_GROUP).map(([property, group]) => [
+      property,
+      { own: grid[`${group}_own`], others: grid[`${group}_others`] },
+    ])
+  ) as TWorkItemPermissions["fields"];
+
+const grid = (...allowed: TWorkItemPermissionKey[]): TWorkItemPermissions => {
+  const base = {
+    create: allowed.includes("create"),
+    view_own: true,
+    view_others: true,
+    edit_own: allowed.includes("edit_own"),
+    edit_others: allowed.includes("edit_others"),
+    move_own: allowed.includes("move_own"),
+    move_others: allowed.includes("move_others"),
+    delete_own: allowed.includes("delete_own"),
+    delete_others: allowed.includes("delete_others"),
+  };
+  return { ...base, fields: fieldsFromGroups(base) };
+};
+
+/** One-click presets; the first, third and fourth are the levels teamspaces had before the grid */
+export const WORK_ITEM_PERMISSION_PRESETS: { key: string; label: string; permissions: TWorkItemPermissions }[] = [
+  {
+    key: "full",
+    label: "Create and edit",
+    permissions: grid("create", "edit_own", "edit_others", "move_own", "move_others", "delete_own"),
+  },
+  {
+    key: "no_delete",
+    label: "Create and edit, no delete",
+    permissions: grid("create", "edit_own", "edit_others", "move_own", "move_others"),
+  },
+  { key: "move", label: "Move only", permissions: grid("move_own", "move_others") },
+  { key: "view", label: "View only", permissions: grid() },
+];
+
+export const clonePermissions = (permissions: TWorkItemPermissions): TWorkItemPermissions => ({
+  ...permissions,
+  fields: Object.fromEntries(
+    Object.entries(permissions.fields).map(([property, boxes]) => [property, { ...boxes }])
+  ) as TWorkItemPermissions["fields"],
 });
 
-export const workItemAccessLabel = (team: Pick<IGlobalTeam, "can_create_work_items" | "can_move_work_items">) =>
-  WORK_ITEM_ACCESS_OPTIONS.find((option) => option.key === workItemAccess(team))?.label ?? "";
+/** A teamspace's old level (two flags) read as a grid, the same way the server reads it */
+export const workItemPermissionsFromFlags = (canCreate: boolean, canMove: boolean): TWorkItemPermissions => {
+  const key = canCreate ? "full" : canMove ? "move" : "view";
+  return clonePermissions(WORK_ITEM_PERMISSION_PRESETS.find((preset) => preset.key === key)!.permissions);
+};
+
+type TTeamFlags = Pick<IGlobalTeam, "can_create_work_items" | "can_move_work_items"> & {
+  work_item_permissions?: TWorkItemPermissions | null;
+};
+
+export const teamWorkItemPermissions = (team: TTeamFlags): TWorkItemPermissions => {
+  const saved = team.work_item_permissions;
+  if (!saved) return workItemPermissionsFromFlags(team.can_create_work_items, team.can_move_work_items);
+  return { ...saved, fields: { ...fieldsFromGroups(saved), ...saved.fields } };
+};
+
+const BASE_KEYS: TWorkItemPermissionKey[] = [
+  "create",
+  "view_own",
+  "view_others",
+  "edit_own",
+  "edit_others",
+  "move_own",
+  "move_others",
+  "delete_own",
+  "delete_others",
+];
+
+const samePermissions = (a: TWorkItemPermissions, b: TWorkItemPermissions) =>
+  BASE_KEYS.every((key) => a[key] === b[key]) &&
+  (Object.keys(PROPERTY_GROUP) as TWorkItemProperty[]).every(
+    (property) =>
+      a.fields[property].own === b.fields[property].own && a.fields[property].others === b.fields[property].others
+  );
+
+/** The preset a grid matches, or null for a custom grid */
+export const matchingPreset = (permissions: TWorkItemPermissions) =>
+  WORK_ITEM_PERMISSION_PRESETS.find((preset) => samePermissions(preset.permissions, permissions)) ?? null;
+
+/** A short label for a teamspace's work item permissions, e.g. in the teamspaces list */
+export const workItemAccessLabel = (team: TTeamFlags) =>
+  matchingPreset(teamWorkItemPermissions(team))?.label ?? "Custom";
+
+/** The boxes that can be ticked, and how many are */
+export const countPermissions = (permissions: TWorkItemPermissions) => {
+  const boxes = [
+    permissions.create,
+    permissions.view_own,
+    permissions.view_others,
+    permissions.delete_own,
+    permissions.delete_others,
+    ...Object.values(permissions.fields).flatMap((property) => [property.own, property.others]),
+  ];
+  return { selected: boxes.filter(Boolean).length, total: boxes.length };
+};
+
+/** The group boxes (edit / move) follow their properties: on when any of them is on */
+export const withGroupsFromFields = (permissions: TWorkItemPermissions): TWorkItemPermissions => {
+  const next = clonePermissions(permissions);
+  for (const { group, properties } of PROPERTY_GROUPS) {
+    for (const whose of ["own", "others"] as const) {
+      next[`${group}_${whose}`] = properties.some((property) => next.fields[property.key][whose]);
+    }
+  }
+  return next;
+};

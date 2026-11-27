@@ -50,8 +50,10 @@ export const PeekOverviewIssueDetails = observer(function PeekOverviewIssueDetai
 
   const { getUserDetails } = useMember();
   // a teamspace that may only move or view work items can't change the title or description: shown read-only
-  const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug);
-  const isNameDescriptionReadOnly = disabled || isArchived || !canCreateWorkItems;
+  // (their own work items, created by or assigned to them, and others' follow different boxes of the grid)
+  const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug);
+  const isNameDescriptionReadOnly =
+    disabled || isArchived || !canChangeWorkItemField(getIssueById(issueId), "title_description");
   // reload confirmation
   const { setShowAlert } = useReloadConfirmations(isSubmitting === "submitting");
 

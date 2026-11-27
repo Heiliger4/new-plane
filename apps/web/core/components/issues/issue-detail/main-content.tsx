@@ -13,6 +13,7 @@ import { IssueTypeSwitcher } from "@/components/issues/issue-type-switcher";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
+import { WorkItemDeadlinePanel } from "@/components/deadlines/work-item-deadline";
 import { useUser } from "@/hooks/store/user";
 import useReloadConfirmations from "@/hooks/use-reload-confirmation";
 import useSize from "@/hooks/use-window-size";
@@ -55,10 +56,11 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
   } = useIssueDetail();
   const { setShowAlert } = useReloadConfirmations(isSubmitting === "submitting");
   // a teamspace that may only move or view work items can't change the title or description: shown read-only
-  const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug);
+  const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug);
   // derived values
   const issue = issueId ? getIssueById(issueId) : undefined;
-  const isNameDescriptionReadOnly = isArchived || !isEditable || !canCreateWorkItems;
+  // their own work items (created by or assigned to them) and others' follow different boxes of the grid
+  const isNameDescriptionReadOnly = isArchived || !isEditable || !canChangeWorkItemField(issue, "title_description");
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -159,6 +161,8 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           )}
         </div>
       </div>
+
+      <WorkItemDeadlinePanel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
       <IssueDetailWidgets
         workspaceSlug={workspaceSlug}

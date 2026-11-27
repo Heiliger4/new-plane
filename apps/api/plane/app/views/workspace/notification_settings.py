@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import UserNotificationPreference, Workspace, WorkspaceMember, WorkspaceNotificationSetting
 from plane.utils import notification_policy
-from plane.utils.notification_policy import CATEGORIES, CHANNELS
+from plane.utils.notification_policy import CATEGORIES, CHANNELS, POLICY_CATEGORIES
 
 from .. import BaseAPIView
 
@@ -26,11 +26,11 @@ def _members(workspace):
     return WorkspaceMember.objects.filter(workspace=workspace, is_active=True, member__is_bot=False)
 
 
-def _valid_flags(value):
+def _valid_flags(value, categories=CATEGORIES):
     """{category: bool} with known categories only, or None."""
     if not isinstance(value, dict) or not value:
         return None
-    if any(key not in CATEGORIES or not isinstance(flag, bool) for key, flag in value.items()):
+    if any(key not in categories or not isinstance(flag, bool) for key, flag in value.items()):
         return None
     return value
 
@@ -57,6 +57,8 @@ def settings_state(workspace):
     }
     return {
         "categories": list(CATEGORIES),
+        # the workspace policy also covers missed deadlines (not a member setting)
+        "policy_categories": list(POLICY_CATEGORIES),
         "policy": notification_policy.policy_for(workspace.id),
         "members": [
             {
@@ -100,7 +102,7 @@ class WorkspaceNotificationSettingsEndpoint(BaseAPIView):
                 )
             updates = {}
             for channel, flags in policy.items():
-                if _valid_flags(flags) is None:
+                if _valid_flags(flags, POLICY_CATEGORIES) is None:
                     return Response(
                         {"error": f"Unknown kind of event or non true/false value in {channel}."},
                         status=status.HTTP_400_BAD_REQUEST,

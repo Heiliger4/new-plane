@@ -12,6 +12,7 @@ import useKeypress from "@/hooks/use-keypress";
 import usePeekOverviewOutsideClickDetector from "@/hooks/use-peek-overview-outside-click";
 // local imports
 import type { TIssueOperations } from "../issue-detail";
+import { WorkItemDeadlinePanel } from "@/components/deadlines/work-item-deadline";
 import { IssueActivity } from "../issue-detail/issue-activity";
 import { IssueDetailWidgets } from "../issue-detail-widgets";
 import { IssuePeekOverviewError } from "./error";
@@ -181,6 +182,8 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                       setIsSubmitting={(value) => setIsSubmitting(value)}
                     />
 
+                    <WorkItemDeadlinePanel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+
                     <div className="py-2">
                       <IssueDetailWidgets
                         workspaceSlug={workspaceSlug}
@@ -221,6 +224,8 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                           isSubmitting={isSubmitting}
                           setIsSubmitting={(value) => setIsSubmitting(value)}
                         />
+
+                        <WorkItemDeadlinePanel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
                         <div className="py-2">
                           <IssueDetailWidgets

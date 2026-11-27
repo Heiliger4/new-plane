@@ -126,6 +126,9 @@ class Project(BaseModel):
     logo_props = models.JSONField(default=dict)
     default_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="default_state")
     archived_at = models.DateTimeField(null=True)
+    # where the project stands: the Projects page groups by it; set in the project's settings by its admins
+    STATUS_CHOICES = (("active", "Active"), ("on_hold", "On hold"))
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="active")
     # timezone
     TIMEZONE_CHOICES = tuple(zip(pytz.common_timezones, pytz.common_timezones))
     # the company is in Addis Ababa (UTC+3)

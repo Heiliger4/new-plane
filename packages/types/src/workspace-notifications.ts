@@ -34,11 +34,34 @@ export type TNotificationMention = {
   comment_id?: string;
 };
 
+export type TNotificationDeadlineReportItem = {
+  id: string;
+  project_id: string;
+  identifier: string;
+  sequence_id: number;
+  key: string;
+  name: string;
+  /** who answers for it (its assignees, else its creator) */
+  owners: string[];
+  /** the receiver is one of them */
+  mine: boolean;
+  url: string;
+};
+
+export type TNotificationDeadlineReport = {
+  date: string;
+  /** how many work items missed their deadline (the list may be shorter) */
+  count: number;
+  items: TNotificationDeadlineReportItem[];
+};
+
 export type TNotificationData = {
   /** work item notifications */
   issue?: TNotificationIssueLite | undefined;
   /** mentions in pages and teamspace discussions */
   mention?: TNotificationMention;
+  /** the evening report of the day's missed deadlines (entity_name "deadline_report") */
+  deadline_report?: TNotificationDeadlineReport;
   issue_activity?: {
     id: string | undefined;
     actor: string | undefined;

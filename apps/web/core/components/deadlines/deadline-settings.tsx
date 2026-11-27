@@ -1,0 +1,86 @@
+import { observer } from "mobx-react";
+import useSWR from "swr";
+import { CalendarClock } from "lucide-react";
+// plane imports
+import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { Loader } from "@plane/ui";
+// services
+import type { TDeadlineSetting } from "@/services/deadline.service";
+import { deadlineService } from "@/services/deadline.service";
+// local
+import { refreshApprovals } from "./use-approvals";
+
+const errorMessage = (error: unknown) =>
+  (error as { error?: string } | undefined)?.error ?? "Something went wrong. Try again.";
+
+function NumberChoice(props: {
+  label: string;
+  hint: string;
+  value: number;
+  options: number[];
+  unit: string;
+  onChange: (value: number) => void;
+}) {
+  const { label, hint, value, options, unit, onChange } = props;
+  return (
+    <label className="flex flex-col gap-2 border-t border-subtle px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <span>
+        <span className="block text-13 font-medium text-primary">{label}</span>
+        <span className="block text-11 text-tertiary">{hint}</span>
+      </span>
+      <select
+        className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary"
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+      >
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {option} {unit}
+            {option === 1 ? "" : "s"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Settings, Notifications: deadline approvals (always on) and the time each step gets before it escalates. */
+export const DeadlineApprovalsSettings = observer(function DeadlineApprovalsSettings(props: { workspaceSlug: string }) {
+  const { workspaceSlug } = props;
+  const { data, mutate } = useSWR(`DEADLINE_SETTING_${workspaceSlug}`, () => deadlineService.getSetting(workspaceSlug));
+
+  const save = async (update: Partial<TDeadlineSetting>, done: string) => {
+    try {
+      const next = await deadlineService.updateSetting(workspaceSlug, update);
+      await mutate(next, { revalidate: false });
+      await refreshApprovals(workspaceSlug);
+      setToast({ type: TOAST_TYPE.SUCCESS, title: "Saved", message: done });
+    } catch (error) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "Not saved", message: errorMessage(error) });
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-subtle bg-layer-1" aria-labelledby="deadline-approvals">
+      <div className="p-4 sm:p-5">
+        <h3 id="deadline-approvals" className="flex items-center gap-2 text-14 font-medium text-primary">
+          <CalendarClock className="size-4" /> Deadline approvals
+        </h3>
+      </div>
+      {data ? (
+        <NumberChoice
+          label="Time per step"
+          hint="Working days each person has to act before it escalates"
+          value={data.step_days}
+          options={[1, 2, 3, 5, 10]}
+          unit="working day"
+          onChange={(value) => void save({ step_days: value }, "Time per step saved.")}
+        />
+      ) : (
+        <Loader className="border-t border-subtle px-4 py-3 sm:px-5">
+          <Loader.Item height="28px" width="100%" />
+        </Loader>
+      )}
+    </section>
+  );
+});

@@ -9408,6 +9408,35 @@
           ]
         },
         {
+          "name": "approvals",
+          "item": [
+            {
+              "name": "GET /api/workspaces/:slug/approvals/summary/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/approvals/summary/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "approvals", "summary", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Whether to show Approvals in the sidebar, and its counts."
+              }
+            }
+          ]
+        },
+        {
           "name": "archive",
           "item": [
             {
@@ -11601,7 +11630,44 @@
                     }
                   ]
                 },
-                "description": "The C-Suite's AI assistant (Griffin): ask a question about the company's data. Read-only; C-Suite role only.\nSend `question` and, to continue a saved conversation, its `conversation_id`; every answered question is saved.",
+                "description": "The C-Suite's AI assistant (Griffin): ask a question about the company's data. Read-only; C-Suite role only.\nSend `question` and, to continue a saved conversation, its `conversation_id`; every answered question is saved.\nA `request_id` lets the asker stop the answer (see CEOAssistantStopEndpoint); a stopped answer isn't saved.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/assistant/ask/stream/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/assistant/ask/stream/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "assistant", "ask", "stream", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Ask Griffin and see the answer as it's written. Same request as CEOAssistantEndpoint; the response is\nnewline-delimited JSON events: {\"type\": \"delta\", \"text\"} pieces of the answer, {\"type\": \"lookup\"} while it\nlooks something up, {\"type\": \"reset\"} when the text so far must be dropped, then one of {\"type\": \"done\",\n\"reply\", \"model\", \"conversation\"}, {\"type\": \"stopped\"} or {\"type\": \"error\", \"error\"}. The answer is saved\nwhen it's done, as with the other endpoint; a stopped or broken-off answer isn't.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -11639,6 +11705,117 @@
                   ]
                 },
                 "description": "The assistant's knowledge base: rules and facts workspace admins give it. Active rules shape every answer.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/assistant/speak/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/assistant/speak/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "assistant", "speak", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Read aloud: one part of an answer's `text` (its Markdown) said by Gemini's voice. Send `part` (0 first) and\nkeep asking for the next while it plays, until `part` reaches `parts`. The audio comes back base64 encoded.\nWhen Gemini's voice can't read (out of quota, busy), the 503 carries `fallback_parts`: this part and the ones\nafter it as plain text, for the browser's own voice.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/assistant/stop/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/assistant/stop/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "assistant", "stop", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Stop: the answer to the question sent with this `request_id` is given up and not saved.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/assistant/transcribe/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/assistant/transcribe/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "assistant", "transcribe", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Ask by speaking: the recorded question (`audio`, a file) as text, in Amharic, English or both. The text goes back\nto the asker to check before it's sent, so nothing is asked or saved here.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -13039,6 +13216,54 @@
           "name": "dashboard",
           "item": [
             {
+              "name": "GET /api/workspaces/:slug/dashboard/on-hold/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/dashboard/on-hold/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "dashboard", "on-hold", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The work items in the three built-in On Hold states in the viewer's projects, grouped by project and state."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/dashboard/overdue/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/dashboard/overdue/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "dashboard", "overdue", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Every overdue work item in the viewer's projects, grouped by project, with the card's age buckets."
+              }
+            },
+            {
               "name": "GET /api/workspaces/:slug/dashboard/people/",
               "request": {
                 "method": "GET",
@@ -13060,6 +13285,34 @@
                   ]
                 },
                 "description": "Each person's work across every project the viewer can see."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/dashboard/people/:member_id/items/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/dashboard/people/:member_id/items/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "dashboard", "people", ":member_id", "items", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "member_id",
+                      "value": "{{memberId}}"
+                    }
+                  ]
+                },
+                "description": "One person's work items in the projects the viewer can see, for their row on the People page."
               }
             },
             {
@@ -13112,6 +13365,34 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/dashboard/projects/:project_id/items/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/dashboard/projects/:project_id/items/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "dashboard", "projects", ":project_id", "items", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The project's work items behind one stat card: ?kind=completed, in_progress, not_started, overdue, ..."
               }
             },
             {
@@ -13345,6 +13626,171 @@
           ]
         },
         {
+          "name": "deadline changes",
+          "item": [
+            {
+              "name": "GET /api/workspaces/:slug/deadline-changes/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/deadline-changes/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "deadline-changes", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Due date changes waiting for the person's approval."
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/deadline-changes/:change_id/decide/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/deadline-changes/:change_id/decide/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "deadline-changes", ":change_id", "decide", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "change_id",
+                      "value": "{{changeId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "deadline metrics",
+          "item": [
+            {
+              "name": "GET /api/workspaces/:slug/deadline-metrics/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/deadline-metrics/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "deadline-metrics", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The dashboard's deadline metrics and organisation cards."
+              }
+            }
+          ]
+        },
+        {
+          "name": "deadline settings",
+          "item": [
+            {
+              "name": "GET /api/workspaces/:slug/deadline-settings/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/deadline-settings/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "deadline-settings", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Deadline approvals for the workspace: everyone reads it (the app hides what's off); admins change it."
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/deadline-settings/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/deadline-settings/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "deadline-settings", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Deadline approvals for the workspace: everyone reads it (the app hides what's off); admins change it.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
           "name": "default analytics",
           "item": [
             {
@@ -13369,6 +13815,169 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            }
+          ]
+        },
+        {
+          "name": "delay cases",
+          "item": [
+            {
+              "name": "GET /api/workspaces/:slug/delay-cases/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/delay-cases/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "delay-cases", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The Approvals page's tabs: waiting (on me), mine, decided (by me), all."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/delay-cases/:case_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/delay-cases/:case_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "delay-cases", ":case_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/delay-cases/export/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/delay-cases/export/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "delay-cases", "export", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Every visible case and its history for audits: CSV (one row per decision) or Excel (?file=xlsx)."
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/delay-cases/:case_id/decide/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/delay-cases/:case_id/decide/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "delay-cases", ":case_id", "decide", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/delay-cases/:case_id/submit/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/delay-cases/:case_id/submit/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "delay-cases", ":case_id", "submit", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               }
             }
           ]
@@ -17134,6 +17743,48 @@
               }
             },
             {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/issues/:issue_id/deadline/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/issues/:issue_id/deadline/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "issues",
+                    ":issue_id",
+                    "deadline",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "issue_id",
+                      "value": "{{issueId}}"
+                    }
+                  ]
+                },
+                "description": "A work item's deadline panel: its approved deadline, the due date history and its delay cases."
+              }
+            },
+            {
               "name": "GET /api/workspaces/:slug/projects/:project_id/issues/:issue_id/history/",
               "request": {
                 "method": "GET",
@@ -18208,6 +18859,62 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/issues/:issue_id/deadline/request/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/issues/:issue_id/deadline/request/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "issues",
+                    ":issue_id",
+                    "deadline",
+                    "request",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "issue_id",
+                      "value": "{{issueId}}"
+                    }
+                  ]
+                },
+                "description": "An assignee of an overdue work item opens their case now (instead of waiting for the daily check).",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -19298,7 +20005,7 @@
                     }
                   ]
                 },
-                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most."
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares them, and\nthey rate its leads. A teamspace can have several directors and a person can direct several teamspaces. Roles\nwith \"Assign directors\" see and assign every global teamspace's directors; others see the ones they direct. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned, never the C-Suite."
               }
             },
             {
@@ -19326,7 +20033,7 @@
                     }
                   ]
                 },
-                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most."
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares them, and\nthey rate its leads. A teamspace can have several directors and a person can direct several teamspaces. Roles\nwith \"Assign directors\" see and assign every global teamspace's directors; others see the ones they direct. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned, never the C-Suite."
               }
             },
             {
@@ -19532,7 +20239,7 @@
                     }
                   ]
                 },
-                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most.",
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares them, and\nthey rate its leads. A teamspace can have several directors and a person can direct several teamspaces. Roles\nwith \"Assign directors\" see and assign every global teamspace's directors; others see the ones they direct. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned, never the C-Suite.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
@@ -19573,7 +20280,7 @@
                     }
                   ]
                 },
-                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares the\ndirector, who rates its leads. Roles with \"Assign directors\" see and assign every global teamspace's director;\nothers see the ones they direct. Only members whose role allows rating team leads (e.g. the Director role)\ncan be assigned, never the C-Suite, and a person directs one global teamspace at most.",
+                "description": "Directors are set per global teamspace, for the whole workspace: every project teamspace of it shares them, and\nthey rate its leads. A teamspace can have several directors and a person can direct several teamspaces. Roles\nwith \"Assign directors\" see and assign every global teamspace's directors; others see the ones they direct. Only\nmembers whose role allows rating team leads (e.g. the Director role) can be assigned, never the C-Suite.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",

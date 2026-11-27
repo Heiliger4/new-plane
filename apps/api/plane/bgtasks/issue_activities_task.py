@@ -250,6 +250,15 @@ def track_target_date(
                 epoch=epoch,
             )
         )
+        # the due date's history for missed deadlines (whether it's an approved deadline); never blocks the activity
+        try:
+            from plane.utils.deadlines.history import record_deadline_change
+
+            record_deadline_change(
+                issue_id, actor_id, current_instance.get("target_date"), requested_data.get("target_date")
+            )
+        except Exception as error:  # noqa: BLE001
+            log_exception(error)
 
 
 # Track changes in issue start date

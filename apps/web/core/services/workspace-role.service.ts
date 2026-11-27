@@ -1,5 +1,10 @@
 import { API_BASE_URL } from "@plane/constants";
-import type { IWorkspaceRole, IWorkspaceRolesResponse, TWorkspaceRoleFormData } from "@plane/types";
+import type {
+  IWorkspaceRole,
+  IWorkspaceRolesResponse,
+  TWorkItemPermissions,
+  TWorkspaceRoleFormData,
+} from "@plane/types";
 import { APIService } from "@/services/api.service";
 
 /** Workspace roles (built-in and custom), their feature permissions and member assignments. */
@@ -25,6 +30,7 @@ export class WorkspaceRoleService extends APIService {
     permissions: string[];
     can_create_work_items?: boolean;
     can_move_work_items?: boolean;
+    work_item_permissions?: TWorkItemPermissions;
     intake_project_ids?: string[];
     can_create_projects?: boolean;
     can_create_workspaces?: boolean;

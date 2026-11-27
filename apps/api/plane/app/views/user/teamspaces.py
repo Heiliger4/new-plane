@@ -6,6 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.permissions.work_items import team_permissions
 from plane.app.views.base import BaseAPIView
 from plane.authentication import two_factor
 from plane.db.models import GlobalTeamMember, Project, ProjectMember, ProjectTeam, WorkspaceMember
@@ -92,6 +93,7 @@ class UserTeamspacesEndpoint(BaseAPIView):
                     "kpi_template": _template_name(team.kpi_template_key),
                     "can_create_work_items": team.can_create_work_items,
                     "can_move_work_items": team.can_move_work_items,
+                    "work_item_permissions": team_permissions(team),
                     "can_decide_intake": team.can_decide_intake,
                 }
             )

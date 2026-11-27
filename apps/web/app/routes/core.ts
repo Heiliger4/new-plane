@@ -80,6 +80,11 @@ export const coreRoutes: RouteConfigEntry[] = [
           route(":workspaceSlug/dashboard", "./(all)/[workspaceSlug]/(projects)/dashboard/page.tsx"),
         ]),
 
+        // Approvals: missed-deadline justifications and due date changes
+        layout("./(all)/[workspaceSlug]/(projects)/approvals/layout.tsx", [
+          route(":workspaceSlug/approvals", "./(all)/[workspaceSlug]/(projects)/approvals/page.tsx"),
+        ]),
+
         // Engineering KPIs (leaderboard, KPI templates, data sources)
         layout("./(all)/[workspaceSlug]/(projects)/kpi/layout.tsx", [
           route(":workspaceSlug/kpi", "./(all)/[workspaceSlug]/(projects)/kpi/page.tsx"),
@@ -378,6 +383,10 @@ export const coreRoutes: RouteConfigEntry[] = [
           route(
             ":workspaceSlug/settings/teamspaces",
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/teamspaces/page.tsx"
+          ),
+          route(
+            ":workspaceSlug/settings/teamspaces/:teamId/permissions",
+            "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/teamspaces/[teamId]/permissions/page.tsx"
           ),
           route(
             ":workspaceSlug/settings/directors",

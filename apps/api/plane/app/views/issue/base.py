@@ -31,9 +31,12 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.utils.permissions.work_items import (
     can_create_work_items,
+    can_delete_work_items,
     can_set_work_item_dates,
     create_denied_response,
+    delete_denied_response,
     edit_denied_response,
+    work_item_delete_denied,
     work_item_update_denied,
 )
 from plane.utils.work_item_completion import complete_finished_parents, completion_update_denied
@@ -638,9 +641,17 @@ class IssueViewSet(BaseViewSet):
         queryset = self.apply_annotations(queryset)
 
         skip_activity = request.data.pop("skip_activity", False)
-        denied = work_item_update_denied(request.user, slug, project_id, request.data)
+        denied = work_item_update_denied(request.user, slug, project_id, request.data, issue_id=pk)
         if denied:
             return denied
+        if "target_date" in request.data:
+            # a due date set by a higher rank (e.g. an approved delay case) is theirs to change
+            from plane.utils.deadlines.history import deadline_edit_denied
+
+            locked_issue = Issue.objects.filter(pk=pk, project_id=project_id).first()
+            refusal = deadline_edit_denied(request.user, locked_issue) if locked_issue else None
+            if refusal:
+                return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
         is_description_update = request.data.get("description_html") is not None
 
         issue = (
@@ -733,10 +744,12 @@ class IssueViewSet(BaseViewSet):
             return Response(status=status.HTTP_204_NO_CONTENT)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @allow_permission([ROLE.ADMIN], creator=True, model=Issue)
+    # members reach the teamspace's grid: their own work items need "delete own", others' "delete others"
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER], creator=True, model=Issue)
     def destroy(self, request, slug, project_id, pk=None):
-        if not can_create_work_items(request.user, workspace_slug=slug):
-            return edit_denied_response()
+        denied = work_item_delete_denied(request.user, slug, project_id, pk)
+        if denied:
+            return denied
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
 
         issue.delete()
@@ -785,8 +798,8 @@ class ProjectUserDisplayPropertyEndpoint(BaseAPIView):
 class BulkDeleteIssuesEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN])
     def delete(self, request, slug, project_id):
-        if not can_create_work_items(request.user, workspace_slug=slug):
-            return edit_denied_response()
+        if not can_delete_work_items(request.user, slug, project_id):
+            return delete_denied_response()
         issue_ids = request.data.get("issue_ids", [])
 
         if not len(issue_ids):
@@ -1158,6 +1171,12 @@ class IssueBulkUpdateDateEndpoint(BaseAPIView):
 
             if not issue:
                 continue
+            if "target_date" in update:
+                from plane.utils.deadlines.history import deadline_edit_denied
+
+                refusal = deadline_edit_denied(request.user, issue)
+                if refusal:
+                    return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
 
             start_date = update.get("start_date")
             target_date = update.get("target_date")

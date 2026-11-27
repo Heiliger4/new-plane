@@ -12,6 +12,7 @@ import type {
   TIssuesResponse,
   TUserProfile,
   IEmailCheckResponse,
+  TWorkItemPermissions,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
 // types
@@ -34,6 +35,7 @@ export type TMyTeamspaces = {
       kpi_template: string;
       can_create_work_items: boolean;
       can_move_work_items: boolean;
+      work_item_permissions?: TWorkItemPermissions;
       can_decide_intake: boolean;
     }[];
     teamspaces: {

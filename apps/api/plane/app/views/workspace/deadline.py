@@ -1,0 +1,383 @@
+"""
+Missed deadlines in the app: the Approvals page (cases waiting on me, my delays, decided by me, all cases, due date
+changes), a case with its history, justifying and deciding, a work item's deadline panel, the workspace setting, the
+metrics and the CSV export. See plane.utils.deadlines.
+"""
+
+# Django imports
+
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+
+# Third party imports
+from rest_framework import status
+from rest_framework.response import Response
+
+# Module imports
+from plane.app.permissions import ROLE, allow_permission
+from plane.db.models import (
+    DelayCaseStatus,
+    DeadlineChangeStatus,
+    DelayCase,
+    Issue,
+    OPEN_CASE_STATUSES,
+    WorkItemDeadline,
+    Workspace,
+)
+from plane.utils.deadlines import access, cases, export, history, roles
+from plane.utils.deadlines.metrics import deadline_metrics, organization_overview
+from plane.utils.deadlines.serialize import CATEGORY_OPTIONS, serialize_case
+from plane.utils.deadlines.settings import setting_for
+
+from .. import BaseAPIView
+
+MEMBERS = [ROLE.ADMIN, ROLE.MEMBER]
+PAGE_SIZE = 200
+
+
+def _setting_data(setting):
+    # always on: enabled_at is when this workspace's deadlines started to count
+    return {"enabled": True, "enabled_at": setting.enabled_at, "step_days": setting.step_days}
+
+
+class DeadlineSettingEndpoint(BaseAPIView):
+    """Deadline approvals for the workspace (always on): everyone reads it; admins set each step's time."""
+
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def get(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        return Response(_setting_data(setting_for(workspace.id)), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def patch(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        setting = setting_for(workspace.id)
+        data = request.data
+        for field, low, high in (("step_days", 1, 30),):
+            if field in data:
+                value = data[field]
+                if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+                    return Response(
+                        {"error": f"{field} must be a whole number from {low} to {high}."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                setattr(setting, field, value)
+        setting.save()
+        return Response(_setting_data(setting), status=status.HTTP_200_OK)
+
+
+class ApprovalsSummaryEndpoint(BaseAPIView):
+    """Whether to show Approvals in the sidebar, and its counts."""
+
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def get(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        user_id = request.user.id
+        has_cases = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).exists()
+        is_admin = roles.is_workspace_admin(workspace.id, user_id)
+        approver = access.holds_approver_role(workspace.id, user_id)
+        # the ids too: the app hides a tab's count once its person has seen those items
+        waiting_ids = [str(pk) for pk in access.waiting_on(workspace.id, user_id).values_list("id", flat=True)]
+        to_justify_ids = [
+            str(pk)
+            for pk in DelayCase.objects.filter(
+                workspace=workspace, developer_id=user_id, status="awaiting_justification"
+            ).values_list("id", flat=True)
+        ]
+        # due date changes are part of the cases now (a date is proposed in the justification)
+        change_ids = []
+        waiting, to_justify, changes = len(waiting_ids), len(to_justify_ids), len(change_ids)
+        return Response(
+            {
+                "enabled": True,
+                # the people with a case, those who approve, and workspace admins
+                "show": has_cases or approver or is_admin,
+                "is_admin": is_admin,
+                "waiting_on_me": waiting,
+                "to_justify": to_justify,
+                "deadline_changes": changes,
+                "badge": waiting + to_justify + changes,
+                "waiting_on_me_ids": waiting_ids,
+                "to_justify_ids": to_justify_ids,
+                "deadline_change_ids": change_ids,
+                "can_see_all": access.can_see_all(workspace.id, user_id),
+                "is_approver": approver,
+                "categories": CATEGORY_OPTIONS,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class DelayCaseListEndpoint(BaseAPIView):
+    """The Approvals page's tabs: waiting (on me), mine, decided (by me), all."""
+
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def get(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        user_id = request.user.id
+        tab = request.query_params.get("tab", "waiting")
+        params = request.query_params
+        if tab == "waiting":
+            queryset = access.waiting_on(workspace.id, user_id).order_by("step_started_at")
+        elif tab == "mine":
+            queryset = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).order_by("-created_at")
+        elif tab == "decided":
+            queryset = access.decided_by(workspace.id, user_id).filter(workspace=workspace).order_by("-updated_at")
+        elif tab == "all":
+            if not access.can_see_all(workspace.id, user_id):
+                return Response({"error": "Only admins, directors and CTOs see all cases."}, status=403)
+            queryset = access.visible_cases(workspace.id, user_id).order_by("-created_at")
+            if params.get("project_id"):
+                queryset = queryset.filter(project_id=params["project_id"])
+            if params.get("developer_id"):
+                queryset = queryset.filter(developer_id=params["developer_id"])
+        else:
+            return Response({"error": "Unknown tab."}, status=status.HTTP_400_BAD_REQUEST)
+        # every tab: Everything / In progress / Approved / Rejected, and a range of missed due dates
+        wanted = params.get("status")
+        if wanted == "open":
+            queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)
+        elif wanted in ("approved", "rejected", "cancelled"):
+            queryset = queryset.filter(status=wanted)
+        for field, lookup in (("from", "missed_date__gte"), ("to", "missed_date__lte")):
+            value = history._as_date(params.get(field)) if params.get(field) else None
+            if value is not None:
+                queryset = queryset.filter(**{lookup: value})
+        rows = [serialize_case(case, request.user) for case in queryset[:PAGE_SIZE]]
+        return Response({"cases": rows}, status=status.HTTP_200_OK)
+
+
+def _visible_case(workspace, user, case_id):
+    return access.visible_cases(workspace.id, user.id).filter(pk=case_id).first()
+
+
+class DelayCaseDetailEndpoint(BaseAPIView):
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def get(self, request, slug, case_id):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        case = _visible_case(workspace, request.user, case_id)
+        if case is None:
+            return Response({"error": "Case not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(serialize_case(case, request.user, with_history=True), status=status.HTTP_200_OK)
+
+
+class DelayCaseSubmitEndpoint(BaseAPIView):
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def post(self, request, slug, case_id):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        case = _visible_case(workspace, request.user, case_id)
+        if case is None:
+            return Response({"error": "Case not found."}, status=status.HTTP_404_NOT_FOUND)
+        error = cases.submit(
+            case,
+            request.user,
+            request.data.get("justification"),
+            request.data.get("category"),
+            request.data.get("requested_date"),
+        )
+        if error:
+            return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+        case.refresh_from_db()
+        return Response(serialize_case(case, request.user, with_history=True), status=status.HTTP_200_OK)
+
+
+class DelayCaseDecideEndpoint(BaseAPIView):
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def post(self, request, slug, case_id):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        case = _visible_case(workspace, request.user, case_id)
+        if case is None:
+            return Response({"error": "Case not found."}, status=status.HTTP_404_NOT_FOUND)
+        error = cases.decide(
+            case, request.user, request.data.get("decision"), request.data.get("comment"), request.data.get("date")
+        )
+        if error:
+            return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+        case.refresh_from_db()
+        return Response(serialize_case(case, request.user, with_history=True), status=status.HTTP_200_OK)
+
+
+class DeadlineChangeListEndpoint(BaseAPIView):
+    """Due date changes waiting for the person's approval."""
+
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def get(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        changes = access.pending_changes_for(workspace.id, request.user.id)
+        return Response(
+            {"changes": [history.serialize_change(change) for change in changes[:PAGE_SIZE]]},
+            status=status.HTTP_200_OK,
+        )
+
+
+class DeadlineChangeDecideEndpoint(BaseAPIView):
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def post(self, request, slug, change_id):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        change = get_object_or_404(WorkItemDeadline, pk=change_id, workspace=workspace)
+        decision = request.data.get("decision")
+        if decision not in ("approve", "reject"):
+            return Response({"error": "Choose approve or reject."}, status=status.HTTP_400_BAD_REQUEST)
+        if str(change.requested_by_id) == str(request.user.id):
+            return Response({"error": "Nobody approves their own due date change."}, status=400)
+        error = history.decide_deadline_change(change, request.user, decision == "approve", request.data.get("comment"))
+        if error:
+            return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+        change.refresh_from_db()
+        return Response(history.serialize_change(change), status=status.HTTP_200_OK)
+
+
+class WorkItemDeadlineEndpoint(BaseAPIView):
+    """A work item's deadline panel: its approved deadline, the due date history and its delay cases."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    def get(self, request, slug, project_id, issue_id):
+        issue = get_object_or_404(Issue.all_objects, pk=issue_id, project_id=project_id, workspace__slug=slug)
+        setting = setting_for(issue.workspace_id)
+        changes = (
+            WorkItemDeadline.objects.filter(issue=issue)
+            .select_related("requested_by", "decided_by")
+            .order_by("created_at")
+        )
+        visible = access.visible_cases(issue.workspace_id, request.user.id).filter(issue=issue).order_by("-created_at")
+        can_approve = roles.can_approve_deadlines(issue.workspace_id, issue.project_id, request.user.id)
+        lock = history.current_lock(issue.pk)
+        return Response(
+            {
+                "enabled": True,
+                "is_overdue": _overdue_deadline(issue, setting) is not None,
+                # who set the current due date, when only their rank (or above) may change it
+                "locked_by": (
+                    {
+                        "id": str((lock.decided_by_id or lock.requested_by_id) or ""),
+                        "name": roles.display_name(lock.decided_by or lock.requested_by),
+                        "rank": roles.LEVEL_LABELS[lock.level],
+                        "can_change": roles.level_of(issue.workspace_id, issue.project_id, request.user.id)
+                        >= lock.level,
+                    }
+                    if lock is not None and lock.level > roles.LEVEL_MEMBER
+                    else None
+                ),
+                # the person can ask for a new date now (an overdue work item of theirs without an open case)
+                "can_request": _request_refusal(issue, request.user, setting) is None,
+                "approved_deadline": history.approved_deadline(issue),
+                "target_date": issue.target_date,
+                "can_approve_deadlines": can_approve,
+                "changes": [
+                    {
+                        **history.serialize_change(change),
+                        "can_decide": can_approve
+                        and change.status == DeadlineChangeStatus.PENDING
+                        and str(change.requested_by_id) != str(request.user.id),
+                    }
+                    for change in changes
+                ],
+                "cases": [serialize_case(case, request.user, with_history=True) for case in visible],
+                # the item's open case anyone may look at (to open it from the overdue banner)
+                "open_case_id": next(
+                    (
+                        str(case_id)
+                        for case_id in visible.filter(status__in=OPEN_CASE_STATUSES).values_list("id", flat=True)
+                    ),
+                    None,
+                ),
+                "categories": CATEGORY_OPTIONS,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+def _overdue_deadline(issue, setting):
+    """The approved deadline an open work item is past (overdue the day after it), or None."""
+    if issue.state_id and issue.state.group in ("completed", "cancelled"):
+        return None
+    deadline = history.approved_deadline(issue)
+    if deadline is None or deadline >= timezone.localdate():
+        return None
+    return deadline
+
+
+def _request_refusal(issue, user, setting):
+    """Why the person can't ask for a new date on this work item now, or None when they can."""
+    # its assignees ask; a work item nobody is assigned to, its creator
+    assigned = issue.assignees.filter(issue_assignee__deleted_at__isnull=True)
+    if not assigned.filter(pk=user.pk).exists() and (assigned.exists() or issue.created_by_id != user.pk):
+        return "Only its assignees (or its creator, when nobody is assigned) ask for a new date."
+    if _overdue_deadline(issue, setting) is None:
+        return "This work item isn't overdue."
+    if DelayCase.objects.filter(
+        issue=issue, developer=user, status__in=(*OPEN_CASE_STATUSES, DelayCaseStatus.REJECTED)
+    ).exists():
+        # an open case, or a rejected one they resubmit instead of starting over
+        return "You already have a case for it."
+    return None
+
+
+class WorkItemDeadlineRequestEndpoint(BaseAPIView):
+    """An assignee of an overdue work item opens their case now (instead of waiting for the daily check)."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, issue_id):
+        issue = get_object_or_404(
+            Issue.issue_objects.select_related("state", "project"),
+            pk=issue_id,
+            project_id=project_id,
+            workspace__slug=slug,
+        )
+        setting = setting_for(issue.workspace_id)
+        open_case = DelayCase.objects.filter(
+            issue=issue, developer=request.user, status__in=(*OPEN_CASE_STATUSES, DelayCaseStatus.REJECTED)
+        ).first()
+        if open_case is not None:
+            return Response({"case_id": str(open_case.id)}, status=status.HTTP_200_OK)
+        refusal = _request_refusal(issue, request.user, setting)
+        if refusal:
+            return Response({"error": refusal}, status=status.HTTP_400_BAD_REQUEST)
+        case, _ = cases.open_case(issue, request.user, _overdue_deadline(issue, setting), setting)
+        return Response({"case_id": str(case.id)}, status=status.HTTP_201_CREATED)
+
+
+class DeadlineMetricsEndpoint(BaseAPIView):
+    """The dashboard's deadline metrics and organisation cards."""
+
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def get(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        user_id = request.user.id
+        if not access.can_see_all(workspace.id, user_id):
+            return Response({"error": "Only admins, directors and CTOs see these metrics."}, status=403)
+        project_ids = None
+        if not access.oversees_everything(workspace.id, user_id):
+            project_ids = access.overseen_project_ids(workspace.id, user_id)
+        return Response(
+            {
+                "enabled": True,
+                "metrics": deadline_metrics(workspace.id, project_ids),
+                "organization": organization_overview(workspace.id),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class DelayCaseExportEndpoint(BaseAPIView):
+    """Every visible case and its history for audits: CSV (one row per decision) or Excel (?file=xlsx)."""
+
+    @allow_permission(MEMBERS, level="WORKSPACE")
+    def get(self, request, slug):
+        workspace = get_object_or_404(Workspace, slug=slug)
+        if not access.can_see_all(workspace.id, request.user.id):
+            return Response({"error": "Only admins, directors and CTOs export cases."}, status=403)
+        visible = access.visible_cases(workspace.id, request.user.id)
+        name = f"delay-cases-{timezone.localdate().isoformat()}"
+        # not ?format=: DRF reads that as the renderer to use
+        if request.query_params.get("file") == "xlsx":
+            response = HttpResponse(
+                export.to_xlsx(visible, f"{workspace.name} delay cases"),
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+            response["Content-Disposition"] = f'attachment; filename="{name}.xlsx"'
+            return response
+        response = HttpResponse(export.to_csv(visible), content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
+        return response

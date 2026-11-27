@@ -23,6 +23,7 @@ import {
 } from "@/hooks/use-navigation-preferences";
 import { CEOAssistantSidebarItem } from "@/components/ceo-assistant/sidebar-item";
 import { ExecutiveDashboardSidebarItem } from "@/components/executive-dashboard/sidebar-item";
+import { ApprovalsSidebarItem } from "@/components/deadlines/sidebar-item";
 import { SidebarItemBase } from "./sidebar-item";
 
 export const SidebarMenuItems = observer(function SidebarMenuItems() {
@@ -99,6 +100,8 @@ export const SidebarMenuItems = observer(function SidebarMenuItems() {
             {/* Executive Dashboard sits right after Home, for roles that allow it */}
             {_index === 0 && <ExecutiveDashboardSidebarItem />}
             {_index === 0 && <CEOAssistantSidebarItem />}
+            {/* missed-deadline approvals: only for approvers (while switched on) and people with a case */}
+            {_index === 0 && <ApprovalsSidebarItem />}
           </React.Fragment>
         ))}
       </div>

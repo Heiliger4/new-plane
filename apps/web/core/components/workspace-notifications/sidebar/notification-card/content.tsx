@@ -86,6 +86,12 @@ export const BASE_NOTIFICATION_CONTENT_MAP: TNotificationContentMap = {
     value: null,
     showConnector: false,
   }),
+  // missed deadlines and their approvals: the server writes the whole sentence
+  deadline: ({ newValue }) => ({
+    action: newValue ?? "",
+    value: null,
+    showConnector: false,
+  }),
   None: () => ({
     action: null,
     value: "the work item and assigned it to you.",

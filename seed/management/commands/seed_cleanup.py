@@ -22,6 +22,7 @@ TITLES = {
     "starter": "Starter projects",
     "scenarios": "Scenario samples",
     "activity": "Sample activity log entries",
+    "deadlines": "Sample missed-deadline cases",
     "pictures": "Seed profile pictures",
     "accounts": "Seed accounts",
 }

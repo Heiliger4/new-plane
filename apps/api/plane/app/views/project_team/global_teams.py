@@ -22,6 +22,7 @@ from plane.db.models import (
 )
 from plane.utils.global_teams import ensure_default_global_team, sync_member_teamspaces
 from plane.utils.kpi_framework.catalog import resolve_template
+from plane.utils.permissions.work_items import clean_permissions, legacy_flags, team_permissions
 
 from .. import BaseAPIView
 
@@ -58,6 +59,8 @@ def serialize_global_teams(workspace):
                 "kpi_template_key": team.kpi_template_key,
                 "can_create_work_items": team.can_create_work_items,
                 "can_move_work_items": team.can_move_work_items,
+                # the grid (an older teamspace's level read as one)
+                "work_item_permissions": team_permissions(team),
                 "can_decide_intake": team.can_decide_intake,
                 "appear_on_dashboard": team.appear_on_dashboard,
                 # set in Settings, Directors; shared by every project teamspace of it
@@ -113,6 +116,16 @@ class GlobalTeamEndpoint(BaseAPIView):
         # creating and editing includes moving
         if fields.get("can_create_work_items"):
             fields["can_move_work_items"] = True
+        if "work_item_permissions" in data:
+            # the grid decides; the old flags follow it for code and clients that still read them
+            grid, error = clean_permissions(data.get("work_item_permissions"))
+            if error:
+                return None, None, error
+            fields["work_item_permissions"] = grid
+            fields.update(legacy_flags(grid))
+        elif "can_create_work_items" in fields or "can_move_work_items" in fields:
+            # an old client sets a level: the level decides again
+            fields["work_item_permissions"] = None
         if "kpi_template_key" in data:
             template = resolve_template(workspace.id, data.get("kpi_template_key"))
             if template is None or not template.is_configured:

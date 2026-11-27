@@ -29,6 +29,9 @@ from django.db.models.deletion import Collector
 
 # Module imports
 from plane.db.models import (
+    DelayCase,
+    DelayDecision,
+    WorkItemDeadline,
     BotTypeEnum,
     Cycle,
     DraftIssue,
@@ -62,7 +65,7 @@ from seed.management.commands.seed_project_scenarios import Command as ScenarioC
 # what people work on: an account is never deleted while that would take any of it along
 WORK_MODELS = (Workspace, Project, Issue, Page, Cycle, Module, IssueComment, IssueView, ProjectRelease, DraftIssue)
 
-CATEGORIES = ("workspaces", "starter", "scenarios", "activity", "pictures", "accounts")
+CATEGORIES = ("workspaces", "starter", "scenarios", "activity", "deadlines", "pictures", "accounts")
 
 # the external_source every seed puts on what it makes
 SEED_SOURCES = (eaglelion.SEED_SOURCE, demo.SOURCE, SCENARIO_SOURCE)
@@ -347,6 +350,17 @@ class Cleanup:
         slugs = sorted(set(samples.values_list("workspace__slug", flat=True)))
         self.delete("activity", samples)
         self.result.items["activity"] += slugs
+
+    def clean_deadlines(self):
+        """seed_deadlines' sample cases (with their history) and due date changes, in any workspace."""
+        from seed.management.commands.seed_deadlines import SAMPLE_CASE, SAMPLE_CHANGE
+
+        case_ids = rows(DelayDecision).filter(decision="opened", comment__startswith=SAMPLE_CASE).values("case_id")
+        cases = rows(DelayCase).filter(id__in=case_ids)
+        slugs = sorted(set(cases.values_list("workspace__slug", flat=True)))
+        self.delete("deadlines", cases)
+        self.delete("deadlines", rows(WorkItemDeadline).filter(reason__startswith=SAMPLE_CHANGE))
+        self.result.items["deadlines"] += slugs
 
     def clean_pictures(self):
         """The pictures a seed gave to people: the user-... files with a seed's picture names."""

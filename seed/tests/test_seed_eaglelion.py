@@ -10,6 +10,7 @@ from django.core.management import CommandError, call_command
 from django.utils import timezone
 
 from plane.db.models import (
+    DEFAULT_STATES,
     GlobalTeam,
     GlobalTeamMember,
     AwardImage,
@@ -122,7 +123,7 @@ class TestSeedEaglelion:
             assert list(ProjectMember.objects.filter(project=project).values_list("member__first_name", flat=True)) == [
                 "Kidus"
             ]
-            assert State.all_state_objects.filter(project=project).count() == 6
+            assert State.all_state_objects.filter(project=project).count() == len(DEFAULT_STATES)
             for model in (Issue, Module, Cycle, Label, ProjectTeam, ProjectRelease):
                 assert not model.objects.filter(project=project).exists(), (name, model.__name__)
 

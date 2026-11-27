@@ -3,6 +3,7 @@ import { EUserPermissions, EUserPermissionsLevel, WORKSPACE_SETTINGS } from "@pl
 import { useTranslation } from "@plane/i18n";
 // components
 import { WorkspaceNotificationSettings } from "@/components/workspace-notification-settings/root";
+import { DeadlineApprovalsSettings } from "@/components/deadlines/deadline-settings";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
@@ -35,6 +36,7 @@ function NotificationsSettingsPage({ params }: Route.ComponentProps) {
           title={title}
           description="Decide which events send in-app notifications, emails and Telegram messages, and what each member is notified about. Only admins can change these. Changes are recorded in the activity log."
         />
+        <DeadlineApprovalsSettings workspaceSlug={workspaceSlug} />
         <WorkspaceNotificationSettings workspaceSlug={workspaceSlug} />
       </div>
     </SettingsContentWrapper>

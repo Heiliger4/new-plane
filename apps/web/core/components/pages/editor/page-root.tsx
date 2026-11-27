@@ -77,11 +77,11 @@ export const PageRoot = observer(function PageRoot(props: TPageRootProps) {
   const handleEditorReady = useCallback(
     (status: boolean) => {
       setEditorReady(status);
-      if (editorRef.current && !page.editor.editorRef) {
-        setEditorRef(editorRef.current);
-      }
+      // always the current editor: one stored earlier may belong to an editor that was since re-created, and
+      // reading it gives an empty document (e.g. a blank page export)
+      if (editorRef.current) setEditorRef(editorRef.current);
     },
-    [page.editor.editorRef, setEditorRef]
+    [setEditorRef]
   );
 
   useEffect(() => {

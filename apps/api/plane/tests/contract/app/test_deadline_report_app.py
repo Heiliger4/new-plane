@@ -1,0 +1,245 @@
+"""The evening report of the day's missed deadlines: one notification per person, on every channel, once a day."""
+
+from datetime import datetime, timedelta
+from unittest import mock
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+import pytest
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from plane.db.models import (
+    Issue,
+    IssueAssignee,
+    Notification,
+    Project,
+    ProjectMember,
+    ProjectTeam,
+    ProjectTeamMember,
+    State,
+    User,
+    WorkspaceMember,
+    WorkspaceNotificationSetting,
+)
+from plane.utils.deadlines.daily_report import send_due_reports
+
+ZONE = ZoneInfo("Africa/Addis_Ababa")
+TODAY = timezone.now().astimezone(ZONE).date()
+
+
+def at(hour, minute=30, day=TODAY):
+    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=ZONE)
+
+
+@pytest.fixture(autouse=True)
+def channels():
+    with (
+        mock.patch("plane.db.mixins.soft_delete_related_objects.delay"),
+        mock.patch("plane.bgtasks.deadline_task.send_deadline_report_email.delay") as email,
+        mock.patch("plane.bgtasks.deadline_task.send_deadline_report_telegram.delay") as telegram,
+    ):
+        yield {"email": email, "telegram": telegram}
+
+
+def person(workspace, prefix):
+    uid = uuid4().hex[:8]
+    user = User.objects.create(email=f"{prefix}-{uid}@example.test", username=f"{prefix}_{uid}", first_name=prefix)
+    WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
+    return user
+
+
+@pytest.fixture
+def org(workspace, create_user):
+    workspace.timezone = "Africa/Addis_Ababa"
+    workspace.save()
+    project = Project.objects.create(name="Wallet", identifier="WAL", workspace=workspace)
+    paused = Project.objects.create(name="Paused", identifier="PAU", workspace=workspace, status="on_hold")
+    people = {key: person(workspace, key) for key in ("dev", "lead", "director", "cto", "outsider")}
+    for user in people.values():
+        ProjectMember.objects.create(project=project, member=user, role=15)
+    team = ProjectTeam.objects.create(project=project, name="Backend")
+    team.leads.set([people["lead"]])
+    team.directors.set([people["director"]])
+    for key in ("dev", "lead"):
+        ProjectTeamMember.objects.create(team=team, member=people[key], project=project, workspace=workspace)
+    project.ctos.set([people["cto"]])
+    states = {
+        group: State.objects.create(name=group.title(), project=project, group=group, default=group == "unstarted")
+        for group in ("unstarted", "completed")
+    }
+    paused_state = State.objects.create(name="Todo", project=paused, group="unstarted", default=True)
+    return {
+        "workspace": workspace,
+        "project": project,
+        "paused": paused,
+        "paused_state": paused_state,
+        **states,
+        **people,
+    }
+
+
+def item(org, name, due=TODAY, assignee="dev", state="unstarted", project=None, creator=None):
+    project = project or org["project"]
+    issue = Issue.objects.create(
+        name=name,
+        project=project,
+        workspace=org["workspace"],
+        state=org["paused_state"] if project == org["paused"] else org[state],
+        target_date=due,
+    )
+    if creator:
+        # saving sets the creator from the request; there is none here
+        Issue.objects.filter(pk=issue.pk).update(created_by=creator)
+        issue.refresh_from_db()
+    if assignee:
+        IssueAssignee.objects.create(issue=issue, assignee=org[assignee], project=project, workspace=org["workspace"])
+    return issue
+
+
+def reports(user):
+    return Notification.objects.filter(receiver=user, entity_name="deadline_report")
+
+
+@pytest.mark.contract
+class TestDailyDeadlineReport:
+    @pytest.mark.django_db
+    def test_one_report_a_person_lists_todays_missed_work_items(self, org, channels):
+        first = item(org, "Payment API")
+        second = item(org, "Card limits")
+        item(org, "Already done", state="completed")
+        item(org, "Missed yesterday", due=TODAY - timedelta(days=1))
+        item(org, "Due tomorrow", due=TODAY + timedelta(days=1))
+        item(org, "In a project on hold", project=org["paused"])
+
+        assert send_due_reports(now=at(18)) == {org["workspace"].slug: 4}
+
+        mine = reports(org["dev"]).get()
+        report = mine.data["deadline_report"]
+        assert report["count"] == 2
+        assert {row["id"] for row in report["items"]} == {str(first.id), str(second.id)}
+        assert all(row["mine"] for row in report["items"])
+        assert "2 work items missed their deadline today" in mine.title
+        # their team lead, director and CTO hear about their people's work items
+        for key in ("lead", "director", "cto"):
+            rows = reports(org[key]).get().data["deadline_report"]["items"]
+            assert len(rows) == 2 and not any(row["mine"] for row in rows)
+            assert rows[0]["owners"] == ["dev"]
+        assert not reports(org["outsider"]).exists()
+        # one email and one Telegram message per person, not one per work item
+        assert channels["email"].call_count == 4
+        assert channels["telegram"].call_count == 4
+        assert {call.args[0] for call in channels["email"].call_args_list} == {
+            str(org[key].id) for key in ("dev", "lead", "director", "cto")
+        }
+
+    @pytest.mark.django_db
+    def test_it_goes_out_once_a_day_from_six_in_the_evening(self, org, channels):
+        item(org, "Payment API")
+        assert send_due_reports(now=at(17, 59)) == {}
+        assert not Notification.objects.filter(entity_name="deadline_report").exists()
+
+        send_due_reports(now=at(18, 2))
+        # the hourly runs after it don't send it again
+        send_due_reports(now=at(19, 2))
+        send_due_reports(now=at(23, 2))
+        assert reports(org["dev"]).count() == 1
+        assert channels["email"].call_count == 4
+
+    @pytest.mark.django_db
+    def test_a_worker_down_at_six_catches_up_later_that_evening(self, org):
+        item(org, "Payment API")
+        send_due_reports(now=at(21))
+        assert reports(org["dev"]).count() == 1
+
+    @pytest.mark.django_db
+    def test_nothing_missed_today_sends_nothing(self, org, channels):
+        item(org, "Due tomorrow", due=TODAY + timedelta(days=1))
+        send_due_reports(now=at(18))
+        assert not Notification.objects.filter(entity_name="deadline_report").exists()
+        channels["email"].assert_not_called()
+
+    @pytest.mark.django_db
+    def test_an_unassigned_work_item_goes_to_its_creator(self, org):
+        item(org, "Nobody's", assignee=None, creator=org["outsider"])
+        send_due_reports(now=at(18))
+        row = reports(org["outsider"]).get().data["deadline_report"]["items"][0]
+        assert row["mine"] and row["name"] == "Nobody's"
+
+    @pytest.mark.django_db
+    def test_its_own_row_in_the_policy_turns_a_channel_off(self, org, channels):
+        WorkspaceNotificationSetting.objects.create(
+            workspace=org["workspace"],
+            in_app={"deadline_report": True},
+            email={"deadline_report": False, "deadline": True},
+            telegram={"deadline_report": True},
+        )
+        item(org, "Payment API")
+        send_due_reports(now=at(18))
+        assert reports(org["dev"]).count() == 1
+        channels["email"].assert_not_called()
+        assert channels["telegram"].call_count == 4
+
+    @pytest.mark.django_db
+    def test_on_in_every_channel_by_default_even_when_missed_deadlines_email_is_off(self, org, channels):
+        WorkspaceNotificationSetting.objects.create(workspace=org["workspace"], email={"deadline": False})
+        item(org, "Payment API")
+        send_due_reports(now=at(18))
+        assert channels["email"].call_count == 4
+        assert channels["telegram"].call_count == 4
+
+    @pytest.mark.django_db
+    def test_the_report_is_in_the_notification_list(self, org):
+        item(org, "Payment API")
+        send_due_reports(now=at(18))
+        client = APIClient()
+        client.force_authenticate(user=org["dev"])
+        response = client.get(f"/api/workspaces/{org['workspace'].slug}/users/notifications/")
+        assert response.status_code == 200
+        listed = [row for row in response.data if row["entity_name"] == "deadline_report"]
+        assert len(listed) == 1
+        assert listed[0]["data"]["deadline_report"]["items"][0]["key"] == "WAL-1"
+
+
+@pytest.mark.contract
+class TestReportMessages:
+    ITEMS = [
+        {"key": "WAL-1", "name": "Payment <API>", "owners": [], "mine": True, "url": "https://x.test/a"},
+        {"key": "WAL-2", "name": "Card limits", "owners": ["Hana"], "mine": False, "url": "https://x.test/b"},
+    ]
+
+    @pytest.mark.django_db
+    def test_the_email_lists_every_work_item_in_one_message(self, create_user):
+        from plane.bgtasks.deadline_task import send_deadline_report_email
+
+        config = ("smtp.test", "u", "p", "587", "1", "0", "Eaglelion <no-reply@example.test>")
+        with (
+            mock.patch("plane.bgtasks.deadline_task.get_email_configuration", return_value=config),
+            mock.patch("plane.bgtasks.deadline_task.get_connection"),
+            mock.patch("plane.bgtasks.deadline_task.EmailMultiAlternatives") as message,
+        ):
+            result = send_deadline_report_email.apply(
+                args=[str(create_user.id), "Daily report: 3 work items", self.ITEMS, 3, "https://x.test"]
+            ).get()
+        assert result == "sent"
+        body = message.call_args.kwargs["body"]
+        assert "WAL-1 Payment <API> (yours)" in body and "WAL-2 Card limits (Hana)" in body
+        assert "and 1 more" in body
+        html_body = message.return_value.attach_alternative.call_args.args[0]
+        assert "Payment &lt;API&gt;" in html_body
+
+    @pytest.mark.django_db
+    def test_telegram_gets_one_message(self, create_user):
+        from plane.bgtasks.deadline_task import send_deadline_report_telegram
+
+        with (
+            mock.patch("plane.bgtasks.deadline_task.connected_chat_id", return_value=42),
+            mock.patch("plane.bgtasks.deadline_task.send_message") as send,
+        ):
+            result = send_deadline_report_telegram.apply(
+                args=[str(create_user.id), "Daily report: 2 work items", self.ITEMS, 2, "https://x.test/n"]
+            ).get()
+        assert result == "sent"
+        send.assert_called_once()
+        text = send.call_args.args[1]
+        assert "WAL-1" in text and "WAL-2" in text and "Payment &lt;API&gt;" in text

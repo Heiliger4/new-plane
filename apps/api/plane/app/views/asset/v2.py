@@ -3,7 +3,7 @@ import uuid
 
 # Django imports
 from django.conf import settings
-from django.http import HttpResponseRedirect
+from django.http import HttpResponse, HttpResponseRedirect
 from django.utils import timezone
 from django.db import IntegrityError
 from django.db.models import Q
@@ -267,6 +267,27 @@ def change_denied(user, asset):
         if is_guest:
             return Response({"error": "Guests can only change files they uploaded."}, status=403)
     return None
+
+
+# the largest file ?content=1 returns through the API (page images; bigger files keep the redirect)
+MAX_CONTENT_BYTES = 20 * 1024 * 1024
+
+
+def asset_content_response(asset):
+    """
+    The asset's bytes from the API itself (?content=1), after the same access checks as the redirect: a page export
+    reads its images this way, since a browser can't read a redirect to the file store on another origin.
+    """
+    storage = S3Storage()
+    try:
+        stored = storage.s3_client.get_object(Bucket=storage.aws_storage_bucket_name, Key=asset.asset.name)
+    except Exception:  # noqa: BLE001 - a missing or unreachable file is a 404 here
+        return Response({"error": "The requested asset could not be found."}, status=status.HTTP_404_NOT_FOUND)
+    if (stored.get("ContentLength") or 0) > MAX_CONTENT_BYTES:
+        return Response({"error": "This file is too large to read here."}, status=status.HTTP_400_BAD_REQUEST)
+    response = HttpResponse(stored["Body"].read(), content_type=stored.get("ContentType") or "application/octet-stream")
+    response["Cache-Control"] = "private, max-age=300"
+    return response
 
 
 class WorkspaceFileAssetEndpoint(BaseAPIView):
@@ -552,6 +573,9 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        if request.query_params.get("content") == "1":
+            return asset_content_response(asset)
+
         # Get the presigned URL
         storage = S3Storage(request=request)
         # Generate a presigned URL to share an S3 object
@@ -769,6 +793,9 @@ class ProjectAssetEndpoint(BaseAPIView):
                 {"error": "The requested asset could not be found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        if request.query_params.get("content") == "1":
+            return asset_content_response(asset)
 
         # Get the presigned URL
         storage = S3Storage(request=request)

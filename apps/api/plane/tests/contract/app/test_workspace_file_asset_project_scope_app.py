@@ -183,3 +183,35 @@ class TestWorkspaceFileAssetProjectScope:
             f"Got {response.status_code}: {getattr(response, 'data', None)!r}"
         )
         mock_storage.return_value.generate_presigned_url.assert_called_once()
+
+
+@pytest.mark.contract
+class TestAssetContent:
+    """?content=1 returns the file's bytes from the API (page exports read images this way), with the same checks."""
+
+    @pytest.mark.django_db
+    def test_a_member_reads_the_bytes(self, session_client, workspace, project, project_asset):
+        stored = {"Body": mock.Mock(read=lambda: b"\x89PNG..."), "ContentType": "image/png", "ContentLength": 7}
+        with mock.patch(S3_STORAGE_PATH) as storage:
+            storage.return_value.s3_client.get_object.return_value = stored
+            workspace_level = session_client.get(detail_url(workspace.slug, project_asset.id) + "?content=1")
+            project_level = session_client.get(
+                f"/api/assets/v2/workspaces/{workspace.slug}/projects/{project.id}/{project_asset.id}/?content=1"
+            )
+        for response in (workspace_level, project_level):
+            assert response.status_code == 200 and response.content == b"\x89PNG..."
+            assert response["Content-Type"] == "image/png"
+
+    @pytest.mark.django_db
+    def test_an_outsider_still_cannot(self, outsider_client, workspace, project_asset):
+        with mock.patch(S3_STORAGE_PATH) as storage:
+            response = outsider_client.get(detail_url(workspace.slug, project_asset.id) + "?content=1")
+            storage.return_value.s3_client.get_object.assert_not_called()
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.django_db
+    def test_without_it_the_redirect_is_unchanged(self, session_client, workspace, project_asset):
+        with mock.patch(S3_STORAGE_PATH) as storage:
+            storage.return_value.generate_presigned_url.return_value = "https://signed.example/download"
+            response = session_client.get(detail_url(workspace.slug, project_asset.id))
+        assert response.status_code == 302 and response["Location"] == "https://signed.example/download"

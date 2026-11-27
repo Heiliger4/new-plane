@@ -27,7 +27,8 @@ from plane.app.permissions import allow_permission, ROLE
 from ..base import BaseAPIView, BaseViewSet
 
 
-NOTIFICATION_ENTITIES = ("issue", "page", "project_team")
+# deadline_report: the evening report of the day's missed deadlines (plane.utils.deadlines.daily_report)
+NOTIFICATION_ENTITIES = ("issue", "page", "project_team", "deadline_report")
 
 
 class NotificationViewSet(BaseViewSet, BasePaginator):
