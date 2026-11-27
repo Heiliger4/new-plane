@@ -277,6 +277,7 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
         projectId={projectId}
         projectName={data.name}
         ctoIds={data.cto_ids}
+        projectLeadIds={data.leads.find((lead) => lead.key === "project")?.member_ids ?? []}
         projectManagerIds={data.project_manager_ids}
       />
       <StatsTiles stats={data.stats} unassigned={data.unassigned} filter={filter} onFilterChange={setFilter} />

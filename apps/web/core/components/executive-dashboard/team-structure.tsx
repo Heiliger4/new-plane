@@ -18,8 +18,8 @@ import { executiveDashboardService } from "@/services/executive-dashboard.servic
 import { ErrorBlock, LoadingBlock, errorMessage } from "./common";
 
 // Cards rise into place one after another, and the lines are dashes marching the way work flows: down from the CTO
-// to the Project Manager and into each teamspace, and out along the branch from its middle. Nothing moves for people
-// who ask for reduced motion (the dashes stay, still).
+// to the Project Lead and Project Manager and into each teamspace, and out along the branch from its middle. Nothing
+// moves for people who ask for reduced motion (the dashes stay, still).
 const DASH_PX = 12;
 const KEYFRAMES = `
 @keyframes tree-rise { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
@@ -76,7 +76,8 @@ function Portrait(props: { memberId: string | null; size: number; color: string;
 }
 
 /**
- * The CTOs or the Project Managers, framed in the brand gold or maroon; an empty slot when nobody holds the role.
+ * The CTOs, Project Leads or Project Managers, framed in the brand gold or maroon; an empty slot when nobody holds
+ * the role.
  * One person sits beside the role's name; several are listed under it, two to a row from tablets up.
  */
 const LeaderCard = observer(function LeaderCard(props: {
@@ -326,9 +327,9 @@ const TeamColumn = observer(function TeamColumn(props: {
 });
 
 /**
- * The project's team as a tree: the CTOs, under them the Project Managers, and under those each of the project's
- * teamspaces with its leads and people. Every role can hold several people; the CTO and Project Manager places are
- * always shown (empty when not set).
+ * The project's team as a tree: the CTOs, under them the Project Leads and the Project Managers side by side (one
+ * level), and under those each of the project's teamspaces with its leads and people. Every role can hold several
+ * people; the CTO, Project Lead and Project Manager places are always shown (empty when not set).
  * From tablets up the teamspaces branch out side by side; on a phone they stack, branching off a spine on the left.
  */
 export function TeamStructureModal(props: {
@@ -338,9 +339,10 @@ export function TeamStructureModal(props: {
   projectId: string;
   projectName: string;
   ctoIds: string[];
+  projectLeadIds: string[];
   projectManagerIds: string[];
 }) {
-  const { isOpen, onClose, workspaceSlug, projectId, projectName, ctoIds, projectManagerIds } = props;
+  const { isOpen, onClose, workspaceSlug, projectId, projectName, ctoIds, projectLeadIds, projectManagerIds } = props;
   // the same list the Teamspaces section loads
   const { data, error, mutate } = useSWR(isOpen ? `DASHBOARD_TEAMSPACES_${workspaceSlug}` : null, () =>
     executiveDashboardService.getTeamspaces(workspaceSlug)
@@ -349,6 +351,7 @@ export function TeamStructureModal(props: {
   // everyone in the tree, once each
   const peopleCount = new Set([
     ...ctoIds,
+    ...projectLeadIds,
     ...projectManagerIds,
     ...teams.flatMap((team) => [...team.lead_ids, ...team.members.map((member) => member.member_id)]),
   ]).size;
@@ -408,13 +411,38 @@ export function TeamStructureModal(props: {
           <div className="mx-auto w-full md:w-max md:min-w-full">
             <LeaderCard title="CTO" plural="CTOs" memberIds={ctoIds} color={BRAND.gold} step={0} />
             <Stem color={BRAND.gold} />
-            <LeaderCard
-              title="Project Manager"
-              plural="Project Managers"
-              memberIds={projectManagerIds}
-              color={BRAND.maroon}
-              step={2}
-            />
+            {/* the Project Lead and the Project Manager, one level: the CTO's line splits to both and they join again
+                below, on to the teamspaces (stacked on a phone) */}
+            <div className="relative mx-auto grid max-w-[44rem] grid-cols-1 gap-y-4 sm:grid-cols-2 sm:gap-x-5 sm:gap-y-0">
+              <span
+                aria-hidden
+                className="tree-flow-right absolute top-0 right-1/4 left-1/4 hidden h-0.5 sm:block"
+                style={dashes(BRAND.gold, true)}
+              />
+              <span
+                aria-hidden
+                className="tree-flow-right absolute right-1/4 bottom-0 left-1/4 hidden h-0.5 sm:block"
+                style={dashes(BRAND.maroon, true)}
+              />
+              {(
+                [
+                  { title: "Project Lead", plural: "Project Leads", ids: projectLeadIds, step: 2 },
+                  { title: "Project Manager", plural: "Project Managers", ids: projectManagerIds, step: 3 },
+                ] as const
+              ).map((role) => (
+                <div key={role.title} className="flex flex-col">
+                  <Stem color={BRAND.gold} height={20} className="hidden sm:block" />
+                  <LeaderCard
+                    title={role.title}
+                    plural={role.plural}
+                    memberIds={[...role.ids]}
+                    color={BRAND.maroon}
+                    step={role.step}
+                  />
+                  <Stem color={BRAND.maroon} height={20} className="hidden sm:block" />
+                </div>
+              ))}
+            </div>
             {error ? (
               <div className="mt-8">
                 <ErrorBlock message={errorMessage(error)} onRetry={() => void mutate()} />
