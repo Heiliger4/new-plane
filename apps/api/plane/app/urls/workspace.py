@@ -1,6 +1,19 @@
 from django.urls import path
 
 from plane.app.views.workspace.notification_settings import WorkspaceNotificationSettingsEndpoint
+from plane.app.views.workspace.deadline import (
+    ApprovalsSummaryEndpoint,
+    DeadlineChangeDecideEndpoint,
+    DeadlineChangeListEndpoint,
+    DeadlineMetricsEndpoint,
+    DeadlineSettingEndpoint,
+    DelayCaseDecideEndpoint,
+    DelayCaseDetailEndpoint,
+    DelayCaseExportEndpoint,
+    DelayCaseListEndpoint,
+    DelayCaseSubmitEndpoint,
+    WorkItemDeadlineEndpoint,
+)
 
 
 from plane.app.views.workspace.telegram import (
@@ -204,6 +217,34 @@ urlpatterns = [
         "workspaces/<str:slug>/notification-settings/",
         WorkspaceNotificationSettingsEndpoint.as_view(),
         name="workspace-notification-settings",
+    ),
+    # missed deadlines and their approvals
+    path("workspaces/<str:slug>/deadline-settings/", DeadlineSettingEndpoint.as_view(), name="deadline-settings"),
+    path("workspaces/<str:slug>/approvals/summary/", ApprovalsSummaryEndpoint.as_view(), name="approvals-summary"),
+    path("workspaces/<str:slug>/delay-cases/", DelayCaseListEndpoint.as_view(), name="delay-cases"),
+    path("workspaces/<str:slug>/delay-cases/export/", DelayCaseExportEndpoint.as_view(), name="delay-cases-export"),
+    path("workspaces/<str:slug>/delay-cases/<uuid:case_id>/", DelayCaseDetailEndpoint.as_view(), name="delay-case"),
+    path(
+        "workspaces/<str:slug>/delay-cases/<uuid:case_id>/submit/",
+        DelayCaseSubmitEndpoint.as_view(),
+        name="delay-case-submit",
+    ),
+    path(
+        "workspaces/<str:slug>/delay-cases/<uuid:case_id>/decide/",
+        DelayCaseDecideEndpoint.as_view(),
+        name="delay-case-decide",
+    ),
+    path("workspaces/<str:slug>/deadline-changes/", DeadlineChangeListEndpoint.as_view(), name="deadline-changes"),
+    path(
+        "workspaces/<str:slug>/deadline-changes/<uuid:change_id>/decide/",
+        DeadlineChangeDecideEndpoint.as_view(),
+        name="deadline-change-decide",
+    ),
+    path("workspaces/<str:slug>/deadline-metrics/", DeadlineMetricsEndpoint.as_view(), name="deadline-metrics"),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/deadline/",
+        WorkItemDeadlineEndpoint.as_view(),
+        name="work-item-deadline",
     ),
     path(
         "workspaces/<str:slug>/security/",

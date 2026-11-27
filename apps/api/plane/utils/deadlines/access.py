@@ -1,0 +1,105 @@
+"""Who sees which delay cases and due date changes, and what the current person may do with a case."""
+
+# Django imports
+from django.db.models import Q
+
+# Module imports
+from plane.db.models import (
+    DeadlineChangeStatus,
+    DelayCase,
+    DelayDecision,
+    DelayDecisionKind,
+    Project,
+    ProjectTeam,
+    WorkItemDeadline,
+)
+from plane.utils.directors import is_director
+
+from . import roles
+from .cases import MAX_RETURNS, acting_role, current_step
+
+
+def oversees_everything(workspace_id, user_id):
+    """Workspace admins and Directors see every case."""
+    return roles.is_workspace_admin(workspace_id, user_id) or is_director(workspace_id, user_id)
+
+
+def overseen_project_ids(workspace_id, user_id):
+    """Projects whose cases someone oversees: as a CTO, project lead or Project Manager."""
+    return set(
+        Project.objects.filter(workspace_id=workspace_id)
+        .filter(Q(ctos=user_id) | Q(project_leads=user_id) | Q(project_managers=user_id))
+        .values_list("id", flat=True)
+    )
+
+
+def can_see_all(workspace_id, user_id):
+    """The "All cases" tab and the deadline metrics: admins, Directors, CTOs, project leads and Project Managers."""
+    return oversees_everything(workspace_id, user_id) or bool(overseen_project_ids(workspace_id, user_id))
+
+
+def holds_approver_role(workspace_id, user_id):
+    if oversees_everything(workspace_id, user_id) or overseen_project_ids(workspace_id, user_id):
+        return True
+    return (
+        ProjectTeam.objects.filter(workspace_id=workspace_id, deleted_at__isnull=True)
+        .filter(Q(leads=user_id) | Q(directors=user_id))
+        .exists()
+    )
+
+
+def visible_cases(workspace_id, user_id):
+    cases = DelayCase.objects.filter(workspace_id=workspace_id)
+    if oversees_everything(workspace_id, user_id):
+        return cases
+    return cases.filter(
+        Q(developer_id=user_id)
+        | Q(participant_ids__contains=[str(user_id)])
+        | Q(project_id__in=overseen_project_ids(workspace_id, user_id))
+    )
+
+
+def waiting_on(workspace_id, user_id):
+    """Cases at a step the person may decide now (not the developer's own step)."""
+    return DelayCase.objects.filter(
+        workspace_id=workspace_id,
+        status__in=("pending_lead", "pending_director", "pending_cto", "pending_admin"),
+        current_approver_ids__contains=[str(user_id)],
+    ).exclude(developer_id=user_id)
+
+
+def decided_by(workspace_id, user_id):
+    case_ids = DelayDecision.objects.filter(
+        case__workspace_id=workspace_id,
+        actor_id=user_id,
+        decision__in=(DelayDecisionKind.APPROVED, DelayDecisionKind.RETURNED, DelayDecisionKind.REJECTED),
+    ).values("case_id")
+    return DelayCase.objects.filter(id__in=case_ids)
+
+
+def pending_changes_for(workspace_id, user_id):
+    """Due date changes waiting for approval that the person may decide."""
+    changes = WorkItemDeadline.objects.filter(workspace_id=workspace_id, status=DeadlineChangeStatus.PENDING)
+    if oversees_everything(workspace_id, user_id):
+        return list(changes)
+    allowed = {}
+    result = []
+    for change in changes:
+        if change.project_id not in allowed:
+            allowed[change.project_id] = roles.can_approve_deadlines(workspace_id, change.project_id, user_id)
+        if allowed[change.project_id] and str(change.requested_by_id) != str(user_id):
+            result.append(change)
+    return result
+
+
+def case_actions(case, user):
+    """What the person may do with the case now."""
+    step = current_step(case)
+    is_developer = str(case.developer_id) == str(user.pk)
+    role = acting_role(case, user) if case.is_open and not is_developer else None
+    return {
+        "can_submit": step == "developer" and is_developer,
+        "can_decide": role is not None,
+        "can_return": role is not None and case.return_count < MAX_RETURNS,
+        "acting_as": role,
+    }

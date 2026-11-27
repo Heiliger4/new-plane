@@ -73,6 +73,11 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.cleanup_task.delete_webhook_logs",
         "schedule": crontab(hour=3, minute=30),  # UTC 03:30
     },
+    # missed deadlines: opens delay cases, escalates late steps (only in workspaces that switched it on)
+    "check-every-day-for-missed-deadlines": {
+        "task": "plane.bgtasks.deadline_task.daily_deadline_check",
+        "schedule": crontab(hour=3, minute=5),  # UTC 03:05 (06:05 in Addis Ababa)
+    },
     "check-every-day-to-delete-exporter-history": {
         "task": "plane.bgtasks.exporter_expired_task.delete_old_s3_link",
         "schedule": crontab(hour=3, minute=45),  # UTC 03:45
