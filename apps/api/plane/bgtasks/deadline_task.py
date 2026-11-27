@@ -1,4 +1,5 @@
-"""Missed deadlines in the background: the daily check (Celery beat), and deadline emails and Telegram messages."""
+"""Missed deadlines in the background: the daily check and the evening report (Celery beat), and their emails and
+Telegram messages."""
 
 # Python imports
 import html
@@ -91,4 +92,107 @@ def send_deadline_telegram(self, receiver_id, text, url):
             countdown = error.retry_after if error.kind == "rate_limited" else 30 * (self.request.retries + 1)
             raise self.retry(countdown=countdown, exc=error) from None
         logger.error("Deadline Telegram message for %s not delivered: %s", receiver_id, error.kind)
+        return "failed"
+
+
+@shared_task
+def send_deadline_reports():
+    """Hourly: the evening report of the day's missed deadlines, for workspaces whose day reached the report hour."""
+    from plane.utils.deadlines.daily_report import send_due_reports
+
+    results = send_due_reports()
+    if results:
+        logger.info("Deadline reports: %s", results)
+    return results
+
+
+def _report_lines(items, total):
+    """(key, name, who) per listed work item, and how many more there are."""
+    rows = []
+    for item in items:
+        who = "yours" if item.get("mine") else ", ".join(item.get("owners") or []) or "unassigned"
+        rows.append((item["key"], item["name"], who, item.get("url", "")))
+    return rows, max(total - len(items), 0)
+
+
+@shared_task(bind=True, max_retries=3)
+def send_deadline_report_email(self, receiver_id, title, items, total, url):
+    from plane.utils.deadlines.notify import user_email
+
+    email = user_email(receiver_id)
+    if not email:
+        return "no-email"
+    try:
+        host, user, password, port, use_tls, use_ssl, sender = get_email_configuration()
+        if not host:
+            return "no-email-settings"
+        rows, more = _report_lines(items, total)
+        text_lines = [title, ""] + [f"- {key} {name} ({who}): {link}" for key, name, who, link in rows]
+        if more:
+            text_lines.append(f"... and {more} more")
+        body = "\n".join(text_lines) + f"\n\nOpen Eaglelion: {url}"
+        cells = "".join(
+            '<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;white-space:nowrap">'
+            f'<a href="{html.escape(link)}" style="color:#9d2a2f;font-weight:600;text-decoration:none">'
+            f"{html.escape(key)}</a></td>"
+            f'<td style="padding:6px 10px;border-bottom:1px solid #eee">{html.escape(name)}</td>'
+            f'<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#6b7280">{html.escape(who)}</td></tr>'
+            for key, name, who, link in rows
+        )
+        more_html = f'<p style="color:#6b7280">… and {more} more</p>' if more else ""
+        html_body = (
+            '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">'
+            f'<p style="font-size:15px;font-weight:600">{html.escape(title)}</p>'
+            f'<table style="border-collapse:collapse;font-size:13px">{cells}</table>{more_html}'
+            f'<p><a href="{html.escape(url)}" style="color:#9d2a2f">Open Eaglelion</a></p>'
+            '<p style="color:#6b7280;font-size:12px">Sent each evening when work items miss their deadline. Workspace '
+            "admins choose the channels in Workspace settings, Notifications (Daily missed-deadline report).</p></div>"
+        )
+        connection = get_connection(
+            host=host,
+            port=int(port),
+            username=user,
+            password=password,
+            use_tls=use_tls == "1",
+            use_ssl=use_ssl == "1",
+        )
+        message = EmailMultiAlternatives(subject=title[:200], body=body, from_email=sender, to=[email], connection=connection)
+        message.attach_alternative(html_body, "text/html")
+        message.send()
+        return "sent"
+    except Exception as error:  # noqa: BLE001 - retried a few times, then logged
+        if self.request.retries < self.max_retries:
+            raise self.retry(countdown=60 * (self.request.retries + 1), exc=error) from None
+        logger.error("Deadline report email to %s not sent: %s", receiver_id, error.__class__.__name__)
+        return "failed"
+
+
+# Telegram messages are limited to 4096 characters: list fewer there
+TELEGRAM_REPORT_ITEMS = 20
+
+
+@shared_task(bind=True, max_retries=3)
+def send_deadline_report_telegram(self, receiver_id, title, items, total, url):
+    chat_id = connected_chat_id(str(receiver_id))
+    if chat_id is None:
+        return "not-connected"
+    rows, more = _report_lines(items[:TELEGRAM_REPORT_ITEMS], total)
+    lines = ["📋  <b>Daily report: missed deadlines</b>", RULE, html.escape(title), ""]
+    lines += [f"⏰  <b>{html.escape(key)}</b> {html.escape(name[:80])} · <i>{html.escape(who)}</i>" for key, name, who, _ in rows]
+    if more:
+        lines.append(f"… and {more} more")
+    markup = None
+    if linkable(url):
+        markup = {"inline_keyboard": [[{"text": "Open in Eaglelion  ↗", "url": url}]]}
+    try:
+        send_message(chat_id, "\n".join(lines), markup)
+        return "sent"
+    except TelegramError as error:
+        if error.kind == "unreachable":
+            disconnect(str(receiver_id), "bot_blocked")
+            return "unreachable"
+        if error.kind in ("transient", "rate_limited") and self.request.retries < self.max_retries:
+            countdown = error.retry_after if error.kind == "rate_limited" else 30 * (self.request.retries + 1)
+            raise self.retry(countdown=countdown, exc=error) from None
+        logger.error("Deadline report Telegram message for %s not delivered: %s", receiver_id, error.kind)
         return "failed"

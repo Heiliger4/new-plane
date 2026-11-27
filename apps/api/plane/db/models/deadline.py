@@ -25,6 +25,9 @@ class WorkspaceDeadlineSetting(BaseModel):
     grace_days = models.PositiveSmallIntegerField(default=0)
     # working days each step (the developer's justification, each approval) gets before it escalates
     step_days = models.PositiveSmallIntegerField(default=2)
+    # the workspace's day (in its time zone) whose evening report of missed deadlines went out: once a day, however
+    # often the hourly check runs
+    report_sent_on = models.DateField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Workspace Deadline Setting"

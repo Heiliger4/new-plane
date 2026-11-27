@@ -78,6 +78,11 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.deadline_task.daily_deadline_check",
         "schedule": crontab(hour=3, minute=5),  # UTC 03:05 (06:05 in Addis Ababa)
     },
+    # the evening report of the day's missed deadlines: hourly, each workspace's goes out once from 18:00 its time
+    "send-the-evening-missed-deadline-reports": {
+        "task": "plane.bgtasks.deadline_task.send_deadline_reports",
+        "schedule": crontab(minute=2),  # every hour at :02
+    },
     "check-every-day-to-delete-exporter-history": {
         "task": "plane.bgtasks.exporter_expired_task.delete_old_s3_link",
         "schedule": crontab(hour=3, minute=45),  # UTC 03:45

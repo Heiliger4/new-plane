@@ -11,6 +11,7 @@ import { useNotification } from "@/hooks/store/notifications/use-notification";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useAppRouter } from "@/hooks/use-app-router";
+import { DeadlineReportNotification } from "@/components/deadlines/report-notification";
 import { InboxPanelContext } from "@/components/workspace-notifications/panel-context";
 // local imports
 import { NotificationContent } from "./content";
@@ -111,6 +112,27 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
     // after navigating: closing the panel unmounts this card
     panel?.close();
   };
+
+  // the evening report of the day's missed deadlines: one notification for several work items, in no one project
+  const report = notification?.data?.deadline_report;
+  if (report && workspaceSlug && notification?.id)
+    return (
+      <DeadlineReportNotification
+        workspaceSlug={workspaceSlug}
+        notificationId={notification.id}
+        report={report}
+        options={
+          <NotificationOption
+            workspaceSlug={workspaceSlug}
+            notificationId={notification.id}
+            isSnoozeStateModalOpen={isSnoozeStateModalOpen}
+            setIsSnoozeStateModalOpen={setIsSnoozeStateModalOpen}
+            customSnoozeModal={customSnoozeModal}
+            setCustomSnoozeModal={setCustomSnoozeModal}
+          />
+        }
+      />
+    );
 
   if (
     !workspaceSlug ||

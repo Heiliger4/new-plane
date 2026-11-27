@@ -3,6 +3,7 @@ import useSWR from "swr";
 import {
   CalendarClock,
   AtSign,
+  ClipboardList,
   Bell,
   CircleCheckBig,
   Mail,
@@ -64,6 +65,12 @@ const CATEGORY: Record<TPolicyCategory, { label: string; short: string; hint: st
     short: "Deadlines",
     hint: "A deadline is missed, a delay justification or due date change waits for someone, or it was decided",
     icon: CalendarClock,
+  },
+  deadline_report: {
+    label: "Daily missed-deadline report",
+    short: "Daily report",
+    hint: "At 6 PM, one message listing the work items that missed their deadline that day",
+    icon: ClipboardList,
   },
 };
 const CHANNELS: { key: TNotificationChannel; label: string; icon: LucideIcon }[] = [

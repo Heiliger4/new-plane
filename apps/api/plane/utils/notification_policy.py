@@ -13,13 +13,18 @@ CHANNELS = ("in_app", "email", "telegram")
 # Missed deadlines and their approvals (plane.utils.deadlines): set in the workspace policy only, not per member,
 # since approvers have to hear about what waits on them
 DEADLINE = "deadline"
-POLICY_CATEGORIES = (*CATEGORIES, DEADLINE)
+# the evening report of the day's missed deadlines (plane.utils.deadlines.daily_report): one notification a day, on
+# every channel unless admins turn one off
+DEADLINE_REPORT = "deadline_report"
+POLICY_CATEGORIES = (*CATEGORIES, DEADLINE, DEADLINE_REPORT)
 
 
 def default_policy():
     policy = {channel: {category: True for category in POLICY_CATEGORIES} for channel in CHANNELS}
-    # Telegram (for people who connected it): mentions and deadlines only, until admins choose more
-    policy["telegram"] = {category: category in ("mention", DEADLINE) for category in POLICY_CATEGORIES}
+    # Telegram (for people who connected it): mentions, deadlines and the daily report only, until admins choose more
+    policy["telegram"] = {
+        category: category in ("mention", DEADLINE, DEADLINE_REPORT) for category in POLICY_CATEGORIES
+    }
     return policy
 
 

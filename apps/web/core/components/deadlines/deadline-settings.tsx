@@ -69,9 +69,9 @@ export const DeadlineApprovalsSettings = observer(function DeadlineApprovalsSett
             <CalendarClock className="size-4" /> Deadline approvals
           </h3>
           <p className="mt-1 text-12 text-tertiary">
-            When a developer misses a work item&apos;s approved deadline, they justify it and the team lead, the
-            director and the CTO approve it in turn. Due date changes by people who don&apos;t approve deadlines wait
-            for approval (they still go through). Only deadlines missed after this is switched on count.
+            When a developer misses a work item&apos;s deadline, they give the reason and propose a new date; the team
+            lead approves it, then the director decides or sends it to the CTO. A date set by a higher rank can&apos;t
+            be changed by a lower one. Only deadlines missed after this is switched on count.
           </p>
           {data?.enabled && data.enabled_at && (
             <p className="mt-1 text-11 text-tertiary">On since {formatDateTime(data.enabled_at)}.</p>
