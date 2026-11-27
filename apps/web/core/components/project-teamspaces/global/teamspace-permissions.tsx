@@ -28,7 +28,7 @@ import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TWorkItemPermissionKey, TWorkItemPermissions, TWorkItemProperty } from "@plane/types";
-import { Loader, ToggleSwitch } from "@plane/ui";
+import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
 import { useUserPermissions } from "@/hooks/store/user";
@@ -553,12 +553,11 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
               <span className="block text-13 font-medium text-primary">{option.label}</span>
               <span className="block text-12 text-tertiary">{option.hint}</span>
             </span>
-            <ToggleSwitch
-              value={options[option.key]}
-              size="sm"
-              disabled={readOnly}
+            <Pill
+              state={options[option.key] ? "on" : "off"}
               label={option.label}
-              onChange={() => setOptions({ ...options, [option.key]: !options[option.key] })}
+              disabled={readOnly}
+              onToggle={() => setOptions({ ...options, [option.key]: !options[option.key] })}
             />
           </div>
         ))}
