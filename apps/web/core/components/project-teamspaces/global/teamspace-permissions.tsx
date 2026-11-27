@@ -10,11 +10,13 @@ import {
   FileStack,
   Info,
   Layers3,
+  Loader2,
   Lock,
   Move,
   PenLine,
   Pencil,
   Plus,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -25,7 +27,6 @@ import {
 import type { LucideIcon } from "lucide-react";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
-import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TWorkItemPermissionKey, TWorkItemPermissions, TWorkItemProperty } from "@plane/types";
 import { Loader } from "@plane/ui";
@@ -200,11 +201,19 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
   const readOnly = !isAdmin;
   const preset = matchingPreset(permissions);
   const { selected, total } = countPermissions(permissions);
-  const dirty =
-    JSON.stringify(permissions) !== JSON.stringify(saved) ||
-    options.is_default !== team.is_default ||
-    options.can_decide_intake !== team.can_decide_intake ||
-    options.appear_on_dashboard !== team.appear_on_dashboard;
+  // how many switches differ from what is saved (for the save bar)
+  const changeCount =
+    SIMPLE_ROWS.flatMap((row) => [row.own, row.others])
+      .filter((key): key is TWorkItemPermissionKey => !!key)
+      .filter((key) => permissions[key] !== saved[key]).length +
+    (Object.keys(permissions.fields) as TWorkItemProperty[]).reduce(
+      (count, property) =>
+        count + WHOSE.filter((whose) => permissions.fields[property][whose] !== saved.fields[property][whose]).length,
+      0
+    ) +
+    (["is_default", "can_decide_intake", "appear_on_dashboard"] as const).filter((key) => options[key] !== team[key])
+      .length;
+  const dirty = changeCount > 0;
 
   const update = (change: (next: TWorkItemPermissions) => void) => {
     const next = clonePermissions(permissions);
@@ -563,24 +572,37 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         ))}
       </section>
 
-      {/* only while something changed: a slim bar at the bottom of the window */}
+      {/* only while something changed: a floating bar at the bottom of the window */}
       {!readOnly && dirty && (
-        <div className="sticky bottom-4 z-10 mx-auto flex w-full max-w-md items-center justify-between gap-3 rounded-full border border-accent-strong bg-surface-1 py-1.5 pr-1.5 pl-4 shadow-raised-200">
-          <span className="flex items-center gap-2 text-12 font-medium text-primary">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent-primary opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-accent-primary" />
+        <div className="sticky bottom-5 z-10 mx-auto w-full max-w-lg">
+          <div className="flex items-center gap-3 rounded-2xl border border-subtle bg-surface-1/95 p-2 pl-3 shadow-raised-200 backdrop-blur">
+            <span className="grid size-9 flex-shrink-0 place-items-center rounded-xl bg-accent-subtle">
+              <span className="text-13 font-semibold text-accent-primary">{changeCount}</span>
             </span>
-            Unsaved changes
-          </span>
-          <span className="flex gap-1.5">
-            <Button variant="secondary" size="sm" disabled={saving} onClick={resetToSaved} className="rounded-full">
-              Discard
-            </Button>
-            <Button variant="primary" size="sm" loading={saving} onClick={() => void save()} className="rounded-full">
-              Save
-            </Button>
-          </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-13 font-medium text-primary">Unsaved changes</span>
+              <span className="block text-11 text-tertiary">
+                {changeCount} {changeCount === 1 ? "switch" : "switches"} changed
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={resetToSaved}
+              className="flex h-9 items-center gap-1.5 rounded-xl px-3 text-13 font-medium text-secondary transition-colors hover:bg-layer-1 hover:text-primary disabled:opacity-50"
+            >
+              <RotateCcw className="size-3.5" /> Discard
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void save()}
+              className="flex h-9 items-center gap-1.5 rounded-xl bg-accent-primary px-4 text-13 font-semibold text-white shadow-raised-100 transition-all hover:-translate-y-px hover:bg-accent-primary/90 disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+              {saving ? "Saving…" : "Save changes"}
+            </button>
+          </div>
         </div>
       )}
     </div>
