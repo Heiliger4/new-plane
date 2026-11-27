@@ -104,7 +104,7 @@ class TestValueFilters:
         [
             ("backlog", ["backlog"]),
             ("active", ["unstarted", "started"]),
-            ("all", ["backlog", "unstarted", "started", "completed", "cancelled"]),
+            ("all", ["backlog", "unstarted", "started", "on_hold", "completed", "cancelled"]),
         ],
     )
     def test_type(self, kind, groups):
