@@ -26,7 +26,8 @@ import type { TApprovalsTab, TDeadlineChange, TDelayCase } from "@/services/dead
 import { deadlineService } from "@/services/deadline.service";
 // local
 import { DelayCaseModal } from "./case-view";
-import { ACTING_AS_LABEL, STATUS_LABEL, STATUS_TONE, formatDate } from "./labels";
+import { CaseStatusBadge } from "./status-badge";
+import { ACTING_AS_LABEL, formatDate } from "./labels";
 import { refreshApprovals, useApprovalsSummary } from "./use-approvals";
 
 type TTab = TApprovalsTab | "deadline_changes";
@@ -59,9 +60,7 @@ function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }
           Past its time limit
         </span>
       )}
-      <span className={cn("rounded-sm px-2 py-0.5 text-11 font-medium", STATUS_TONE[delayCase.status])}>
-        {STATUS_LABEL[delayCase.status]}
-      </span>
+      <CaseStatusBadge delayCase={delayCase} compact />
     </button>
   );
 }

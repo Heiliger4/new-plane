@@ -13,9 +13,9 @@ import { cn } from "@plane/utils";
 import type { TDelayCase, TDelayCategoryOption } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
 // local
-import { PersonChip } from "./person-chip";
+import { CaseStatusBadge } from "./status-badge";
 import { DeadlineTimeline } from "./timeline";
-import { ACTING_AS_LABEL, STATUS_LABEL, STATUS_TONE, caseTitle, formatDate, formatDateTime } from "./labels";
+import { ACTING_AS_LABEL, caseTitle, formatDate, formatDateTime } from "./labels";
 import { refreshApprovals } from "./use-approvals";
 
 const errorMessage = (error: unknown) =>
@@ -115,32 +115,6 @@ function JustifyForm(props: {
           Submit justification
         </Button>
       </div>
-    </div>
-  );
-}
-
-/** Who decides the case's current step, as people */
-function WaitingFor(props: { delayCase: TDelayCase }) {
-  const { delayCase } = props;
-  if (!delayCase.is_open) return null;
-  const ids =
-    delayCase.step === "developer"
-      ? delayCase.developer_id
-        ? [delayCase.developer_id]
-        : []
-      : delayCase.current_approver_ids;
-  if (ids.length === 0) return null;
-  const role = delayCase.step === "developer" ? "Developer" : delayCase.step_label;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-12 text-tertiary">
-        {delayCase.step === "developer"
-          ? "Waiting for the justification from"
-          : `Waiting for the ${role.toLowerCase()}`}
-      </span>
-      {ids.map((id) => (
-        <PersonChip key={id} memberId={id} subtitle={role} />
-      ))}
     </div>
   );
 }
@@ -256,9 +230,7 @@ export const DelayCaseDetails = observer(function DelayCaseDetails(props: {
           <p className="text-12 text-tertiary">{delayCase.developer_name} missed the deadline</p>
           <p className="text-15 truncate font-medium text-primary">{caseTitle(delayCase)}</p>
         </div>
-        <span className={cn("rounded-sm px-2 py-0.5 text-11 font-medium", STATUS_TONE[delayCase.status])}>
-          {STATUS_LABEL[delayCase.status]}
-        </span>
+        <CaseStatusBadge delayCase={delayCase} />
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
@@ -276,7 +248,6 @@ export const DelayCaseDetails = observer(function DelayCaseDetails(props: {
           </div>
         ))}
       </dl>
-      <WaitingFor delayCase={delayCase} />
       {delayCase.is_past_due && (
         <p className="flex items-center gap-1.5 text-12 text-danger-primary">
           <CalendarClock className="size-3.5" /> This step is past its time limit and was escalated.
