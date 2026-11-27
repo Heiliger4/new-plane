@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -17,7 +17,7 @@ import { deadlineService } from "@/services/deadline.service";
 import { DelayCaseModal } from "./case-view";
 import { CaseStatusBadge } from "./status-badge";
 import { ACTING_AS_LABEL, formatDate } from "./labels";
-import { useApprovalsSummary, useSeenApprovals } from "./use-approvals";
+import { useApprovalsSummary } from "./use-approvals";
 
 type TTab = TApprovalsTab;
 
@@ -61,8 +61,6 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { data: summary, isLoading: summaryLoading } = useApprovalsSummary(workspaceSlug);
-  // a tab's count shows only what the person hasn't seen yet
-  const { unseen, markSeen } = useSeenApprovals(workspaceSlug);
   // each filtered tab keeps its own choice: all cases start on the open ones, my delays on everything
   const [statusFilters, setStatusFilters] = useState<Record<string, string>>({
     all: "open",
@@ -73,8 +71,8 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const [dateRanges, setDateRanges] = useState<Record<string, { from: string; to: string }>>({});
 
   const tabs: { key: TTab; label: string; icon: typeof Inbox; count?: number; show: boolean }[] = [
-    { key: "waiting", label: "Waiting on me", icon: Inbox, count: unseen(summary?.waiting_on_me_ids), show: true },
-    { key: "mine", label: "My delays", icon: UserRound, count: unseen(summary?.to_justify_ids), show: true },
+    { key: "waiting", label: "Waiting on me", icon: Inbox, count: summary?.waiting_on_me, show: true },
+    { key: "mine", label: "My delays", icon: UserRound, count: summary?.to_justify, show: true },
     { key: "decided", label: "Decided by me", icon: ClipboardCheck, show: !!summary?.is_approver },
     { key: "all", label: "All cases", icon: ListChecks, show: !!summary?.can_see_all },
   ];
@@ -114,14 +112,6 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
     return { cases };
   });
-
-  // what's on the open tab now counts as seen (the sidebar and tab counts drop to what's new)
-  const shownIds = list ? list.cases.map((item) => item.id) : [];
-  const shownKey = shownIds.join(",");
-  useEffect(() => {
-    if (shownIds.length) markSeen(shownIds);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownKey]);
 
   if (!summaryLoading && summary && !summary.enabled && summary.is_admin) {
     return (

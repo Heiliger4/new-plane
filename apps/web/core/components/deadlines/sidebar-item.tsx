@@ -7,7 +7,7 @@ import { SidebarNavItem } from "@/components/sidebar/sidebar-navigation";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 // local
-import { useApprovalsSummary, useSeenApprovals } from "./use-approvals";
+import { useApprovalsSummary } from "./use-approvals";
 
 /** "Approvals" in the sidebar: for approvers while deadline approvals are on, and for anyone with a delay case. */
 export const ApprovalsSidebarItem = observer(function ApprovalsSidebarItem() {
@@ -15,16 +15,13 @@ export const ApprovalsSidebarItem = observer(function ApprovalsSidebarItem() {
   const pathname = usePathname();
   const slug = workspaceSlug?.toString();
   const { data } = useApprovalsSummary(slug);
-  const { unseen } = useSeenApprovals(slug);
   const { toggleSidebar, isExtendedSidebarOpened, toggleExtendedSidebar } = useAppTheme();
 
   if (!slug || !data?.show) return null;
 
   const href = `/${slug}/approvals`;
-  // only what the person hasn't seen yet
-  const badge = data.waiting_on_me_ids
-    ? unseen(data.waiting_on_me_ids) + unseen(data.to_justify_ids) + unseen(data.deadline_change_ids)
-    : data.badge;
+  // what waits on them to act: cases to decide and their own to justify
+  const badge = data.waiting_on_me + data.to_justify;
   return (
     <Link
       href={href}
