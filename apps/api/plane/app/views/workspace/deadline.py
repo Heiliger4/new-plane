@@ -90,11 +90,18 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
         has_cases = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).exists()
         is_admin = roles.is_workspace_admin(workspace.id, user_id)
         approver = access.holds_approver_role(workspace.id, user_id)
-        waiting = access.waiting_on(workspace.id, user_id).count()
-        to_justify = DelayCase.objects.filter(
-            workspace=workspace, developer_id=user_id, status="awaiting_justification"
-        ).count()
-        changes = len(access.pending_changes_for(workspace.id, user_id)) if approver else 0
+        # the ids too: the app hides a tab's count once its person has seen those items
+        waiting_ids = [str(pk) for pk in access.waiting_on(workspace.id, user_id).values_list("id", flat=True)]
+        to_justify_ids = [
+            str(pk)
+            for pk in DelayCase.objects.filter(
+                workspace=workspace, developer_id=user_id, status="awaiting_justification"
+            ).values_list("id", flat=True)
+        ]
+        change_ids = (
+            [str(change.id) for change in access.pending_changes_for(workspace.id, user_id)] if approver else []
+        )
+        waiting, to_justify, changes = len(waiting_ids), len(to_justify_ids), len(change_ids)
         return Response(
             {
                 "enabled": setting.enabled,
@@ -105,6 +112,9 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
                 "to_justify": to_justify,
                 "deadline_changes": changes,
                 "badge": waiting + to_justify + changes,
+                "waiting_on_me_ids": waiting_ids,
+                "to_justify_ids": to_justify_ids,
+                "deadline_change_ids": change_ids,
                 "can_see_all": access.can_see_all(workspace.id, user_id),
                 "is_approver": approver,
                 "categories": CATEGORY_OPTIONS,

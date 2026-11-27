@@ -7,7 +7,7 @@ import { SidebarNavItem } from "@/components/sidebar/sidebar-navigation";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 // local
-import { useApprovalsSummary } from "./use-approvals";
+import { useApprovalsSummary, useSeenApprovals } from "./use-approvals";
 
 /** "Approvals" in the sidebar: for approvers while deadline approvals are on, and for anyone with a delay case. */
 export const ApprovalsSidebarItem = observer(function ApprovalsSidebarItem() {
@@ -15,11 +15,16 @@ export const ApprovalsSidebarItem = observer(function ApprovalsSidebarItem() {
   const pathname = usePathname();
   const slug = workspaceSlug?.toString();
   const { data } = useApprovalsSummary(slug);
+  const { unseen } = useSeenApprovals(slug);
   const { toggleSidebar, isExtendedSidebarOpened, toggleExtendedSidebar } = useAppTheme();
 
   if (!slug || !data?.show) return null;
 
   const href = `/${slug}/approvals`;
+  // only what the person hasn't seen yet
+  const badge = data.waiting_on_me_ids
+    ? unseen(data.waiting_on_me_ids) + unseen(data.to_justify_ids) + unseen(data.deadline_change_ids)
+    : data.badge;
   return (
     <Link
       href={href}
@@ -32,12 +37,12 @@ export const ApprovalsSidebarItem = observer(function ApprovalsSidebarItem() {
         <div className="flex w-full items-center gap-1.5 py-[1px]">
           <CalendarClock className="size-4 flex-shrink-0" />
           <p className="flex-1 text-13 leading-5 font-medium">Approvals</p>
-          {data.badge > 0 && (
+          {badge > 0 && (
             <span
               className="rounded-full bg-danger-primary px-1.5 text-10 leading-4 font-semibold text-white"
-              aria-label={`${data.badge} waiting on you`}
+              aria-label={`${badge} new`}
             >
-              {data.badge}
+              {badge}
             </span>
           )}
         </div>

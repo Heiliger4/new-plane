@@ -100,6 +100,9 @@ export type TApprovalsSummary = {
   to_justify: number;
   deadline_changes: number;
   badge: number;
+  waiting_on_me_ids?: string[];
+  to_justify_ids?: string[];
+  deadline_change_ids?: string[];
   can_see_all: boolean;
   is_approver: boolean;
   is_admin?: boolean;
