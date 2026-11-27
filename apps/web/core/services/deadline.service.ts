@@ -224,8 +224,9 @@ export class DeadlineService extends APIService {
     return this.unwrap(this.get(`/api/workspaces/${workspaceSlug}/deadline-metrics/`));
   }
 
-  exportUrl(workspaceSlug: string): string {
-    return `${API_BASE_URL}/api/workspaces/${workspaceSlug}/delay-cases/export/`;
+  /** the cases and their history: an Excel workbook (Cases and History sheets) or a CSV of every decision */
+  exportUrl(workspaceSlug: string, file: "xlsx" | "csv" = "xlsx"): string {
+    return `${API_BASE_URL}/api/workspaces/${workspaceSlug}/delay-cases/export/${file === "xlsx" ? "?file=xlsx" : ""}`;
   }
 }
 

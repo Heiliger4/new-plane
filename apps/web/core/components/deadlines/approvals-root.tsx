@@ -3,7 +3,17 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import useSWR from "swr";
-import { CalendarClock, Check, ClipboardCheck, Download, Inbox, ListChecks, UserRound, X } from "lucide-react";
+import {
+  CalendarClock,
+  Check,
+  ClipboardCheck,
+  Download,
+  FileSpreadsheet,
+  Inbox,
+  ListChecks,
+  UserRound,
+  X,
+} from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -229,11 +239,18 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           </p>
         </div>
         {summary?.can_see_all && (
-          <a href={deadlineService.exportUrl(workspaceSlug)} target="_blank" rel="noreferrer">
-            <Button variant="secondary" size="sm" prependIcon={<Download className="size-3.5" />}>
-              Export CSV
-            </Button>
-          </a>
+          <div className="flex items-center gap-1.5">
+            <a href={deadlineService.exportUrl(workspaceSlug, "xlsx")} target="_blank" rel="noreferrer">
+              <Button variant="primary" size="sm" prependIcon={<FileSpreadsheet className="size-3.5" />}>
+                Export to Excel
+              </Button>
+            </a>
+            <a href={deadlineService.exportUrl(workspaceSlug, "csv")} target="_blank" rel="noreferrer">
+              <Button variant="secondary" size="sm" prependIcon={<Download className="size-3.5" />}>
+                CSV
+              </Button>
+            </a>
+          </div>
         )}
       </div>
       <div className="flex w-full flex-wrap items-center gap-1 rounded-lg border border-subtle bg-layer-1/50 p-1 sm:w-fit">

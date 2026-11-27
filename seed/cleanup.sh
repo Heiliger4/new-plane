@@ -6,7 +6,7 @@
 #   seed/cleanup.sh                          list what would be removed (changes nothing)
 #   seed/cleanup.sh --delete                 remove it, after typing "delete" to confirm
 #   seed/cleanup.sh --delete --no-input      remove it without asking
-#   seed/cleanup.sh --only starter,activity  only these: workspaces, starter, scenarios, activity, pictures, accounts
+#   seed/cleanup.sh --only starter,activity  only these: workspaces, starter, scenarios, activity, deadlines, pictures, accounts
 #
 # Back up first (./docs/scripts/setup.sh --export): the rows are deleted for good.
 set -euo pipefail

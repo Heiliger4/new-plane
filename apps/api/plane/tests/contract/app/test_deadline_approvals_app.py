@@ -367,6 +367,15 @@ class TestApprovalsApi:
         assert metrics["organization"]["levels"] == 4
         export = admin.get(self.url(org, "delay-cases/export/"))
         assert export.status_code == 200 and b"Build the wallet" in export.content
+        workbook = admin.get(self.url(org, "delay-cases/export/?file=xlsx"))
+        assert workbook.status_code == 200 and workbook["Content-Type"].startswith("application/vnd.openxmlformats")
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
+        sheets = load_workbook(BytesIO(workbook.content))
+        assert sheets.sheetnames == ["Cases", "History"]
+        assert sheets["Cases"]["B2"].value == "Build the wallet"
 
     @pytest.mark.django_db
     def test_due_date_changes_wait_for_an_approver(self, org):

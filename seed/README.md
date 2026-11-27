@@ -19,6 +19,7 @@ for the app itself. Anything after the subcommand is passed on to the command.
 ./seed/run.sh eaglelion                    # the EagleLion dataset
 ./seed/run.sh scenarios --project NFLX     # sample work for one project; --clear removes it again
 ./seed/run.sh activity --workspace SLUG    # sample activity log entries; --clear removes them again
+./seed/run.sh deadlines --workspace SLUG   # sample missed-deadline cases and approvals; --clear removes them again
 ./seed/run.sh pictures [--all]             # profile pictures for people without one (--all: replace drawn ones too)
 ./seed/run.sh dummy                        # random demo data; asks for the workspace and counts
 ./seed/run.sh workspace SLUG               # the starter project, for a workspace created without the seed app
@@ -48,7 +49,7 @@ whenever you like.
 
 `seed/cleanup.sh` (or `pnpm seed:cleanup`) removes what the seeds added and nothing else. On its own it only lists
 what it would remove; `--delete` removes it, after you type `delete` (`--no-input` skips the question, for scripts).
-`--only workspaces,starter,scenarios,activity,pictures,accounts` picks categories. Back up first
+`--only workspaces,starter,scenarios,activity,deadlines,pictures,accounts` picks categories. Back up first
 (`./docs/scripts/setup.sh --export`): the rows are deleted for good, and their stored files with them.
 
 | Category     | Removed                                                                                                    |
@@ -57,6 +58,7 @@ what it would remove; `--delete` removes it, after you type `delete` (`--no-inpu
 | `starter`    | the starter project of every workspace, while nobody has worked in it, and then its bot                    |
 | `scenarios`  | `seed_project_scenarios` samples, in any project                                                           |
 | `activity`   | `seed_activity_log` samples, in any workspace                                                              |
+| `deadlines`  | `seed_deadlines` sample cases (with their history) and due date changes, in any workspace                  |
 | `pictures`   | the portraits, drawn faces and covers a seed gave to anyone                                                |
 | `accounts`   | every seed account, and its row in `seed/credentials.md` (the file goes when no seed account is left)      |
 

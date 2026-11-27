@@ -4,10 +4,6 @@ changes), a case with its history, justifying and deciding, a work item's deadli
 metrics and the CSV export. See plane.utils.deadlines.
 """
 
-# Python imports
-import csv
-import io
-
 # Django imports
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -22,14 +18,13 @@ from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import (
     DeadlineChangeStatus,
     DelayCase,
-    DelayDecision,
     Issue,
     OPEN_CASE_STATUSES,
     WorkItemDeadline,
     Workspace,
     WorkspaceDeadlineSetting,
 )
-from plane.utils.deadlines import access, cases, history, roles
+from plane.utils.deadlines import access, cases, export, history, roles
 from plane.utils.deadlines.metrics import deadline_metrics, organization_overview
 from plane.utils.deadlines.serialize import CATEGORY_OPTIONS, serialize_case
 from plane.utils.deadlines.settings import setting_for
@@ -284,7 +279,7 @@ class DeadlineMetricsEndpoint(BaseAPIView):
 
 
 class DelayCaseExportEndpoint(BaseAPIView):
-    """Every visible case and every decision on it, as CSV (for audits)."""
+    """Every visible case and its history for audits: CSV (one row per decision) or Excel (?file=xlsx)."""
 
     @allow_permission(MEMBERS, level="WORKSPACE")
     def get(self, request, slug):
@@ -292,53 +287,15 @@ class DelayCaseExportEndpoint(BaseAPIView):
         if not access.can_see_all(workspace.id, request.user.id):
             return Response({"error": "Only admins, directors and CTOs export cases."}, status=403)
         visible = access.visible_cases(workspace.id, request.user.id)
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
-        writer.writerow(
-            [
-                "Case",
-                "Work item",
-                "Title",
-                "Developer",
-                "Missed deadline",
-                "Case status",
-                "Days late",
-                "When",
-                "Step",
-                "Decision",
-                "By",
-                "Acting as",
-                "Comment",
-                "Justification",
-                "Category",
-            ]
-        )
-        decisions = (
-            DelayDecision.objects.filter(case__in=visible)
-            .select_related("case")
-            .order_by("case__created_at", "created_at")
-        )
-        for row in decisions.iterator(chunk_size=500):
-            case = row.case
-            writer.writerow(
-                [
-                    str(case.id),
-                    case.issue_identifier,
-                    case.issue_name,
-                    case.developer_name,
-                    case.missed_date.isoformat(),
-                    case.status,
-                    case.days_late,
-                    timezone.localtime(row.created_at).strftime("%Y-%m-%d %H:%M"),
-                    roles.ROLE_LABELS.get(row.step, row.step),
-                    row.decision,
-                    row.actor_name,
-                    roles.ROLE_LABELS.get(row.acting_as, row.acting_as),
-                    row.comment,
-                    row.justification,
-                    row.category,
-                ]
+        name = f"delay-cases-{timezone.localdate().isoformat()}"
+        # not ?format=: DRF reads that as the renderer to use
+        if request.query_params.get("file") == "xlsx":
+            response = HttpResponse(
+                export.to_xlsx(visible, f"{workspace.name} delay cases"),
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
-        response = HttpResponse(buffer.getvalue(), content_type="text/csv")
-        response["Content-Disposition"] = f'attachment; filename="delay-cases-{timezone.localdate().isoformat()}.csv"'
+            response["Content-Disposition"] = f'attachment; filename="{name}.xlsx"'
+            return response
+        response = HttpResponse(export.to_csv(visible), content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
         return response
