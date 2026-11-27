@@ -134,6 +134,12 @@ class DelayCaseListEndpoint(BaseAPIView):
             queryset = access.waiting_on(workspace.id, user_id).order_by("step_started_at")
         elif tab == "mine":
             queryset = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).order_by("-created_at")
+            # Everything / In progress / Approved / Rejected
+            wanted = request.query_params.get("status")
+            if wanted == "open":
+                queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)
+            elif wanted in ("approved", "rejected", "cancelled"):
+                queryset = queryset.filter(status=wanted)
         elif tab == "decided":
             queryset = access.decided_by(workspace.id, user_id).filter(workspace=workspace).order_by("-updated_at")
         elif tab == "all":

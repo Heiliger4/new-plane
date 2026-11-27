@@ -63,7 +63,8 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const { data: summary, isLoading: summaryLoading } = useApprovalsSummary(workspaceSlug);
   // a tab's count shows only what the person hasn't seen yet
   const { unseen, markSeen } = useSeenApprovals(workspaceSlug);
-  const [statusFilter, setStatusFilter] = useState("open");
+  // each filtered tab keeps its own choice: all cases start on the open ones, my delays on everything
+  const [statusFilters, setStatusFilters] = useState<Record<string, string>>({ all: "open", mine: "any" });
 
   const tabs: { key: TTab; label: string; icon: typeof Inbox; count?: number; show: boolean }[] = [
     { key: "waiting", label: "Waiting on me", icon: Inbox, count: unseen(summary?.waiting_on_me_ids), show: true },
@@ -91,13 +92,15 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     router.push(query ? `${pathname}?${query}` : pathname);
   };
 
-  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${tab === "all" ? statusFilter : ""}`;
+  const hasStatusFilter = tab === "all" || tab === "mine";
+  const statusFilter = statusFilters[tab] ?? "any";
+  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${hasStatusFilter ? statusFilter : ""}`;
   const {
     data: list,
     isLoading,
     mutate,
   } = useSWR(listKey, async (): Promise<{ cases: TDelayCase[] }> => {
-    const filters: Record<string, string> = tab === "all" && statusFilter !== "any" ? { status: statusFilter } : {};
+    const filters: Record<string, string> = hasStatusFilter && statusFilter !== "any" ? { status: statusFilter } : {};
     const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
     return { cases };
   });
@@ -188,18 +191,18 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           </button>
         ))}
       </div>
-      {tab === "all" && (
+      {hasStatusFilter && (
         <div className="flex flex-wrap gap-1.5">
           {[
-            { key: "open", label: "Open" },
+            { key: "any", label: "Everything" },
+            { key: "open", label: "In progress" },
             { key: "approved", label: "Approved" },
             { key: "rejected", label: "Rejected" },
-            { key: "any", label: "Everything" },
           ].map((option) => (
             <button
               key={option.key}
               type="button"
-              onClick={() => setStatusFilter(option.key)}
+              onClick={() => setStatusFilters({ ...statusFilters, [tab]: option.key })}
               className={cn("rounded-md border px-2 py-1 text-12", {
                 "border-accent-strong bg-accent-subtle text-accent-primary": statusFilter === option.key,
                 "border-subtle text-secondary hover:bg-layer-1": statusFilter !== option.key,
@@ -220,7 +223,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           <p className="px-4 py-8 text-center text-13 text-tertiary">
             {tab === "waiting"
               ? "Nothing waits on you."
-              : tab === "mine"
+              : tab === "mine" && statusFilter === "any"
                 ? "You have no missed deadlines."
                 : "No cases here."}
           </p>

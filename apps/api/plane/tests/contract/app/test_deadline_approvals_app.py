@@ -342,6 +342,9 @@ class TestApprovalsApi:
         assert summary["show"] and summary["to_justify"] == 1
         mine = developer.get(self.url(org, "delay-cases/?tab=mine")).data["cases"]
         assert mine[0]["can_submit"] is True
+        # filtered by status
+        assert len(developer.get(self.url(org, "delay-cases/?tab=mine&status=open")).data["cases"]) == 1
+        assert developer.get(self.url(org, "delay-cases/?tab=mine&status=approved")).data["cases"] == []
         submitted = developer.post(
             self.url(org, f"delay-cases/{case.id}/submit/"),
             {"justification": "Waiting on the bank", "category": "third_party", "requested_date": FUTURE},
