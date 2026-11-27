@@ -2,7 +2,7 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { CalendarClock, CheckCircle2, CornerUpLeft, ExternalLink, Send, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, CornerUpLeft, ExternalLink, Forward, Send, XCircle } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -67,7 +67,11 @@ function JustifyForm(props: {
   return (
     <div className="space-y-2 rounded-lg border border-danger-subtle bg-danger-subtle/40 p-3">
       <p className="text-13 font-medium text-primary">
-        {delayCase.return_count > 0 ? "It was sent back: improve your justification" : "Why was the deadline missed?"}
+        {delayCase.status === "rejected"
+          ? "It was rejected: you can resubmit it"
+          : delayCase.return_count > 0
+            ? "It was sent back: improve your justification"
+            : "Why was the deadline missed?"}
       </p>
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Reason category">
         {categories.map((option) => (
@@ -95,7 +99,8 @@ function JustifyForm(props: {
       />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="flex flex-col gap-1 text-12 text-secondary">
-          New due date <span className="text-11 text-tertiary">(optional: set when the case is approved)</span>
+          Proposed new due date
+          <span className="text-11 text-tertiary">Your team lead, director or CTO may change it</span>
           <input
             type="date"
             min={tomorrow}
@@ -108,30 +113,45 @@ function JustifyForm(props: {
           variant="primary"
           size="sm"
           loading={saving}
-          disabled={!justification.trim() || !category}
+          disabled={!justification.trim() || !category || !requestedDate}
           onClick={() => void submit()}
           prependIcon={<Send className="size-3.5" />}
         >
-          Submit justification
+          {delayCase.status === "rejected" ? "Resubmit" : "Send for approval"}
         </Button>
       </div>
     </div>
   );
 }
 
-/** Approve, send back or reject the current step, with a required comment. */
+/**
+ * Approve (keeping the proposed due date or setting another), send back, reject, or (a director) send it to the CTO,
+ * with a required comment.
+ */
 function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDone: (next: TDelayCase) => void }) {
   const { workspaceSlug, delayCase, onDone } = props;
   const [comment, setComment] = useState("");
+  const [date, setDate] = useState(delayCase.requested_date ?? "");
   const [saving, setSaving] = useState<string | null>(null);
+  const tomorrow = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const changedDate = !!date && date !== delayCase.requested_date;
 
-  const decide = async (decision: "approve" | "return" | "reject") => {
+  const decide = async (decision: "approve" | "return" | "reject" | "forward") => {
     setSaving(decision);
     try {
-      const next = await deadlineService.decide(workspaceSlug, delayCase.id, { decision, comment });
+      const next = await deadlineService.decide(workspaceSlug, delayCase.id, {
+        decision,
+        comment,
+        date: decision === "approve" || decision === "forward" ? date || null : null,
+      });
       setToast({
         type: TOAST_TYPE.SUCCESS,
-        title: { approve: "Approved", return: "Sent back", reject: "Rejected" }[decision],
+        title: {
+          approve: delayCase.approve_is_final ? "Approved: due date set" : "Approved",
+          return: "Sent back",
+          reject: "Rejected",
+          forward: "Sent to the CTO",
+        }[decision],
         message: "Recorded with your comment.",
       });
       setComment("");
@@ -145,7 +165,7 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-accent-subtle bg-accent-subtle/40 p-3">
+    <div className="space-y-3 rounded-lg border border-accent-subtle bg-accent-subtle/40 p-3">
       <p className="text-13 font-medium text-primary">
         Your decision
         {delayCase.acting_as && (
@@ -154,13 +174,23 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
           </span>
         )}
       </p>
-      {delayCase.requested_date && (
-        <p className="text-12 text-secondary">
-          Asks for a new due date:{" "}
-          <span className="font-medium text-primary">{formatDate(delayCase.requested_date)}</span>. It is set when the
-          last approver approves.
-        </p>
-      )}
+      <label className="flex flex-wrap items-center gap-2 text-12 text-secondary">
+        Due date
+        <input
+          type="date"
+          min={tomorrow}
+          value={date}
+          onChange={(event) => setDate(event.target.value)}
+          className="w-44 rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary"
+        />
+        <span className="text-11 text-tertiary">
+          {changedDate
+            ? "Your date replaces the proposed one"
+            : delayCase.requested_date
+              ? `Proposed: ${formatDate(delayCase.requested_date)}; keep it or set yours`
+              : "Set the due date"}
+        </span>
+      </label>
       <TextArea
         value={comment}
         onChange={(event) => setComment(event.target.value)}
@@ -168,7 +198,7 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
         className="min-h-20 w-full resize-y bg-surface-1"
         maxLength={2000}
       />
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           variant="secondary"
           size="sm"
@@ -179,32 +209,44 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
         >
           Reject
         </Button>
-        {delayCase.can_return && (
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={saving === "return"}
+          disabled={!comment.trim() || saving !== null}
+          onClick={() => void decide("return")}
+          prependIcon={<CornerUpLeft className="size-3.5" />}
+        >
+          Send back
+        </Button>
+        {delayCase.can_forward && (
           <Button
             variant="secondary"
             size="sm"
-            loading={saving === "return"}
-            disabled={!comment.trim() || saving !== null}
-            onClick={() => void decide("return")}
-            prependIcon={<CornerUpLeft className="size-3.5" />}
+            loading={saving === "forward"}
+            disabled={!comment.trim() || !date || saving !== null}
+            onClick={() => void decide("forward")}
+            prependIcon={<Forward className="size-3.5" />}
           >
-            Send back
+            Send to the CTO
           </Button>
         )}
         <Button
           variant="primary"
           size="sm"
           loading={saving === "approve"}
-          disabled={!comment.trim() || saving !== null}
+          disabled={!comment.trim() || !date || saving !== null}
           onClick={() => void decide("approve")}
           prependIcon={<CheckCircle2 className="size-3.5" />}
         >
-          Approve
+          {delayCase.approve_is_final ? "Approve & set the date" : "Approve"}
         </Button>
       </div>
-      {!delayCase.can_return && delayCase.return_count > 0 && (
-        <p className="text-11 text-tertiary">It was sent back {delayCase.return_count} times: approve or reject it.</p>
-      )}
+      <p className="text-11 text-tertiary">
+        {delayCase.approve_is_final
+          ? "Approving sets the work item's due date; people below your rank can't change it."
+          : "Approving sends it to the next approver with this date."}
+      </p>
     </div>
   );
 }

@@ -25,6 +25,7 @@ def serialize_decision(decision):
         "comment": decision.comment,
         "justification": decision.justification,
         "category": decision.category,
+        "date": decision.date,
         "created_at": decision.created_at,
     }
 

@@ -25,6 +25,7 @@ const DECISION_ICON: Record<TDelayDecision["decision"], { icon: LucideIcon; tone
   rejected: { icon: XCircle, tone: "text-danger-primary" },
   skipped: { icon: SkipForward, tone: "text-tertiary" },
   escalated: { icon: Forward, tone: "text-warning-primary" },
+  forwarded: { icon: Forward, tone: "text-accent-primary" },
   reassigned: { icon: Forward, tone: "text-tertiary" },
   cancelled: { icon: XCircle, tone: "text-tertiary" },
 };
@@ -103,7 +104,14 @@ export function DeadlineTimeline(props: { decisions: TDelayDecision[]; changes: 
                 <span className="text-tertiary"> · {decision.step_label}</span>
               )}
             </p>
-            <p className="text-11 text-tertiary">{formatDateTime(decision.created_at)}</p>
+            <p className="text-11 text-tertiary">
+              {formatDateTime(decision.created_at)}
+              {decision.date && ["submitted", "approved", "forwarded"].includes(decision.decision) && (
+                <span className="ml-1.5 rounded-sm bg-layer-2 px-1.5 py-0.5 text-10 font-medium text-secondary">
+                  due date {formatDate(decision.date)}
+                </span>
+              )}
+            </p>
             {decision.comment && <p className="mt-0.5 text-12 text-secondary">“{decision.comment}”</p>}
             {decision.decision === "submitted" && decision.justification && (
               <p className="mt-1 rounded-md bg-layer-1 px-2 py-1 text-12 whitespace-pre-wrap text-secondary">

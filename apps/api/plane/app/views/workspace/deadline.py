@@ -98,9 +98,8 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
                 workspace=workspace, developer_id=user_id, status="awaiting_justification"
             ).values_list("id", flat=True)
         ]
-        change_ids = (
-            [str(change.id) for change in access.pending_changes_for(workspace.id, user_id)] if approver else []
-        )
+        # due date changes are part of the cases now (a date is proposed in the justification)
+        change_ids = []
         waiting, to_justify, changes = len(waiting_ids), len(to_justify_ids), len(change_ids)
         return Response(
             {
@@ -201,7 +200,9 @@ class DelayCaseDecideEndpoint(BaseAPIView):
         case = _visible_case(workspace, request.user, case_id)
         if case is None:
             return Response({"error": "Case not found."}, status=status.HTTP_404_NOT_FOUND)
-        error = cases.decide(case, request.user, request.data.get("decision"), request.data.get("comment"))
+        error = cases.decide(
+            case, request.user, request.data.get("decision"), request.data.get("comment"), request.data.get("date")
+        )
         if error:
             return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
         case.refresh_from_db()
@@ -252,10 +253,23 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
         )
         visible = access.visible_cases(issue.workspace_id, request.user.id).filter(issue=issue).order_by("-created_at")
         can_approve = roles.can_approve_deadlines(issue.workspace_id, issue.project_id, request.user.id)
+        lock = history.current_lock(issue.pk) if setting.enabled else None
         return Response(
             {
                 "enabled": setting.enabled,
                 "is_overdue": _overdue_deadline(issue, setting) is not None,
+                # who set the current due date, when only their rank (or above) may change it
+                "locked_by": (
+                    {
+                        "id": str((lock.decided_by_id or lock.requested_by_id) or ""),
+                        "name": roles.display_name(lock.decided_by or lock.requested_by),
+                        "rank": roles.LEVEL_LABELS[lock.level],
+                        "can_change": roles.level_of(issue.workspace_id, issue.project_id, request.user.id)
+                        >= lock.level,
+                    }
+                    if lock is not None and lock.level > roles.LEVEL_MEMBER
+                    else None
+                ),
                 # the person can ask for a new date now (an overdue work item of theirs without an open case)
                 "can_request": _request_refusal(issue, request.user, setting) is None,
                 "approved_deadline": history.approved_deadline(issue),

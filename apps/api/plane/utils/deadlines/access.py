@@ -16,7 +16,7 @@ from plane.db.models import (
 from plane.utils.directors import is_director
 
 from . import roles
-from .cases import MAX_RETURNS, acting_role, current_step
+from .cases import FINAL_STEPS, acting_role, cto_ids, current_step
 
 
 def oversees_everything(workspace_id, user_id):
@@ -97,9 +97,18 @@ def case_actions(case, user):
     step = current_step(case)
     is_developer = str(case.developer_id) == str(user.pk)
     role = acting_role(case, user) if case.is_open and not is_developer else None
+    holders = roles.chain_holders(case.workspace_id, case.project_id, case.developer_id) if role else {}
+    later = any(holders.get(later_step) for later_step in ("director", "cto")) if step == "team_lead" else False
     return {
-        "can_submit": step == "developer" and is_developer,
+        # waiting for them, or rejected: they can always (re)submit
+        "can_submit": is_developer and (step == "developer" or case.status == "rejected"),
         "can_decide": role is not None,
-        "can_return": role is not None and case.return_count < MAX_RETURNS,
+        "can_return": role is not None,
+        # a director can hand the decision to the project's CTO instead of making it
+        "can_forward": role is not None
+        and step == "director"
+        and bool([uid for uid in cto_ids(case) if uid != str(case.developer_id)]),
+        # whether approving now sets the due date (else it goes on to the next approver)
+        "approve_is_final": role is not None and (step in FINAL_STEPS or not later),
         "acting_as": role,
     }

@@ -53,8 +53,41 @@ def approved_deadline(issue):
     return issue.target_date
 
 
+def current_lock(issue_id):
+    """The latest due date set (with its rank and who set it), or None: lower ranks can't change it."""
+    return (
+        WorkItemDeadline.objects.filter(issue_id=issue_id, status=DeadlineChangeStatus.APPROVED)
+        .select_related("decided_by", "requested_by")
+        .order_by("-created_at")
+        .first()
+    )
+
+
+def deadline_edit_denied(user, issue):
+    """
+    Why `user` can't change this work item's due date, or None. While deadline approvals are on, a due date set by
+    someone of a higher rank (e.g. a director, through an approved delay case) can only be changed by that rank or
+    above; anyone else asks for a new date in Approvals.
+    """
+    if not is_enabled(issue.workspace_id):
+        return None
+    lock = current_lock(issue.pk)
+    if lock is None or lock.level == roles.LEVEL_MEMBER:
+        return None
+    if roles.level_of(issue.workspace_id, issue.project_id, user.pk) >= lock.level:
+        return None
+    who = roles.display_name(lock.decided_by or lock.requested_by)
+    return (
+        f"This due date was set by {who or roles.LEVEL_LABELS[lock.level]} "
+        f"({roles.LEVEL_LABELS[lock.level]}); ask for a new date in Approvals."
+    )
+
+
 def record_deadline_change(issue_id, actor_id, old_value, new_value):
-    """Record a due date change (called from the work item's activity log, whatever path changed it)."""
+    """
+    Record a due date change (called from the work item's activity log, whatever path changed it), with the rank of
+    whoever made it: that rank protects it from lower ones.
+    """
     old, new = _as_date(old_value), _as_date(new_value)
     if old == new:
         return None
@@ -62,16 +95,14 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
     if issue is None:
         return None
     actor = User.objects.filter(pk=actor_id).first() if actor_id else None
-    approves = actor is None or roles.can_approve_deadlines(issue.workspace_id, issue.project_id, actor.pk)
-    # with deadline approvals off, nothing waits for approval: every change is the approved deadline
-    approved = approves or not is_enabled(issue.workspace_id)
+    level = roles.level_of(issue.workspace_id, issue.project_id, actor.pk) if actor else roles.LEVEL_ADMIN
     now = timezone.now()
     with transaction.atomic():
-        # an undecided earlier change is replaced by this one
+        # anything still waiting from the old flow is replaced by this change
         WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.PENDING).update(
             status=DeadlineChangeStatus.SUPERSEDED, decided_at=now
         )
-        change = WorkItemDeadline.objects.create(
+        return WorkItemDeadline.objects.create(
             workspace_id=issue.workspace_id,
             project_id=issue.project_id,
             issue=issue,
@@ -80,16 +111,11 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
             target_date=new,
             previous_date=old,
             requested_by=actor,
-            status=DeadlineChangeStatus.APPROVED if approved else DeadlineChangeStatus.PENDING,
-            decided_by=actor if approves else None,
-            decided_at=now if approved else None,
-            comment="Deadline approvals were off" if approved and not approves else "",
+            status=DeadlineChangeStatus.APPROVED,
+            decided_by=actor,
+            decided_at=now,
+            level=level,
         )
-    if change.status == DeadlineChangeStatus.PENDING:
-        from .notify import deadline_change_requested
-
-        transaction.on_commit(lambda: deadline_change_requested(change))
-    return change
 
 
 def decide_deadline_change(change, user, approve, comment):
@@ -128,5 +154,6 @@ def serialize_change(change):
         "decided_by_name": roles.display_name(change.decided_by),
         "decided_at": change.decided_at,
         "comment": change.comment,
+        "level": change.level,
         "created_at": change.created_at,
     }

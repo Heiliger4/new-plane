@@ -3,37 +3,23 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import useSWR from "swr";
-import {
-  CalendarClock,
-  Check,
-  ClipboardCheck,
-  Download,
-  FileSpreadsheet,
-  Inbox,
-  ListChecks,
-  UserRound,
-  X,
-} from "lucide-react";
+import { CalendarClock, ClipboardCheck, Download, FileSpreadsheet, Inbox, ListChecks, UserRound } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { Input, Loader } from "@plane/ui";
+import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
 // services
-import type { TApprovalsTab, TDeadlineChange, TDelayCase } from "@/services/deadline.service";
+import type { TApprovalsTab, TDelayCase } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
 // local
 import { DelayCaseModal } from "./case-view";
 import { CaseStatusBadge } from "./status-badge";
 import { ACTING_AS_LABEL, formatDate } from "./labels";
-import { refreshApprovals, useApprovalsSummary, useSeenApprovals } from "./use-approvals";
+import { useApprovalsSummary, useSeenApprovals } from "./use-approvals";
 
-type TTab = TApprovalsTab | "deadline_changes";
-
-const errorMessage = (error: unknown) =>
-  (error as { error?: string } | undefined)?.error ?? "Something went wrong. Try again.";
+type TTab = TApprovalsTab;
 
 function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }) {
   const { delayCase, tab, onOpen } = props;
@@ -65,75 +51,9 @@ function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }
   );
 }
 
-function DeadlineChangeRow(props: { workspaceSlug: string; change: TDeadlineChange; onDone: () => void }) {
-  const { workspaceSlug, change, onDone } = props;
-  const [comment, setComment] = useState("");
-  const [saving, setSaving] = useState<string | null>(null);
-
-  const decide = async (decision: "approve" | "reject") => {
-    setSaving(decision);
-    try {
-      await deadlineService.decideDeadlineChange(workspaceSlug, change.id, { decision, comment });
-      setToast({
-        type: TOAST_TYPE.SUCCESS,
-        title: decision === "approve" ? "Due date approved" : "Due date change rejected",
-        message: "Recorded with your comment.",
-      });
-      await refreshApprovals(workspaceSlug);
-      onDone();
-    } catch (error) {
-      setToast({ type: TOAST_TYPE.ERROR, title: "Not saved", message: errorMessage(error) });
-    } finally {
-      setSaving(null);
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-2 border-t border-subtle px-4 py-3 first:border-t-0 md:flex-row md:items-center">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-13 font-medium text-primary">
-          {change.issue_identifier} · {change.issue_name}
-        </p>
-        <p className="text-12 text-tertiary">
-          {change.requested_by_name} moved the due date from {formatDate(change.previous_date)} to{" "}
-          <span className="font-medium text-secondary">{formatDate(change.target_date)}</span>
-        </p>
-      </div>
-      <Input
-        value={comment}
-        onChange={(event) => setComment(event.target.value)}
-        placeholder="Comment (required)"
-        className="w-full md:w-60"
-      />
-      <div className="flex gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!comment.trim() || saving !== null}
-          loading={saving === "reject"}
-          onClick={() => void decide("reject")}
-          prependIcon={<X className="size-3.5" />}
-        >
-          Reject
-        </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={!comment.trim() || saving !== null}
-          loading={saving === "approve"}
-          onClick={() => void decide("approve")}
-          prependIcon={<Check className="size-3.5" />}
-        >
-          Approve
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Approvals: one page for everyone, showing what waits on you for every role you hold (team lead, director, CTO,
- * admin), your own delays to justify, your past decisions, all cases (admins, directors, CTOs) and due date changes.
+ * admin), your own delays to justify, your past decisions and all cases (admins, directors, CTOs).
  */
 export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceSlug: string }) {
   const { workspaceSlug } = props;
@@ -150,13 +70,6 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     { key: "mine", label: "My delays", icon: UserRound, count: unseen(summary?.to_justify_ids), show: true },
     { key: "decided", label: "Decided by me", icon: ClipboardCheck, show: !!summary?.is_approver },
     { key: "all", label: "All cases", icon: ListChecks, show: !!summary?.can_see_all },
-    {
-      key: "deadline_changes",
-      label: "Due date changes",
-      icon: CalendarClock,
-      count: unseen(summary?.deadline_change_ids),
-      show: !!summary?.is_approver,
-    },
   ];
   const visibleTabs = tabs.filter((tab) => tab.show);
   const requested = searchParams.get("tab") as TTab | null;
@@ -178,26 +91,19 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     router.push(query ? `${pathname}?${query}` : pathname);
   };
 
-  const listKey =
-    tab === "deadline_changes"
-      ? `APPROVALS_LIST_${workspaceSlug}_changes`
-      : `APPROVALS_LIST_${workspaceSlug}_${tab}_${tab === "all" ? statusFilter : ""}`;
+  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${tab === "all" ? statusFilter : ""}`;
   const {
     data: list,
     isLoading,
     mutate,
-  } = useSWR(listKey, async (): Promise<{ cases: TDelayCase[]; changes: TDeadlineChange[] }> => {
-    if (tab === "deadline_changes") {
-      const { changes } = await deadlineService.listDeadlineChanges(workspaceSlug);
-      return { cases: [], changes };
-    }
+  } = useSWR(listKey, async (): Promise<{ cases: TDelayCase[] }> => {
     const filters: Record<string, string> = tab === "all" && statusFilter !== "any" ? { status: statusFilter } : {};
     const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
-    return { cases, changes: [] };
+    return { cases };
   });
 
   // what's on the open tab now counts as seen (the sidebar and tab counts drop to what's new)
-  const shownIds = list ? [...list.cases.map((item) => item.id), ...list.changes.map((item) => item.id)] : [];
+  const shownIds = list ? list.cases.map((item) => item.id) : [];
   const shownKey = shownIds.join(",");
   useEffect(() => {
     if (shownIds.length) markSeen(shownIds);
@@ -228,7 +134,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
         <p className="text-14 font-medium text-primary">Nothing to approve</p>
         <p className="mt-1 text-13 text-tertiary">
           {summary.enabled
-            ? "Delay justifications and due date changes that wait on you will show here."
+            ? "Delay justifications that wait on you will show here."
             : "Deadline approvals are off in this workspace. Admins switch them on in Settings, Notifications."}
         </p>
       </div>
@@ -236,7 +142,6 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   }
 
   const cases = list?.cases ?? [];
-  const changes = list?.changes ?? [];
 
   return (
     <div className="flex h-full w-full flex-col gap-4 overflow-y-auto p-4 sm:p-6">
@@ -311,19 +216,6 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
             <Loader.Item height="44px" />
             <Loader.Item height="44px" />
           </Loader>
-        ) : tab === "deadline_changes" ? (
-          changes.length === 0 ? (
-            <p className="px-4 py-8 text-center text-13 text-tertiary">No due date changes wait for you.</p>
-          ) : (
-            changes.map((change) => (
-              <DeadlineChangeRow
-                key={change.id}
-                workspaceSlug={workspaceSlug}
-                change={change}
-                onDone={() => void mutate()}
-              />
-            ))
-          )
         ) : cases.length === 0 ? (
           <p className="px-4 py-8 text-center text-13 text-tertiary">
             {tab === "waiting"

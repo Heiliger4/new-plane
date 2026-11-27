@@ -68,6 +68,9 @@ class WorkItemDeadline(BaseModel):
     )
     decided_at = models.DateTimeField(null=True, blank=True)
     comment = models.TextField(blank=True, default="")
+    # the rank of whoever set it (0 member, 1 team lead, 2 director, 3 CTO, 4 admin): someone of a lower rank can't
+    # change the due date again while deadline approvals are on
+    level = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         verbose_name = "Work Item Deadline"
@@ -183,6 +186,8 @@ class DelayDecisionKind(models.TextChoices):
     REJECTED = "rejected", "Rejected"
     SKIPPED = "skipped", "Skipped"
     ESCALATED = "escalated", "Escalated"
+    # the director sent it on to the CTO instead of deciding it
+    FORWARDED = "forwarded", "Sent to the CTO"
     REASSIGNED = "reassigned", "Reassigned"
     CANCELLED = "cancelled", "Cancelled"
 
@@ -203,6 +208,8 @@ class DelayDecision(BaseModel):
     # the justification as it stood at this step (a resubmission is a new row; earlier versions stay readable)
     justification = models.TextField(blank=True, default="")
     category = models.CharField(max_length=32, blank=True, default="")
+    # the due date proposed at this step (the developer's, or the one an approver kept or set)
+    date = models.DateField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Delay Decision"

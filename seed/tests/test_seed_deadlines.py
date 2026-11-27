@@ -75,7 +75,7 @@ class TestSampleDeadlines:
         statuses = set(samples.values_list("status", flat=True))
         assert samples.count() >= 10
         assert {"awaiting_justification", "pending_lead", "pending_director", "approved", "rejected"} <= statuses
-        assert WorkItemDeadline.objects.filter(workspace=workspace, status="pending").count() == 3
+        assert {"pending_cto"} <= statuses
         # nobody was told, the work items are untouched, and deadline approvals are on from now
         assert not Notification.objects.filter(sender="deadline").exists()
         assert {issue.pk: issue.target_date for issue in Issue.objects.all()} == targets

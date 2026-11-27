@@ -25,8 +25,11 @@ export type TDelayDecision = {
     | "rejected"
     | "skipped"
     | "escalated"
+    | "forwarded"
     | "reassigned"
     | "cancelled";
+  /** the due date proposed at this step */
+  date?: string | null;
   actor_id: string | null;
   actor_name: string;
   acting_as: string;
@@ -86,6 +89,10 @@ export type TDelayCase = {
   can_submit?: boolean;
   can_decide?: boolean;
   can_return?: boolean;
+  /** a director can send it to the project's CTO instead of deciding */
+  can_forward?: boolean;
+  /** approving now sets the due date (else it goes on to the next approver) */
+  approve_is_final?: boolean;
   acting_as?: string | null;
   decisions?: TDelayDecision[];
   deadline_changes?: TDeadlineChange[];
@@ -114,6 +121,8 @@ export type TDeadlineSetting = { enabled: boolean; enabled_at: string | null; gr
 export type TWorkItemDeadline = {
   enabled: boolean;
   is_overdue: boolean;
+  /** who set the current due date, when only their rank (or above) may change it */
+  locked_by?: { id: string; name: string; rank: string; can_change: boolean } | null;
   /** the viewer can ask for a new date now (an overdue work item of theirs without an open case) */
   can_request: boolean;
   approved_deadline: string | null;
@@ -198,7 +207,7 @@ export class DeadlineService extends APIService {
   decide(
     workspaceSlug: string,
     caseId: string,
-    data: { decision: "approve" | "return" | "reject"; comment: string }
+    data: { decision: "approve" | "return" | "reject" | "forward"; comment: string; date?: string | null }
   ): Promise<TDelayCase> {
     return this.unwrap(this.post(`/api/workspaces/${workspaceSlug}/delay-cases/${caseId}/decide/`, data));
   }

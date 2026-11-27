@@ -5,6 +5,8 @@ approves their own case. Workspace admins can always act, and decide when nobody
 """
 
 # Module imports
+from django.db.models import Q as models_q
+
 from plane.db.models import Project, ProjectMember, ProjectTeam, User, WorkspaceMember
 from plane.utils.directors import director_ids
 
@@ -118,3 +120,43 @@ def display_name(user):
         return ""
     full = f"{user.first_name or ''} {user.last_name or ''}".strip()
     return full or user.display_name or user.email
+
+
+# ranks for setting due dates while deadline approvals are on: a date someone set can't be changed by a lower rank
+LEVEL_MEMBER, LEVEL_LEAD, LEVEL_DIRECTOR, LEVEL_CTO, LEVEL_ADMIN = 0, 1, 2, 3, 4
+LEVEL_LABELS = {0: "a member", 1: "a team lead", 2: "a director", 3: "a CTO", 4: "an admin"}
+STEP_LEVELS = {
+    "developer": LEVEL_MEMBER,
+    "team_lead": LEVEL_LEAD,
+    "director": LEVEL_DIRECTOR,
+    "cto": LEVEL_CTO,
+    "admin": LEVEL_ADMIN,
+}
+
+
+def level_of(workspace_id, project_id, user_id):
+    """
+    Someone's rank for a project's due dates: workspace admin, the project's CTO, a director (of one of its
+    teamspaces, or the workspace's Directors), a team lead (of one of its teamspaces, or the project's leads, Project
+    Managers and admins), else member.
+    """
+    if not user_id:
+        return LEVEL_MEMBER
+    if is_workspace_admin(workspace_id, user_id):
+        return LEVEL_ADMIN
+    if project_id is None:
+        return LEVEL_MEMBER
+    if Project.objects.filter(pk=project_id, ctos=user_id).exists():
+        return LEVEL_CTO
+    teams = ProjectTeam.objects.filter(project_id=project_id, deleted_at__isnull=True)
+    if teams.filter(directors=user_id).exists() or str(user_id) in director_ids(workspace_id):
+        return LEVEL_DIRECTOR
+    if (
+        teams.filter(leads=user_id).exists()
+        or Project.objects.filter(pk=project_id)
+        .filter(models_q(project_leads=user_id) | models_q(project_managers=user_id))
+        .exists()
+        or ProjectMember.objects.filter(project_id=project_id, member_id=user_id, role=ADMIN, is_active=True).exists()
+    ):
+        return LEVEL_LEAD
+    return LEVEL_MEMBER

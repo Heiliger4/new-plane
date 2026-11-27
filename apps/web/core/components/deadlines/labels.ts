@@ -7,7 +7,7 @@ export const STATUS_LABEL: Record<TDelayCaseStatus, string> = {
   pending_cto: "Waiting for the CTO",
   pending_admin: "Waiting for an admin",
   approved: "Approved (justified)",
-  rejected: "Rejected (unjustified)",
+  rejected: "Rejected (can be resubmitted)",
   cancelled: "Cancelled",
 };
 
@@ -30,6 +30,7 @@ export const DECISION_LABEL: Record<TDelayDecision["decision"], string> = {
   rejected: "Rejected",
   skipped: "Step skipped",
   escalated: "Escalated",
+  forwarded: "Sent to the CTO",
   reassigned: "Reassigned",
   cancelled: "Cancelled",
 };

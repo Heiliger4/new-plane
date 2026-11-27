@@ -644,6 +644,14 @@ class IssueViewSet(BaseViewSet):
         denied = work_item_update_denied(request.user, slug, project_id, request.data, issue_id=pk)
         if denied:
             return denied
+        if "target_date" in request.data:
+            # a due date set by a higher rank (e.g. an approved delay case) is theirs to change
+            from plane.utils.deadlines.history import deadline_edit_denied
+
+            locked_issue = Issue.objects.filter(pk=pk, project_id=project_id).first()
+            refusal = deadline_edit_denied(request.user, locked_issue) if locked_issue else None
+            if refusal:
+                return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
         is_description_update = request.data.get("description_html") is not None
 
         issue = (
@@ -1163,6 +1171,12 @@ class IssueBulkUpdateDateEndpoint(BaseAPIView):
 
             if not issue:
                 continue
+            if "target_date" in update:
+                from plane.utils.deadlines.history import deadline_edit_denied
+
+                refusal = deadline_edit_denied(request.user, issue)
+                if refusal:
+                    return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
 
             start_date = update.get("start_date")
             target_date = update.get("target_date")

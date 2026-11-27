@@ -1,7 +1,7 @@
 """
 Sample missed-deadline cases for a demonstration, built from the workspace's real teamspaces, people and work items:
 cases waiting for the justification, the team lead, the director and the CTO, approved and rejected ones, one sent
-back, late ones that escalated, and due date changes waiting for approval. The work items themselves are left as
+back, sent to the CTO, and late ones that escalated. The work items themselves are left as
 they are, nobody is notified, and every sample is marked so `--clear` removes exactly these.
 
     python manage.py seed_deadlines --workspace eaglelion-system-technology
@@ -20,7 +20,6 @@ from django.utils import timezone
 
 # Module imports
 from plane.db.models import (
-    DeadlineChangeStatus,
     DelayCase,
     DelayDecision,
     Issue,
@@ -123,18 +122,16 @@ class Command(BaseCommand):
         with (
             mock.patch("plane.utils.deadlines.notify.case_event"),
             mock.patch("plane.utils.deadlines.notify.deadline_change_requested"),
+            # approved samples don't change the real work items' due dates
+            mock.patch("plane.utils.deadlines.cases._apply_requested_date"),
             transaction.atomic(),
         ):
             made = [
                 self.make_case(workspace, issue, developer, scenario, index)
                 for index, ((issue, developer), scenario) in enumerate(zip(pairs, SCENARIOS))
             ]
-            made_changes = self.make_changes(workspace, pairs[len(SCENARIOS) :] or pairs)
         self.stdout.write(
-            self.style.SUCCESS(
-                f"Added {len([case for case in made if case])} sample cases and {made_changes} due date changes "
-                f"to {workspace.slug}."
-            )
+            self.style.SUCCESS(f"Added {len([case for case in made if case])} sample cases to {workspace.slug}.")
         )
 
     def pick_work(self, workspace):
@@ -196,8 +193,8 @@ class Command(BaseCommand):
             "lead": ["submit"],
             "lead_late": ["submit"],
             "director": ["submit", "approve"],
-            "cto": ["submit", "approve", "approve"],
-            "approved": ["submit", "approve", "approve", "approve"],
+            "cto": ["submit", "approve", "forward"],
+            "approved": ["submit", "approve", "approve"],
             "rejected": ["submit", "approve", "reject"],
             "returned": ["submit", "return", "submit"],
         }[scenario]
@@ -210,14 +207,17 @@ class Command(BaseCommand):
                 text = (
                     justification if case.return_count == 0 else f"{justification} It was raised in standup on day one."
                 )
-                cases.submit(case, developer, text, category)
+                cases.submit(case, developer, text, category, (today + timedelta(days=7 + index)).isoformat())
                 continue
             approver = self.approver_for(case)
             if approver is None:
                 break
-            comment = {"approve": random.choice(APPROVALS), "return": random.choice(RETURNS), "reject": REJECTIONS[0]}[
-                step
-            ]
+            comment = {
+                "approve": random.choice(APPROVALS),
+                "return": random.choice(RETURNS),
+                "reject": REJECTIONS[0],
+                "forward": "The CTO should decide this one.",
+            }[step]
             cases.decide(case, approver, step, comment)
 
         # spread the history over the past days, as if it happened then
@@ -249,24 +249,3 @@ class Command(BaseCommand):
     def approver_for(case):
         ids = [user_id for user_id in case.current_approver_ids or [] if user_id != str(case.developer_id)]
         return User.objects.filter(id__in=ids).order_by("display_name").first()
-
-    def make_changes(self, workspace, pairs):
-        """A few due date changes by developers, waiting for their lead's approval."""
-        made = 0
-        today = timezone.localdate()
-        for issue, developer in pairs[:3]:
-            previous = issue.target_date or today + timedelta(days=2)
-            WorkItemDeadline.objects.create(
-                workspace=workspace,
-                project_id=issue.project_id,
-                issue=issue,
-                issue_identifier=f"{issue.project.identifier}-{issue.sequence_id}",
-                issue_name=issue.name[:512],
-                previous_date=previous,
-                target_date=previous + timedelta(days=5 + made * 2),
-                requested_by=developer,
-                reason=f"{SAMPLE_CHANGE}: needs more time for review",
-                status=DeadlineChangeStatus.PENDING,
-            )
-            made += 1
-        return made

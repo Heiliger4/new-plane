@@ -132,6 +132,9 @@ def case_event(case, event, actor=None, recipients=None):
         others = [user_id for user_id in case.participant_ids or [] if user_id not in developer]
         send(workspace, developer, f"{who} rejected your delay justification on {item}", **common)
         send(workspace, others, f"{who} rejected the delay justification on {item}", **common)
+    elif event == "forwarded":
+        send(workspace, case.current_approver_ids, f"{who} sent the delay case on {item} to you to decide", **common)
+        send(workspace, developer, f"{who} sent your delay case on {item} to the CTO", **common)
     elif event == "escalated":
         send(
             workspace,

@@ -1,6 +1,9 @@
 """
-A delay case's flow. The developer justifies the delay; then each step of the chain (team lead, director, CTO)
-approves, sends it back to the developer (at most MAX_RETURNS times) or rejects it (final: an unjustified delay).
+A delay case's flow. The developer justifies the delay and proposes a new due date. The team lead keeps that date or
+sets their own and approves; the director keeps or sets a date and approves, which is final and sets the work item's
+due date, or sends it on to the CTO, who decides finally. Any approver can send it back to the developer or reject
+it, and the developer can always resubmit. A date set this way carries the rank of whoever set it: lower ranks can't
+change it afterwards (history.deadline_edit_denied).
 
 - A step nobody holds is recorded as skipped. Without a CTO, the last approval is final. With nobody in the chain at
   all, workspace admins decide.
@@ -28,7 +31,10 @@ from . import roles
 from .history import identifier_of
 from .settings import add_working_days, setting_for, today
 
-MAX_RETURNS = 2
+# kept for older clients; sending back is no longer limited
+MAX_RETURNS = 10_000
+# a decision at these steps is final: it sets the due date and closes the case
+FINAL_STEPS = ("director", "cto", "admin")
 MAX_JUSTIFICATION = 5000
 MAX_COMMENT = 2000
 
@@ -46,8 +52,9 @@ def current_step(case):
     return STEP_OF_STATUS.get(case.status)
 
 
-def _log(case, step, decision, actor=None, acting_as="", comment="", with_justification=False):
+def _log(case, step, decision, actor=None, acting_as="", comment="", with_justification=False, date=None):
     return DelayDecision.objects.create(
+        date=date,
         case=case,
         step=step,
         decision=decision,
@@ -90,9 +97,16 @@ def _index_after(step):
     return roles.CHAIN.index(step) + 1 if step in roles.CHAIN else len(roles.CHAIN)
 
 
-def _advance(case, after_step, now, setting, actor=None):
-    """Move to the next chain step after `after_step` that someone holds; with none left, the case is approved."""
+def _advance(case, after_step, now, setting, actor=None, acting_as=None):
+    """
+    Move to the next chain step after `after_step` that someone holds; an approval at a final step (director, CTO,
+    admin), or with nobody left, approves the case and sets its date.
+    """
     holders = roles.chain_holders(case.workspace_id, case.project_id, case.developer_id)
+    if after_step in FINAL_STEPS:
+        _close(case, DelayCaseStatus.APPROVED, now)
+        _apply_requested_date(case, actor, now, roles.STEP_LEVELS.get(acting_as or after_step, roles.LEVEL_LEAD))
+        return
     start = _index_after(after_step)
     someone_in_chain = any(holders[step] for step in roles.CHAIN)
     for step in roles.CHAIN[start:]:
@@ -109,7 +123,12 @@ def _advance(case, after_step, now, setting, actor=None):
                 actor,
                 acting_as=step,
                 comment="Approved together with the previous step (same person)",
+                date=case.requested_date,
             )
+            if step in FINAL_STEPS:
+                _close(case, DelayCaseStatus.APPROVED, now)
+                _apply_requested_date(case, actor, now, roles.STEP_LEVELS[step])
+                return
             continue
         _enter_step(case, step, ids, now, setting)
         return
@@ -119,10 +138,10 @@ def _advance(case, after_step, now, setting, actor=None):
         _enter_step(case, "admin", admins, now, setting)
         return
     _close(case, DelayCaseStatus.APPROVED, now)
-    _apply_requested_date(case, actor, now)
+    _apply_requested_date(case, actor, now, roles.STEP_LEVELS.get(acting_as or after_step or "", roles.LEVEL_LEAD))
 
 
-def _apply_requested_date(case, actor, now):
+def _apply_requested_date(case, actor, now, level=0):
     """An approved case with a requested date: that date becomes the work item's due date, recorded as approved."""
     from plane.db.models import DeadlineChangeStatus, Issue, IssueActivity, WorkItemDeadline
 
@@ -147,6 +166,7 @@ def _apply_requested_date(case, actor, now):
         decided_by=actor,
         decided_at=now,
         comment="Approved with the delay case",
+        level=level,
     )
     # the work item's own activity shows the new due date too
     IssueActivity.objects.create(
@@ -204,7 +224,7 @@ def submit(case, user, justification, category, requested_date=None):
     The developer's justification, and optionally the new due date they ask for (it becomes the work item's approved
     due date when the case is approved). Returns an error message, or None when it went to the next step.
     """
-    if case.status != DelayCaseStatus.AWAITING_JUSTIFICATION:
+    if case.status not in RESUBMITTABLE:
         return "This case isn't waiting for a justification."
     if str(case.developer_id) != str(user.pk):
         return "Only the developer of this case justifies the delay."
@@ -216,27 +236,41 @@ def submit(case, user, justification, category, requested_date=None):
     if category not in DelayCategory.values:
         return "Choose a reason category."
     new_date = _as_date(requested_date) if requested_date else None
-    if requested_date and new_date is None:
-        return "The new due date isn't a date."
-    if new_date is not None and new_date <= today():
-        return "Ask for a due date after today."
+    if new_date is None:
+        return "Propose the new due date."
+    if new_date <= today():
+        return "Propose a due date after today."
     now = timezone.now()
     setting = setting_for(case.workspace_id)
     with transaction.atomic():
         case = DelayCase.objects.select_for_update().get(pk=case.pk)
-        if case.status != DelayCaseStatus.AWAITING_JUSTIFICATION:
+        if case.status not in RESUBMITTABLE:
             return "This case isn't waiting for a justification."
+        # a rejected case comes back to life when its developer resubmits it
+        case.closed_at = None
         case.justification = justification
         case.category = category
         case.requested_date = new_date
         case.submitted_at = now
-        _log(case, "developer", DelayDecisionKind.SUBMITTED, user, acting_as="developer", with_justification=True)
+        _log(
+            case,
+            "developer",
+            DelayDecisionKind.SUBMITTED,
+            user,
+            acting_as="developer",
+            with_justification=True,
+            date=new_date,
+        )
         _advance(case, "developer", now, setting)
         case.save()
     from .notify import case_event
 
     case_event(case, "submitted", actor=user)
     return None
+
+
+# the developer submits (again) a case waiting for them or one that was rejected
+RESUBMITTABLE = (DelayCaseStatus.AWAITING_JUSTIFICATION, DelayCaseStatus.REJECTED)
 
 
 def acting_role(case, user):
@@ -258,15 +292,27 @@ def acting_role(case, user):
     return None
 
 
-def decide(case, user, decision, comment):
-    """approve / return / reject the case's current step. Returns an error message or None."""
+def cto_ids(case):
+    return roles.chain_holders(case.workspace_id, case.project_id, case.developer_id)["cto"]
+
+
+def decide(case, user, decision, comment, date=None):
+    """
+    approve / return / reject the case's current step, or forward it to the CTO (directors only). An approver may set
+    their own due date (`date`) instead of the one proposed. Returns an error message or None.
+    """
     comment = (comment or "").strip()
-    if decision not in ("approve", "return", "reject"):
-        return "Choose approve, return or reject."
+    if decision not in ("approve", "return", "reject", "forward"):
+        return "Choose approve, send back, reject or send to the CTO."
     if not comment:
         return "A comment is required."
     if len(comment) > MAX_COMMENT:
         return f"Keep the comment under {MAX_COMMENT} characters."
+    new_date = _as_date(date) if date else None
+    if date and new_date is None:
+        return "The due date isn't a date."
+    if new_date is not None and new_date <= today():
+        return "Set a due date after today."
     now = timezone.now()
     setting = setting_for(case.workspace_id)
     with transaction.atomic():
@@ -279,22 +325,37 @@ def decide(case, user, decision, comment):
         role = acting_role(case, user)
         if role is None:
             return "You can't decide this step of the case."
+        if decision == "forward":
+            if step != "director" or not [uid for uid in cto_ids(case) if uid != str(case.developer_id)]:
+                return "Only a director sends a case to the project's CTO."
+        if decision in ("approve", "forward") and new_date is not None:
+            # the approver's own date replaces the proposed one
+            case.requested_date = new_date
+        if decision in ("approve", "forward") and case.requested_date is None:
+            return "Set the due date."
         if decision == "approve":
-            _log(case, step, DelayDecisionKind.APPROVED, user, acting_as=role, comment=comment)
-            _advance(case, step, now, setting, actor=user)
+            _log(
+                case, step, DelayDecisionKind.APPROVED, user, acting_as=role, comment=comment, date=case.requested_date
+            )
+            _advance(case, step, now, setting, actor=user, acting_as=role)
+        elif decision == "forward":
+            _log(
+                case, step, DelayDecisionKind.FORWARDED, user, acting_as=role, comment=comment, date=case.requested_date
+            )
+            _enter_step(case, "cto", cto_ids(case), now, setting)
         elif decision == "return":
-            if case.return_count >= MAX_RETURNS:
-                return f"It was sent back {MAX_RETURNS} times already: approve or reject it."
             _log(case, step, DelayDecisionKind.RETURNED, user, acting_as=role, comment=comment)
             case.return_count += 1
             _enter_step(case, "developer", [str(case.developer_id)], now, setting)
         else:
             _log(case, step, DelayDecisionKind.REJECTED, user, acting_as=role, comment=comment)
+            # rejected, but the developer can resubmit it
             _close(case, DelayCaseStatus.REJECTED, now)
         case.save()
     from .notify import case_event
 
-    case_event(case, {"approve": "approved", "return": "returned", "reject": "rejected"}[decision], actor=user)
+    event = {"approve": "approved", "return": "returned", "reject": "rejected", "forward": "forwarded"}[decision]
+    case_event(case, event, actor=user)
     return None
 
 
