@@ -18,6 +18,7 @@ from rest_framework.response import Response
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import (
+    DelayCaseStatus,
     DeadlineChangeStatus,
     DelayCase,
     Issue,
@@ -130,37 +131,33 @@ class DelayCaseListEndpoint(BaseAPIView):
         workspace = get_object_or_404(Workspace, slug=slug)
         user_id = request.user.id
         tab = request.query_params.get("tab", "waiting")
+        params = request.query_params
         if tab == "waiting":
             queryset = access.waiting_on(workspace.id, user_id).order_by("step_started_at")
         elif tab == "mine":
             queryset = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).order_by("-created_at")
-            # Everything / In progress / Approved / Rejected
-            wanted = request.query_params.get("status")
-            if wanted == "open":
-                queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)
-            elif wanted in ("approved", "rejected", "cancelled"):
-                queryset = queryset.filter(status=wanted)
         elif tab == "decided":
             queryset = access.decided_by(workspace.id, user_id).filter(workspace=workspace).order_by("-updated_at")
         elif tab == "all":
             if not access.can_see_all(workspace.id, user_id):
                 return Response({"error": "Only admins, directors and CTOs see all cases."}, status=403)
             queryset = access.visible_cases(workspace.id, user_id).order_by("-created_at")
-            params = request.query_params
             if params.get("project_id"):
                 queryset = queryset.filter(project_id=params["project_id"])
             if params.get("developer_id"):
                 queryset = queryset.filter(developer_id=params["developer_id"])
-            if params.get("status") == "open":
-                queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)
-            elif params.get("status"):
-                queryset = queryset.filter(status=params["status"])
-            if params.get("from"):
-                queryset = queryset.filter(missed_date__gte=params["from"])
-            if params.get("to"):
-                queryset = queryset.filter(missed_date__lte=params["to"])
         else:
             return Response({"error": "Unknown tab."}, status=status.HTTP_400_BAD_REQUEST)
+        # every tab: Everything / In progress / Approved / Rejected, and a range of missed due dates
+        wanted = params.get("status")
+        if wanted == "open":
+            queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)
+        elif wanted in ("approved", "rejected", "cancelled"):
+            queryset = queryset.filter(status=wanted)
+        for field, lookup in (("from", "missed_date__gte"), ("to", "missed_date__lte")):
+            value = history._as_date(params.get(field)) if params.get(field) else None
+            if value is not None:
+                queryset = queryset.filter(**{lookup: value})
         rows = [serialize_case(case, request.user) for case in queryset[:PAGE_SIZE]]
         return Response({"cases": rows}, status=status.HTTP_200_OK)
 
@@ -325,8 +322,11 @@ def _request_refusal(issue, user, setting):
         return "Only its assignees (or its creator, when nobody is assigned) ask for a new date."
     if _overdue_deadline(issue, setting) is None:
         return "This work item isn't overdue."
-    if DelayCase.objects.filter(issue=issue, developer=user, status__in=OPEN_CASE_STATUSES).exists():
-        return "You already have an open case for it."
+    if DelayCase.objects.filter(
+        issue=issue, developer=user, status__in=(*OPEN_CASE_STATUSES, DelayCaseStatus.REJECTED)
+    ).exists():
+        # an open case, or a rejected one they resubmit instead of starting over
+        return "You already have a case for it."
     return None
 
 
@@ -342,7 +342,9 @@ class WorkItemDeadlineRequestEndpoint(BaseAPIView):
             workspace__slug=slug,
         )
         setting = setting_for(issue.workspace_id)
-        open_case = DelayCase.objects.filter(issue=issue, developer=request.user, status__in=OPEN_CASE_STATUSES).first()
+        open_case = DelayCase.objects.filter(
+            issue=issue, developer=request.user, status__in=(*OPEN_CASE_STATUSES, DelayCaseStatus.REJECTED)
+        ).first()
         if open_case is not None:
             return Response({"case_id": str(open_case.id)}, status=status.HTTP_200_OK)
         refusal = _request_refusal(issue, request.user, setting)

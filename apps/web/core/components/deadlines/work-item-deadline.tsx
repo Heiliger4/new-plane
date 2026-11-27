@@ -65,7 +65,7 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
   return (
     <div className="space-y-3">
       {/* overdue and theirs, no case yet: ask for a new date now */}
-      {data.can_request && (
+      {data.can_request && !actionable && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-strong bg-danger-subtle px-3 py-2.5">
           <span className="flex items-start gap-2 text-13 text-danger-primary">
             <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />

@@ -64,7 +64,13 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   // a tab's count shows only what the person hasn't seen yet
   const { unseen, markSeen } = useSeenApprovals(workspaceSlug);
   // each filtered tab keeps its own choice: all cases start on the open ones, my delays on everything
-  const [statusFilters, setStatusFilters] = useState<Record<string, string>>({ all: "open", mine: "any" });
+  const [statusFilters, setStatusFilters] = useState<Record<string, string>>({
+    all: "open",
+    mine: "any",
+    decided: "any",
+  });
+  // a range of missed due dates, per tab
+  const [dateRanges, setDateRanges] = useState<Record<string, { from: string; to: string }>>({});
 
   const tabs: { key: TTab; label: string; icon: typeof Inbox; count?: number; show: boolean }[] = [
     { key: "waiting", label: "Waiting on me", icon: Inbox, count: unseen(summary?.waiting_on_me_ids), show: true },
@@ -92,15 +98,19 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     router.push(query ? `${pathname}?${query}` : pathname);
   };
 
-  const hasStatusFilter = tab === "all" || tab === "mine";
+  const hasStatusFilter = tab === "all" || tab === "mine" || tab === "decided";
   const statusFilter = statusFilters[tab] ?? "any";
-  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${hasStatusFilter ? statusFilter : ""}`;
+  const dateRange = dateRanges[tab] ?? { from: "", to: "" };
+  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
   const {
     data: list,
     isLoading,
     mutate,
   } = useSWR(listKey, async (): Promise<{ cases: TDelayCase[] }> => {
-    const filters: Record<string, string> = hasStatusFilter && statusFilter !== "any" ? { status: statusFilter } : {};
+    const filters: Record<string, string> = {};
+    if (hasStatusFilter && statusFilter !== "any") filters.status = statusFilter;
+    if (hasStatusFilter && dateRange.from) filters.from = dateRange.from;
+    if (hasStatusFilter && dateRange.to) filters.to = dateRange.to;
     const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
     return { cases };
   });
@@ -192,7 +202,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
         ))}
       </div>
       {hasStatusFilter && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { key: "any", label: "Everything" },
             { key: "open", label: "In progress" },
@@ -211,6 +221,29 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
               {option.label}
             </button>
           ))}
+          <span className="mx-1 h-5 w-px bg-layer-3" />
+          <span className="text-12 text-tertiary">Missed between</span>
+          {(["from", "to"] as const).map((edge) => (
+            <input
+              key={edge}
+              type="date"
+              aria-label={edge === "from" ? "Missed from" : "Missed until"}
+              value={dateRange[edge]}
+              onChange={(event) =>
+                setDateRanges({ ...dateRanges, [tab]: { ...dateRange, [edge]: event.target.value } })
+              }
+              className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-12 text-primary"
+            />
+          ))}
+          {(dateRange.from || dateRange.to) && (
+            <button
+              type="button"
+              onClick={() => setDateRanges({ ...dateRanges, [tab]: { from: "", to: "" } })}
+              className="text-12 text-accent-primary hover:underline"
+            >
+              Clear dates
+            </button>
+          )}
         </div>
       )}
       <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
@@ -223,7 +256,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           <p className="px-4 py-8 text-center text-13 text-tertiary">
             {tab === "waiting"
               ? "Nothing waits on you."
-              : tab === "mine" && statusFilter === "any"
+              : tab === "mine" && statusFilter === "any" && !dateRange.from && !dateRange.to
                 ? "You have no missed deadlines."
                 : "No cases here."}
           </p>

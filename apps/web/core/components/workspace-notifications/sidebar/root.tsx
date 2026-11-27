@@ -8,6 +8,7 @@ import { useTranslation } from "@plane/i18n";
 import { Header, Row, ERowVariant, EHeaderVariant, ContentWrapper } from "@plane/ui";
 import { cn, getNumberCount } from "@plane/utils";
 // components
+import { InboxApprovalsCard } from "@/components/deadlines/inbox-approvals-card";
 import { CountChip } from "@/components/common/count-chip";
 // hooks
 import { useWorkspaceNotifications } from "@/hooks/store/notifications";
@@ -88,6 +89,9 @@ export const NotificationsSidebarRoot = observer(function NotificationsSidebarRo
             </div>
           ))}
         </Header>
+
+        {/* missed-deadline approvals waiting on the person */}
+        <InboxApprovalsCard workspaceSlug={workspaceSlug.toString()} />
 
         {/* applied filters */}
         <AppliedFilters workspaceSlug={workspaceSlug.toString()} />

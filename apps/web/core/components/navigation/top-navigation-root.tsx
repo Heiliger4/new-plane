@@ -13,6 +13,7 @@ import useSWR from "swr";
 import { useCallback, useEffect, useState } from "react";
 import { InboxPanel } from "@/components/workspace-notifications/panel";
 import { useWorkspaceNotifications } from "@/hooks/store/notifications";
+import { useApprovalsSummary } from "@/components/deadlines/use-approvals";
 import { inboxReturnPath, isInboxPath, rememberInboxReturn } from "@/hooks/use-inbox-return";
 
 export const TopNavigationRoot = observer(function TopNavigationRoot() {
@@ -42,9 +43,14 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
 
   // Calculate notification count
   const isMentionsEnabled = unreadNotificationsCount.mention_unread_notifications_count > 0;
-  const totalNotifications = isMentionsEnabled
-    ? unreadNotificationsCount.mention_unread_notifications_count
-    : unreadNotificationsCount.total_unread_notifications_count;
+  // delay cases waiting on the person count as notifications too
+  const { data: approvals } = useApprovalsSummary(slug || undefined);
+  const totalNotifications =
+    (isMentionsEnabled
+      ? unreadNotificationsCount.mention_unread_notifications_count
+      : unreadNotificationsCount.total_unread_notifications_count) +
+    (approvals?.waiting_on_me ?? 0) +
+    (approvals?.to_justify ?? 0);
 
   const inboxIcon = (
     <div className="relative">

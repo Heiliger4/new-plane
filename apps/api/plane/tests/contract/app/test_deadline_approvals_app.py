@@ -364,6 +364,14 @@ class TestApprovalsApi:
             self.url(org, f"delay-cases/{case.id}/decide/"), {"decision": "approve", "comment": "Fine"}, format="json"
         )
         assert decided.status_code == 200 and decided.data["status"] == "pending_director"
+        # decided by me, filtered by status and by the missed date
+        listed = lead.get(self.url(org, "delay-cases/?tab=decided&status=open")).data["cases"]
+        assert [row["id"] for row in listed] == [str(case.id)]
+        assert lead.get(self.url(org, "delay-cases/?tab=decided&status=approved")).data["cases"] == []
+        missed = case.missed_date.isoformat()
+        assert len(lead.get(self.url(org, f"delay-cases/?tab=decided&from={missed}&to={missed}")).data["cases"]) == 1
+        later = (case.missed_date + timedelta(days=1)).isoformat()
+        assert lead.get(self.url(org, f"delay-cases/?tab=decided&from={later}")).data["cases"] == []
         assert [row["decision"] for row in decided.data["decisions"]][-1] == "approved"
 
         # someone outside the case doesn't see it
