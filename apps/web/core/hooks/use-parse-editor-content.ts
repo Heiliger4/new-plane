@@ -2,7 +2,7 @@ import { useCallback } from "react";
 // plane types
 import type { TSearchEntities } from "@plane/types";
 // helpers
-import { getBase64Image, getEditorAssetSrc } from "@plane/utils";
+import { getEditorAssetSrc } from "@plane/utils";
 import type { TCustomComponentsMetaData } from "@plane/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
@@ -14,8 +14,35 @@ type TArgs = {
   workspaceSlug: string;
 };
 
+/** An image as a data: URL, fetched with the person's sign-in (page images are protected assets) */
+const toDataUrl = async (url: string): Promise<string> => {
+  const response = await fetch(url, { credentials: "include" });
+  if (!response.ok) throw new Error(`Failed to fetch image: ${response.status}`);
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("loadend", () => {
+      if (reader.result) resolve(reader.result as string);
+      else reject(new Error("Failed to read the image"));
+    });
+    reader.readAsDataURL(blob);
+  });
+};
+
 export const useParseEditorContent = (args: TArgs) => {
   const { projectId, workspaceSlug } = args;
+  /**
+   * An image's address for an export: pages store their own images as asset ids, and ?content=1 has the API return
+   * the bytes itself (its usual redirect to the file store can't be read by the browser from here)
+   */
+  const resolveAssetSrc = useCallback(
+    (src: string) => {
+      if (/^(https?:|data:|blob:)/.test(src)) return src;
+      const url = getEditorAssetSrc({ assetId: src, projectId, workspaceSlug });
+      return url ? `${url}?content=1` : src;
+    },
+    [projectId, workspaceSlug]
+  );
   // store hooks
   const { getUserDetails } = useMember();
   // parse additional content
@@ -108,7 +135,7 @@ export const useParseEditorContent = (args: TArgs) => {
           const width = component.getAttribute("width") ?? "";
           // create an img element to replace the image-component
           const img = doc.createElement("img");
-          img.src = src;
+          img.src = resolveAssetSrc(src);
           img.style.height = height;
           img.style.width = width;
           // replace the image-component with the img element
@@ -123,8 +150,7 @@ export const useParseEditorContent = (args: TArgs) => {
           const src = img.getAttribute("src");
           if (src) {
             try {
-              const base64Image = await getBase64Image(src);
-              img.src = base64Image;
+              img.src = await toDataUrl(resolveAssetSrc(src));
             } catch (error) {
               // log the error if the image conversion fails
               console.error("Failed to convert image to base64:", error);
@@ -154,7 +180,7 @@ export const useParseEditorContent = (args: TArgs) => {
       serializedDoc = serializedDoc.replace(/background-color: null/g, "").replace(/color: null/g, "");
       return serializedDoc;
     },
-    [getUserDetails, parseAdditionalEditorContent]
+    [getUserDetails, parseAdditionalEditorContent, resolveAssetSrc]
   );
 
   /**
@@ -191,7 +217,8 @@ export const useParseEditorContent = (args: TArgs) => {
         }
       });
       // replace the matched image components with <img src={src} >
-      const imageComponentRegex = /<image-component[^>]*src="([^"]+)"[^>]*>[^]*<\/image-component>/g;
+      // lazy: each image on its own (greedy would swallow everything between the first and the last one)
+      const imageComponentRegex = /<image-component[^>]*src="([^"]+)"[^>]*>[^]*?<\/image-component>/g;
       const imgTagRegex = /<img[^>]*src="([^"]+)"[^>]*\/?>/g;
       if (noAssets) {
         // remove all image components
@@ -200,16 +227,38 @@ export const useParseEditorContent = (args: TArgs) => {
         // replace the matched image components with <img src={src} >
         parsedMarkdownContent = parsedMarkdownContent.replace(
           imageComponentRegex,
-          (_match, src) => `<img src="${src}" >`
+          (_match, src) => `<img src="${resolveAssetSrc(src)}" >`
         );
       }
       // remove all issue-embed components
-      const issueEmbedRegex = /<issue-embed-component[^>]*>[^]*<\/issue-embed-component>/g;
+      const issueEmbedRegex = /<issue-embed-component[^>]*>[^]*?<\/issue-embed-component>/g;
       parsedMarkdownContent = parsedMarkdownContent.replace(issueEmbedRegex, "");
       return parsedMarkdownContent;
     },
-    [getUserDetails, parseAdditionalEditorContent, workspaceSlug]
+    [getUserDetails, parseAdditionalEditorContent, workspaceSlug, resolveAssetSrc]
   );
+
+  /**
+   * The images of exported markdown put inside the file as data: URLs, so they show wherever the file is opened (the
+   * app's image addresses need the person's sign-in). An image that can't be fetched keeps its address.
+   */
+  const embedMarkdownImages = useCallback(async (markdown: string): Promise<string> => {
+    const sources = new Set<string>();
+    for (const match of markdown.matchAll(/<img[^>]*src="(https?:[^"]+)"[^>]*>/g)) sources.add(match[1]);
+    for (const match of markdown.matchAll(/!\[[^\]]*\]\((https?:[^)\s]+)[^)]*\)/g)) sources.add(match[1]);
+    let result = markdown;
+    await Promise.all(
+      Array.from(sources).map(async (url) => {
+        try {
+          const dataUrl = await toDataUrl(url);
+          result = result.split(url).join(dataUrl);
+        } catch (error) {
+          console.error("Failed to embed image:", error);
+        }
+      })
+    );
+    return result;
+  }, []);
 
   const getEditorMetaData = useCallback(
     (htmlContent: string): TCustomComponentsMetaData => {
@@ -268,6 +317,7 @@ export const useParseEditorContent = (args: TArgs) => {
   return {
     replaceCustomComponentsFromHTMLContent,
     replaceCustomComponentsFromMarkdownContent,
+    embedMarkdownImages,
     getEditorMetaData,
   };
 };
