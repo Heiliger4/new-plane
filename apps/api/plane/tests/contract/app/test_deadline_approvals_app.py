@@ -124,10 +124,10 @@ class TestApprovedDeadline:
         record_deadline_change(issue.id, org["director"].id, issue.target_date, issue.target_date + timedelta(days=5))
         assert "director" in deadline_edit_denied(org["lead"], issue)
         assert deadline_edit_denied(org["cto"], issue) is None and deadline_edit_denied(org["admin"], issue) is None
-        # with deadline approvals off, nothing is locked
+        # deadline approvals can't be switched off any more: a setting saved while off doesn't unlock it
         org["setting"].enabled = False
         org["setting"].save()
-        assert deadline_edit_denied(org["developer"], issue) is None
+        assert "director" in deadline_edit_denied(org["developer"], issue)
 
     @pytest.mark.django_db
     def test_the_work_item_refuses_the_change(self, org):
@@ -152,7 +152,7 @@ class TestDetection:
         assert DelayCase.objects.filter(issue=issue).count() == 1
 
     @pytest.mark.django_db
-    def test_nothing_opens_when_switched_off_or_before_it_was_switched_on(self, org):
+    def test_nothing_opens_for_a_deadline_missed_before_the_workspace_counted_them(self, org):
         org["setting"].enabled_at = timezone.now()
         org["setting"].save()
         late_item(org, days_late=5)
@@ -170,11 +170,31 @@ class TestDetection:
         assert not DelayCase.objects.exists()
 
     @pytest.mark.django_db
-    def test_grace_days(self, org):
+    def test_overdue_the_day_after_its_due_date_whatever_grace_period_was_saved(self, org):
         org["setting"].grace_days = 5
         org["setting"].save()
-        late_item(org, days_late=3)
+        due_today = late_item(org, days_late=0, name="Due today")
+        late = late_item(org, days_late=1, name="Due yesterday")
         check_workspace(org["setting"])
+        assert list(DelayCase.objects.values_list("issue_id", flat=True)) == [late.id]
+        assert not DelayCase.objects.filter(issue=due_today).exists()
+
+    @pytest.mark.django_db
+    def test_every_workspace_is_checked_counting_from_when_it_first_was(self, org, create_user):
+        from plane.db.models import Workspace, WorkspaceDeadlineSetting
+        from plane.utils.deadlines.detection import daily_check
+
+        # a workspace that never had a setting, and one that had approvals switched off
+        other = Workspace.objects.create(name="Other", owner=create_user, slug=f"other-{uuid4().hex[:6]}")
+        org["setting"].enabled = False
+        org["setting"].save()
+        late_item(org, days_late=2)
+        daily_check()
+        new = WorkspaceDeadlineSetting.objects.get(workspace=other)
+        assert new.enabled and new.enabled_at is not None
+        org["setting"].refresh_from_db()
+        assert org["setting"].enabled and org["setting"].enabled_at > timezone.now() - timedelta(minutes=5)
+        # their deadlines count from now: the item missed two days ago opens no case
         assert not DelayCase.objects.exists()
 
 
@@ -391,13 +411,19 @@ class TestApprovalsApi:
 
         assert (
             client_for(org["developer"])
-            .patch(self.url(org, "deadline-settings/"), {"enabled": False}, format="json")
+            .patch(self.url(org, "deadline-settings/"), {"step_days": 3}, format="json")
             .status_code
             == 403
         )
-        saved = admin.patch(self.url(org, "deadline-settings/"), {"grace_days": 2, "step_days": 3}, format="json")
-        assert saved.status_code == 200 and saved.data["grace_days"] == 2
-        assert admin.patch(self.url(org, "deadline-settings/"), {"grace_days": -1}, format="json").status_code == 400
+        # only the time per step is set; approvals stay on and there is no grace period
+        saved = admin.patch(
+            self.url(org, "deadline-settings/"), {"enabled": False, "grace_days": 2, "step_days": 3}, format="json"
+        )
+        assert saved.status_code == 200 and saved.data["step_days"] == 3 and saved.data["enabled"] is True
+        assert "grace_days" not in saved.data
+        org["setting"].refresh_from_db()
+        assert org["setting"].enabled and org["setting"].grace_days == 0
+        assert admin.patch(self.url(org, "deadline-settings/"), {"step_days": 0}, format="json").status_code == 400
 
         metrics = admin.get(self.url(org, "deadline-metrics/")).data
         assert metrics["metrics"]["cases_by_step"] == {"awaiting_justification": 1}
@@ -415,13 +441,13 @@ class TestApprovalsApi:
         assert sheets["Cases"]["B2"].value == "Build the wallet"
 
     @pytest.mark.django_db
-    def test_nothing_shows_while_switched_off(self, org):
+    def test_approvers_and_admins_see_it_and_others_only_with_a_case(self, org):
+        # a setting saved while approvals could be switched off doesn't hide them
         org["setting"].enabled = False
         org["setting"].save()
-        summary = client_for(org["lead"]).get(self.url(org, "approvals/summary/")).data
-        assert summary["show"] is False and summary["badge"] == 0
-        # workspace admins still see it, to switch it on
+        assert client_for(org["lead"]).get(self.url(org, "approvals/summary/")).data["show"] is True
         assert client_for(org["admin"]).get(self.url(org, "approvals/summary/")).data["show"] is True
+        assert client_for(org["outsider"]).get(self.url(org, "approvals/summary/")).data["show"] is False
 
 
 @pytest.mark.contract

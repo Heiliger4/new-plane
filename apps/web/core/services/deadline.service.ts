@@ -116,7 +116,8 @@ export type TApprovalsSummary = {
   categories: TDelayCategoryOption[];
 };
 
-export type TDeadlineSetting = { enabled: boolean; enabled_at: string | null; grace_days: number; step_days: number };
+/** deadline approvals are always on: `enabled_at` is when the workspace's deadlines started to count */
+export type TDeadlineSetting = { enabled: boolean; enabled_at: string | null; step_days: number };
 
 export type TWorkItemDeadline = {
   enabled: boolean;

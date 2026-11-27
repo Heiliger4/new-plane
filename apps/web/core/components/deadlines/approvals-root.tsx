@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { CalendarClock, ClipboardCheck, Download, FileSpreadsheet, Inbox, ListChecks, UserRound } from "lucide-react";
@@ -113,33 +112,12 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     return { cases };
   });
 
-  if (!summaryLoading && summary && !summary.enabled && summary.is_admin) {
-    return (
-      <div className="mx-auto max-w-md p-8 text-center">
-        <span className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-accent-subtle">
-          <CalendarClock className="size-6 text-accent-primary" />
-        </span>
-        <p className="text-15 font-medium text-primary">Deadline approvals are off</p>
-        <p className="mt-1 text-13 text-tertiary">Switch them on to start tracking missed deadlines.</p>
-        <Link href={`/${workspaceSlug}/settings/notifications`} className="mt-4 inline-block">
-          <Button variant="primary" size="sm">
-            Open settings
-          </Button>
-        </Link>
-      </div>
-    );
-  }
-
   if (!summaryLoading && summary && !summary.show) {
     return (
       <div className="mx-auto max-w-xl p-8 text-center">
         <CalendarClock className="mx-auto mb-2 size-8 text-tertiary" />
         <p className="text-14 font-medium text-primary">Nothing to approve</p>
-        <p className="mt-1 text-13 text-tertiary">
-          {summary.enabled
-            ? "Delay justifications that wait on you will show here."
-            : "Deadline approvals are off in this workspace. Admins switch them on in Settings, Notifications."}
-        </p>
+        <p className="mt-1 text-13 text-tertiary">Delay justifications that wait on you will show here.</p>
       </div>
     );
   }

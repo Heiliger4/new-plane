@@ -39,8 +39,6 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
     { revalidateOnFocus: true, shouldRetryOnError: false }
   );
   if (!data) return null;
-  const hasHistory = data.cases.length > 0 || data.changes.some((change) => change.status !== "approved");
-  if (!data.enabled && !hasHistory) return null;
   if (!data.is_overdue && !data.can_request && data.cases.length === 0 && !data.locked_by && data.changes.length === 0)
     return null;
 
@@ -86,7 +84,7 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
         </div>
       )}
       {/* overdue, for everyone else: its case when there is one */}
-      {data.enabled && data.is_overdue && !data.can_request && !actionable && !open && (
+      {data.is_overdue && !data.can_request && !actionable && !open && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-strong bg-danger-subtle px-3 py-2.5">
           <span className="flex items-start gap-2 text-13 text-danger-primary">
             <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />

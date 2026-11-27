@@ -15,13 +15,14 @@ from .base import BaseModel
 
 
 class WorkspaceDeadlineSetting(BaseModel):
-    """Deadline approvals for a workspace: off until an admin switches them on."""
+    """Deadline approvals for a workspace: always on (made the first time it is needed); admins set each step's time."""
 
     workspace = models.OneToOneField("db.Workspace", on_delete=models.CASCADE, related_name="deadline_setting")
-    enabled = models.BooleanField(default=False)
-    # when they were last switched on: only deadlines missed from then on open cases
+    # always true now (approvals can no longer be switched off); kept so an older release still reads it
+    enabled = models.BooleanField(default=True)
+    # when the workspace's deadlines started to count: only deadlines missed from then on open cases
     enabled_at = models.DateTimeField(null=True, blank=True)
-    # days after the due date before a work item counts as late
+    # no longer used (a work item is overdue the day after its due date); kept so an older release still reads it
     grace_days = models.PositiveSmallIntegerField(default=0)
     # working days each step (the developer's justification, each approval) gets before it escalates
     step_days = models.PositiveSmallIntegerField(default=2)

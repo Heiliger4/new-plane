@@ -5,7 +5,6 @@ metrics and the CSV export. See plane.utils.deadlines.
 """
 
 # Django imports
-from datetime import timedelta
 
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -25,7 +24,6 @@ from plane.db.models import (
     OPEN_CASE_STATUSES,
     WorkItemDeadline,
     Workspace,
-    WorkspaceDeadlineSetting,
 )
 from plane.utils.deadlines import access, cases, export, history, roles
 from plane.utils.deadlines.metrics import deadline_metrics, organization_overview
@@ -39,16 +37,12 @@ PAGE_SIZE = 200
 
 
 def _setting_data(setting):
-    return {
-        "enabled": setting.enabled,
-        "enabled_at": setting.enabled_at,
-        "grace_days": setting.grace_days,
-        "step_days": setting.step_days,
-    }
+    # always on: enabled_at is when this workspace's deadlines started to count
+    return {"enabled": True, "enabled_at": setting.enabled_at, "step_days": setting.step_days}
 
 
 class DeadlineSettingEndpoint(BaseAPIView):
-    """Deadline approvals for the workspace: everyone reads it (the app hides what's off); admins change it."""
+    """Deadline approvals for the workspace (always on): everyone reads it; admins set each step's time."""
 
     @allow_permission(MEMBERS, level="WORKSPACE")
     def get(self, request, slug):
@@ -58,16 +52,9 @@ class DeadlineSettingEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
     def patch(self, request, slug):
         workspace = get_object_or_404(Workspace, slug=slug)
-        setting, _ = WorkspaceDeadlineSetting.objects.get_or_create(workspace=workspace)
+        setting = setting_for(workspace.id)
         data = request.data
-        if "enabled" in data:
-            if not isinstance(data["enabled"], bool):
-                return Response({"error": "enabled must be true or false."}, status=status.HTTP_400_BAD_REQUEST)
-            if data["enabled"] and not setting.enabled:
-                # only deadlines missed from now on open cases
-                setting.enabled_at = timezone.now()
-            setting.enabled = data["enabled"]
-        for field, low, high in (("grace_days", 0, 30), ("step_days", 1, 30)):
+        for field, low, high in (("step_days", 1, 30),):
             if field in data:
                 value = data[field]
                 if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
@@ -86,7 +73,6 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
     @allow_permission(MEMBERS, level="WORKSPACE")
     def get(self, request, slug):
         workspace = get_object_or_404(Workspace, slug=slug)
-        setting = setting_for(workspace.id)
         user_id = request.user.id
         has_cases = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).exists()
         is_admin = roles.is_workspace_admin(workspace.id, user_id)
@@ -104,9 +90,9 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
         waiting, to_justify, changes = len(waiting_ids), len(to_justify_ids), len(change_ids)
         return Response(
             {
-                "enabled": setting.enabled,
-                # workspace admins always (they switch it on); while off, nobody else unless they have a case
-                "show": has_cases or (setting.enabled and approver) or is_admin,
+                "enabled": True,
+                # the people with a case, those who approve, and workspace admins
+                "show": has_cases or approver or is_admin,
                 "is_admin": is_admin,
                 "waiting_on_me": waiting,
                 "to_justify": to_justify,
@@ -256,10 +242,10 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
         )
         visible = access.visible_cases(issue.workspace_id, request.user.id).filter(issue=issue).order_by("-created_at")
         can_approve = roles.can_approve_deadlines(issue.workspace_id, issue.project_id, request.user.id)
-        lock = history.current_lock(issue.pk) if setting.enabled else None
+        lock = history.current_lock(issue.pk)
         return Response(
             {
-                "enabled": setting.enabled,
+                "enabled": True,
                 "is_overdue": _overdue_deadline(issue, setting) is not None,
                 # who set the current due date, when only their rank (or above) may change it
                 "locked_by": (
@@ -303,19 +289,17 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
 
 
 def _overdue_deadline(issue, setting):
-    """The approved deadline an open work item is past (with the grace period), or None."""
+    """The approved deadline an open work item is past (overdue the day after it), or None."""
     if issue.state_id and issue.state.group in ("completed", "cancelled"):
         return None
     deadline = history.approved_deadline(issue)
-    if deadline is None or deadline + timedelta(days=setting.grace_days) >= timezone.localdate():
+    if deadline is None or deadline >= timezone.localdate():
         return None
     return deadline
 
 
 def _request_refusal(issue, user, setting):
     """Why the person can't ask for a new date on this work item now, or None when they can."""
-    if not setting.enabled:
-        return "Deadline approvals are off in this workspace."
     # its assignees ask; a work item nobody is assigned to, its creator
     assigned = issue.assignees.filter(issue_assignee__deleted_at__isnull=True)
     if not assigned.filter(pk=user.pk).exists() and (assigned.exists() or issue.created_by_id != user.pk):
@@ -368,7 +352,7 @@ class DeadlineMetricsEndpoint(BaseAPIView):
             project_ids = access.overseen_project_ids(workspace.id, user_id)
         return Response(
             {
-                "enabled": setting_for(workspace.id).enabled,
+                "enabled": True,
                 "metrics": deadline_metrics(workspace.id, project_ids),
                 "organization": organization_overview(workspace.id),
             },

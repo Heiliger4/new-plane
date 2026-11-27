@@ -19,12 +19,12 @@ from plane.db.models import (
     OPEN_CASE_STATUSES,
     User,
     WorkItemDeadline,
-    WorkspaceDeadlineSetting,
+    Workspace,
 )
 
 from . import cases
 from .history import approved_deadline
-from .settings import today
+from .settings import setting_for, today
 
 logger = logging.getLogger("plane.worker")
 
@@ -43,7 +43,8 @@ def _late(deadline, setting, on_day):
         return False
     if setting.enabled_at and deadline < timezone.localtime(setting.enabled_at).date():
         return False
-    return deadline + timedelta(days=setting.grace_days) < on_day
+    # overdue the day after its due date
+    return deadline < on_day
 
 
 def _assignees(issue):
@@ -65,7 +66,7 @@ def _open_for(issue, deadline, setting):
 def check_workspace(setting, on_day=None):
     """Open, update and escalate the delay cases of one workspace. Returns counts for the log."""
     on_day = on_day or today()
-    cutoff = on_day - timedelta(days=setting.grace_days)
+    cutoff = on_day
     counts = {"opened": 0, "escalated": 0, "advanced": 0, "cancelled": 0}
     work_items = Issue.issue_objects.filter(workspace_id=setting.workspace_id).select_related("project", "state")
 
@@ -120,11 +121,12 @@ def check_workspace(setting, on_day=None):
 
 
 def daily_check(on_day=None):
-    """Every workspace with deadline approvals on; one workspace's error never stops the others."""
+    """Every workspace (deadline approvals are always on); one workspace's error never stops the others."""
     results = {}
-    for setting in WorkspaceDeadlineSetting.objects.filter(enabled=True).select_related("workspace"):
+    for workspace_id in Workspace.objects.values_list("id", flat=True):
         try:
-            results[str(setting.workspace_id)] = check_workspace(setting, on_day=on_day)
+            setting = setting_for(workspace_id)
+            results[str(workspace_id)] = check_workspace(setting, on_day=on_day)
         except Exception:  # noqa: BLE001 - logged, and the next workspace still runs
-            logger.exception("Deadline check failed for workspace %s", setting.workspace_id)
+            logger.exception("Deadline check failed for workspace %s", workspace_id)
     return results

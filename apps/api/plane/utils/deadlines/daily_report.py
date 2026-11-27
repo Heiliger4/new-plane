@@ -29,6 +29,7 @@ from plane.utils import notification_policy
 from . import roles
 from .detection import CLOSED_GROUPS, ON_HOLD_KEYS
 from .notify import app_url
+from .settings import setting_for
 
 logger = logging.getLogger("plane.worker")
 
@@ -167,7 +168,7 @@ def send_report(workspace, day, issues=None):
 
 def _claim(workspace, day):
     """Whether this run sends `day`'s report (nobody did yet): marks it sent first, so it goes out once."""
-    setting, _ = WorkspaceDeadlineSetting.objects.get_or_create(workspace=workspace)
+    setting = setting_for(workspace.id)
     return bool(
         WorkspaceDeadlineSetting.objects.filter(pk=setting.pk)
         .filter(Q(report_sent_on__isnull=True) | Q(report_sent_on__lt=day))

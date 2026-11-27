@@ -28,7 +28,6 @@ from plane.db.models import (
     User,
     WorkItemDeadline,
     Workspace,
-    WorkspaceDeadlineSetting,
 )
 
 # what marks the samples (the "case opened" step of a sample case, and a sample due date change's reason)
@@ -85,11 +84,6 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--workspace", required=True, help="Workspace slug")
         parser.add_argument("--clear", action="store_true", help="Remove the samples instead")
-        parser.add_argument(
-            "--no-enable",
-            action="store_true",
-            help="Leave deadline approvals as they are (by default they are switched on, from now)",
-        )
 
     def handle(self, *args, **options):
         workspace = Workspace.objects.filter(slug=options["workspace"]).first()
@@ -110,12 +104,10 @@ class Command(BaseCommand):
             raise CommandError(
                 "The workspace needs a project teamspace with a lead, members and work items assigned to them."
             )
-        if not options["no_enable"]:
-            setting, _ = WorkspaceDeadlineSetting.objects.get_or_create(workspace=workspace)
-            if not setting.enabled:
-                # from now: the samples are there, but no real work item opens a case for an old deadline
-                setting.enabled, setting.enabled_at = True, timezone.now()
-                setting.save()
+        # deadline approvals are always on; a workspace that never had them counts its deadlines from now
+        from plane.utils.deadlines.settings import setting_for
+
+        setting_for(workspace.id)
 
         random.seed(workspace.id.int % 10_000)
         # nobody is notified about samples

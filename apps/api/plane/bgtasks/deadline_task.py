@@ -156,7 +156,9 @@ def send_deadline_report_email(self, receiver_id, title, items, total, url):
             use_tls=use_tls == "1",
             use_ssl=use_ssl == "1",
         )
-        message = EmailMultiAlternatives(subject=title[:200], body=body, from_email=sender, to=[email], connection=connection)
+        message = EmailMultiAlternatives(
+            subject=title[:200], body=body, from_email=sender, to=[email], connection=connection
+        )
         message.attach_alternative(html_body, "text/html")
         message.send()
         return "sent"
@@ -178,7 +180,10 @@ def send_deadline_report_telegram(self, receiver_id, title, items, total, url):
         return "not-connected"
     rows, more = _report_lines(items[:TELEGRAM_REPORT_ITEMS], total)
     lines = ["📋  <b>Daily report: missed deadlines</b>", RULE, html.escape(title), ""]
-    lines += [f"⏰  <b>{html.escape(key)}</b> {html.escape(name[:80])} · <i>{html.escape(who)}</i>" for key, name, who, _ in rows]
+    lines += [
+        f"⏰  <b>{html.escape(key)}</b> {html.escape(name[:80])} · <i>{html.escape(who)}</i>"
+        for key, name, who, _ in rows
+    ]
     if more:
         lines.append(f"… and {more} more")
     markup = None

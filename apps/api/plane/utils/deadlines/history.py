@@ -16,7 +16,6 @@ from django.utils import timezone
 from plane.db.models import DeadlineChangeStatus, Issue, User, WorkItemDeadline
 
 from . import roles
-from .settings import is_enabled
 
 
 def _as_date(value):
@@ -65,12 +64,10 @@ def current_lock(issue_id):
 
 def deadline_edit_denied(user, issue):
     """
-    Why `user` can't change this work item's due date, or None. While deadline approvals are on, a due date set by
+    Why `user` can't change this work item's due date, or None. A due date set by
     someone of a higher rank (e.g. a director, through an approved delay case) can only be changed by that rank or
     above; anyone else asks for a new date in Approvals.
     """
-    if not is_enabled(issue.workspace_id):
-        return None
     lock = current_lock(issue.pk)
     if lock is None or lock.level == roles.LEVEL_MEMBER:
         return None

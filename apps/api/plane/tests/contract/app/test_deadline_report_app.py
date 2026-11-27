@@ -69,7 +69,14 @@ def org(workspace, create_user):
         for group in ("unstarted", "completed")
     }
     paused_state = State.objects.create(name="Todo", project=paused, group="unstarted", default=True)
-    return {"workspace": workspace, "project": project, "paused": paused, "paused_state": paused_state, **states, **people}
+    return {
+        "workspace": workspace,
+        "project": project,
+        "paused": paused,
+        "paused_state": paused_state,
+        **states,
+        **people,
+    }
 
 
 def item(org, name, due=TODAY, assignee="dev", state="unstarted", project=None, creator=None):
