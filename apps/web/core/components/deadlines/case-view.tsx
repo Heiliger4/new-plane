@@ -2,7 +2,7 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { CalendarClock, CheckCircle2, CornerUpLeft, ExternalLink, Forward, Send, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, ExternalLink, Forward, Send, XCircle } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -209,16 +209,7 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
         >
           Reject
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={saving === "return"}
-          disabled={!comment.trim() || saving !== null}
-          onClick={() => void decide("return")}
-          prependIcon={<CornerUpLeft className="size-3.5" />}
-        >
-          Send back
-        </Button>
+
         {delayCase.can_forward && (
           <Button
             variant="secondary"
@@ -245,7 +236,8 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
       <p className="text-11 text-tertiary">
         {delayCase.approve_is_final
           ? "Approving sets the work item's due date; people below your rank can't change it."
-          : "Approving sends it to the next approver with this date."}
+          : "Approving sends it to the next approver with this date."}{" "}
+        Rejecting sends it back to the developer, who can fix it and resubmit.
       </p>
     </div>
   );
