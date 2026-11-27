@@ -13895,7 +13895,7 @@
                     }
                   ]
                 },
-                "description": "Every visible case and every decision on it, as CSV (for audits)."
+                "description": "Every visible case and its history for audits: CSV (one row per decision) or Excel (?file=xlsx)."
               }
             },
             {
@@ -18859,6 +18859,62 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/issues/:issue_id/deadline/request/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/issues/:issue_id/deadline/request/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "issues",
+                    ":issue_id",
+                    "deadline",
+                    "request",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "issue_id",
+                      "value": "{{issueId}}"
+                    }
+                  ]
+                },
+                "description": "An assignee of an overdue work item opens their case now (instead of waiting for the daily check).",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
