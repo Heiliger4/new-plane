@@ -9,9 +9,9 @@ type TGroupRow = {
 
 /** Rows without properties, in the order the permissions page shows them */
 export const SIMPLE_ROWS: (TGroupRow & { label: string; description: string })[] = [
-  { action: "create", label: "Create", description: "Create new work items.", own: "create", others: null },
-  { action: "view", label: "View", description: "See work items.", own: "view_own", others: "view_others" },
-  { action: "delete", label: "Delete", description: "Delete work items.", own: "delete_own", others: "delete_others" },
+  { action: "create", label: "Create", description: "New work items", own: "create", others: null },
+  { action: "view", label: "View", description: "Open and read", own: "view_own", others: "view_others" },
+  { action: "delete", label: "Delete", description: "Remove for good", own: "delete_own", others: "delete_others" },
 ];
 
 /** Edit and Move: each a group of work item properties with their own boxes */
@@ -24,7 +24,7 @@ export const PROPERTY_GROUPS: {
   {
     group: "edit",
     label: "Edit",
-    description: "Change a work item's details.",
+    description: "Change details",
     properties: [
       { key: "title_description", label: "Title & description" },
       { key: "priority", label: "Priority" },
@@ -38,7 +38,7 @@ export const PROPERTY_GROUPS: {
   {
     group: "move",
     label: "Move",
-    description: "Change a work item's state or assignees, or reorder it.",
+    description: "State, assignees, order",
     properties: [
       { key: "state", label: "State" },
       { key: "assignees", label: "Assignees" },

@@ -1,18 +1,28 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Check,
+  ChevronDown,
   Eye,
+  FileStack,
   Info,
+  Layers3,
   Lock,
+  Minus,
+  Move,
+  PenLine,
   Pencil,
   Plus,
+  Settings2,
   ShieldCheck,
+  Sparkles,
   Trash2,
   User,
   Users,
+  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 // plane imports
@@ -20,7 +30,7 @@ import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TWorkItemPermissionKey, TWorkItemPermissions, TWorkItemProperty } from "@plane/types";
-import { Checkbox, Loader, ToggleSwitch } from "@plane/ui";
+import { Loader, ToggleSwitch } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
 import { useUserPermissions } from "@/hooks/store/user";
@@ -49,42 +59,84 @@ const ROW_ICONS: Record<string, LucideIcon> = {
 };
 const WHOSE: TWhose[] = ["own", "others"];
 
+/** The presets as cards: what each one means at a glance */
+const PRESET_CARDS: Record<string, { icon: LucideIcon; blurb: string }> = {
+  full: { icon: Sparkles, blurb: "Everything" },
+  no_delete: { icon: PenLine, blurb: "No deleting" },
+  move: { icon: Move, blurb: "State and assignees" },
+  view: { icon: Eye, blurb: "Read only" },
+};
+
 type TOptions = { is_default: boolean; can_decide_intake: boolean; appear_on_dashboard: boolean };
 
 const errorMessage = (error: unknown) =>
   (error as { error?: string } | undefined)?.error ?? "The permissions could not be saved.";
 
-function Box(props: {
-  checked: boolean;
-  indeterminate?: boolean;
-  disabled?: boolean;
+const whoseLabel = (whose: TWhose) => (whose === "own" ? "own" : "others'");
+
+/** One box of the matrix: a pill that reads Allowed / Off (or All / Some / None for a group) */
+function Pill(props: {
+  state: "on" | "off" | "some";
   label: string;
-  onChange?: (checked: boolean) => void;
+  caption?: string;
+  disabled?: boolean;
+  locked?: boolean;
+  onToggle?: () => void;
 }) {
-  const { checked, indeterminate, disabled, label, onChange } = props;
+  const { state, label, caption, disabled, locked, onToggle } = props;
+  const Icon = state === "on" ? Check : state === "some" ? Minus : X;
   return (
-    <Checkbox
-      // the box's own size: the tick is centred on the container
-      containerClassName="size-4"
-      checked={checked}
-      indeterminate={indeterminate}
-      disabled={disabled}
+    <button
+      type="button"
+      role="switch"
+      aria-checked={state === "some" ? "mixed" : state === "on"}
       aria-label={label}
-      onChange={(event) => onChange?.(event.target.checked)}
-    />
+      title={locked ? "Viewing can't be switched off yet" : undefined}
+      disabled={disabled}
+      onClick={onToggle}
+      className={cn(
+        "inline-flex h-7 min-w-[92px] items-center justify-center gap-1.5 rounded-full border px-3 text-12 font-medium transition-all",
+        {
+          "border-success-subtle bg-success-subtle text-success-primary": state === "on",
+          "border-warning-subtle bg-warning-subtle text-warning-primary": state === "some",
+          "border-subtle bg-layer-1 text-tertiary": state === "off",
+          "hover:-translate-y-px hover:shadow-raised-100": !disabled,
+          "cursor-not-allowed opacity-70": disabled,
+        }
+      )}
+    >
+      {locked ? <Lock className="size-3" /> : <Icon className="size-3.5" />}
+      {caption ?? (state === "on" ? "Allowed" : state === "some" ? "Some" : "Off")}
+    </button>
   );
 }
 
-const whoseLabel = (whose: TWhose) => (whose === "own" ? "own" : "others'");
+function SectionHeading(props: { icon: LucideIcon; title: string; description: string; right?: React.ReactNode }) {
+  const { icon: Icon, title, description, right } = props;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle px-5 py-4">
+      <div className="flex items-center gap-3">
+        <span className="flex size-9 items-center justify-center rounded-lg bg-accent-subtle">
+          <Icon className="size-4 text-accent-primary" />
+        </span>
+        <div>
+          <h3 className="text-14 font-semibold text-primary">{title}</h3>
+          <p className="text-12 text-tertiary">{description}</p>
+        </div>
+      </div>
+      {right}
+    </div>
+  );
+}
 
-const rowHeading = (icon: LucideIcon, label: string, description: string) => {
+const rowTitle = (icon: LucideIcon, label: string, description: string) => {
   const Icon = icon;
   return (
     <span className="flex items-center gap-3">
       <span className="flex size-9 flex-shrink-0 items-center justify-center rounded-lg border border-subtle bg-layer-1">
         <Icon className="size-4 text-secondary" />
       </span>
-      <span>
+      <span className="min-w-0">
         <span className="block text-13 font-medium text-primary">{label}</span>
         <span className="block text-12 text-tertiary">{description}</span>
       </span>
@@ -110,6 +162,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
   const [permissions, setPermissions] = useState<TWorkItemPermissions | null>(null);
   const [options, setOptions] = useState<TOptions | null>(null);
   const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!team || !saved) return;
@@ -125,9 +178,10 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
     if (!isLoading && !team)
       return <p className="text-13 text-tertiary">This teamspace doesn&apos;t exist any more.</p>;
     return (
-      <Loader className="space-y-3">
-        <Loader.Item height="60px" />
-        <Loader.Item height="320px" />
+      <Loader className="mx-auto max-w-4xl space-y-3">
+        <Loader.Item height="80px" />
+        <Loader.Item height="140px" />
+        <Loader.Item height="360px" />
       </Loader>
     );
   }
@@ -160,6 +214,14 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
       for (const property of Object.keys(next.fields) as TWorkItemProperty[])
         next.fields[property] = { own: value, others: value };
     });
+  const resetToSaved = () => {
+    setPermissions(clonePermissions(saved));
+    setOptions({
+      is_default: team.is_default,
+      can_decide_intake: team.can_decide_intake,
+      appear_on_dashboard: team.appear_on_dashboard,
+    });
+  };
 
   const save = async () => {
     setSaving(true);
@@ -178,41 +240,10 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
     }
   };
 
-  const simpleRow = (row: (typeof SIMPLE_ROWS)[number]) => (
-    <tr key={row.action} className="border-t border-subtle">
-      <td className="px-5 py-3.5">{rowHeading(ROW_ICONS[row.action], row.label, row.description)}</td>
-      {WHOSE.map((whose) => {
-        const key = whose === "own" ? row.own : row.others;
-        const locked = !!key && ALWAYS_ON_PERMISSIONS.includes(key);
-        return (
-          <td key={whose} className="w-44 px-4 py-3.5">
-            <span className="flex items-center justify-center gap-1.5">
-              {key ? (
-                <>
-                  <Box
-                    checked={permissions[key]}
-                    disabled={readOnly || locked}
-                    label={`${row.label} ${whoseLabel(whose)} work items`}
-                    onChange={(value) => setKey(key, value)}
-                  />
-                  {locked && (
-                    <span title="Viewing can't be switched off yet">
-                      <Lock className="size-3 text-placeholder" />
-                    </span>
-                  )}
-                </>
-              ) : (
-                <span className="text-placeholder">—</span>
-              )}
-            </span>
-          </td>
-        );
-      })}
-    </tr>
-  );
+  const percent = Math.round((selected / total) * 100);
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 pb-10">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 pb-10">
       <Link
         href={`/${workspaceSlug}/settings/teamspaces`}
         className="flex w-fit items-center gap-1 text-12 text-tertiary hover:text-primary"
@@ -220,177 +251,289 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         <ArrowLeft className="size-3.5" /> Teamspaces
       </Link>
 
-      {/* header */}
-      <div className="flex items-start gap-4">
-        <span className="flex size-12 flex-shrink-0 items-center justify-center rounded-xl border border-accent-subtle bg-accent-subtle">
-          <ShieldCheck className="size-6 text-accent-primary" />
-        </span>
-        <div className="min-w-0">
-          <p className="tracking-wider text-11 font-semibold text-accent-primary uppercase">Teamspace permissions</p>
-          <h2 className="text-20 font-semibold text-primary">{team.name}</h2>
-          <p className="mt-0.5 text-13 text-tertiary">
-            What its people can do with work items they created or are assigned to, and with everyone else&apos;s.
-          </p>
+      {/* hero: who this is for, and how much they can do */}
+      <div className="relative overflow-hidden rounded-2xl border border-subtle bg-gradient-to-br from-accent-subtle via-surface-1 to-surface-1 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-5">
+          <div className="flex items-center gap-4">
+            <span className="flex size-14 items-center justify-center rounded-2xl bg-accent-primary shadow-raised-100">
+              <ShieldCheck className="size-7 text-white" />
+            </span>
+            <div>
+              <p className="tracking-wider text-11 font-semibold text-accent-primary uppercase">
+                Teamspace permissions
+              </p>
+              <h2 className="text-22 font-semibold text-primary">{team.name}</h2>
+              <p className="text-13 text-tertiary">
+                {team.member_ids.length} {team.member_ids.length === 1 ? "person" : "people"} ·{" "}
+                <span className="font-medium text-primary">{preset?.label ?? "Custom"}</span>
+              </p>
+            </div>
+          </div>
+          <div className="w-40">
+            <p className="mb-1.5 text-right text-12 text-tertiary">
+              <span className="font-medium text-primary">{selected}</span> / {total} on
+            </p>
+            <div className="h-2 overflow-hidden rounded-full bg-layer-2">
+              <div className="h-full rounded-full bg-accent-primary transition-all" style={{ width: `${percent}%` }} />
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="flex items-start gap-2.5 rounded-lg border border-subtle bg-layer-1 px-4 py-3 text-12 text-secondary">
-        <Info className="mt-px size-4 flex-shrink-0 text-tertiary" />
-        <span>
-          <span className="font-medium text-primary">Workspace admins always have full access.</span> Project admins
-          also set dates, the estimate and the priority in their projects, and delete any work item when deleting is
-          allowed.
-        </span>
-      </div>
+      <p className="flex items-center gap-2 text-12 text-tertiary">
+        <Info className="size-3.5" /> Admins always have full access.
+      </p>
 
-      {/* the grid */}
-      <section className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-        {!readOnly && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle px-5 py-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-12 text-tertiary">Quick set</span>
-              {WORK_ITEM_PERMISSION_PRESETS.map((option) => (
+      {/* Work items */}
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface-1">
+        <SectionHeading
+          icon={FileStack}
+          title="Work items"
+          description="Theirs and everyone else's"
+          right={
+            !readOnly && (
+              <span className="flex items-center gap-3 text-12">
                 <button
-                  key={option.key}
                   type="button"
-                  onClick={() => setPermissions(clonePermissions(option.permissions))}
-                  className={cn("rounded-full border px-2.5 py-1 text-12 transition-colors", {
-                    "border-accent-strong bg-accent-subtle font-medium text-accent-primary": preset?.key === option.key,
-                    "border-subtle text-secondary hover:bg-layer-1": preset?.key !== option.key,
-                  })}
+                  className="font-medium text-accent-primary hover:underline"
+                  onClick={() => setAll(true)}
                 >
-                  {option.label}
+                  Allow everything
                 </button>
-              ))}
-              {!preset && (
-                <span className="rounded-full border border-accent-strong bg-accent-subtle px-2.5 py-1 text-12 font-medium text-accent-primary">
-                  Custom
-                </span>
-              )}
-            </div>
-            <span className="flex items-center gap-3 text-12">
-              <span className="text-tertiary">
-                {selected} of {total} selected
+                <span className="text-placeholder">·</span>
+                <button type="button" className="text-secondary hover:underline" onClick={() => setAll(false)}>
+                  Clear all
+                </button>
               </span>
-              <button
-                type="button"
-                className="font-medium text-accent-primary hover:underline"
-                onClick={() => setAll(true)}
-              >
-                Select all
-              </button>
-              <button type="button" className="text-secondary hover:underline" onClick={() => setAll(false)}>
-                Clear all
-              </button>
-            </span>
-          </div>
-        )}
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] text-left">
-            <thead>
-              <tr className="bg-layer-1/60">
-                <th className="px-5 py-3 text-11 font-semibold tracking-wide text-tertiary uppercase">Permission</th>
-                <th className="w-44 px-4 py-3">
-                  <span
-                    className="mx-auto flex w-fit items-center gap-1.5 rounded-full bg-accent-subtle px-2.5 py-1 text-11 font-medium whitespace-nowrap text-accent-primary"
-                    title="Work items they created or are assigned to"
-                  >
-                    <User className="size-3.5" /> Own work items
-                  </span>
-                </th>
-                <th className="w-44 px-4 py-3">
-                  <span
-                    className="mx-auto flex w-fit items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1 text-11 font-medium whitespace-nowrap text-success-primary"
-                    title="Everyone else's work items"
-                  >
-                    <Users className="size-3.5" /> Others&apos; work items
-                  </span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {simpleRow(SIMPLE_ROWS[0])}
-              {simpleRow(SIMPLE_ROWS[1])}
-              {PROPERTY_GROUPS.map((group) => {
-                const keys = group.properties.map((property) => property.key);
+            )
+          }
+        />
+
+        {/* 1. start from a level */}
+        {!readOnly && (
+          <div className="border-b border-subtle px-5 py-4">
+            <p className="mb-2.5 text-12 font-medium text-secondary">
+              <span className="mr-1.5 inline-grid size-5 place-items-center rounded-full bg-layer-2 text-11">1</span>
+              Start from a level
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+              {WORK_ITEM_PERMISSION_PRESETS.map((option) => {
+                const card = PRESET_CARDS[option.key];
+                const active = preset?.key === option.key;
                 return (
-                  <Fragment key={group.group}>
-                    <tr className="border-t border-subtle">
-                      <td className="px-5 py-3.5">
-                        {rowHeading(ROW_ICONS[group.group], group.label, group.description)}
-                      </td>
-                      {WHOSE.map((whose) => {
-                        const on = keys.filter((key) => permissions.fields[key][whose]).length;
-                        return (
-                          <td key={whose} className="w-44 px-4 py-3.5">
-                            <span className="flex justify-center">
-                              <Box
-                                checked={on === keys.length}
-                                indeterminate={on > 0 && on < keys.length}
-                                disabled={readOnly}
-                                label={`${group.label} everything, ${whoseLabel(whose)} work items`}
-                                onChange={(value) => setGroup(keys, whose, value)}
-                              />
-                            </span>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                    {group.properties.map((property) => (
-                      <tr key={property.key} className="group/row hover:bg-layer-1/50">
-                        <td className="py-0 pr-5 pl-[38px]">
-                          <span className="flex h-9 items-center border-l border-subtle pl-[29px] text-13 text-secondary">
-                            {property.label}
-                          </span>
-                        </td>
-                        {WHOSE.map((whose) => (
-                          <td key={whose} className="w-44 px-4 py-0">
-                            <span className="flex h-9 items-center justify-center">
-                              <Box
-                                checked={permissions.fields[property.key][whose]}
-                                disabled={readOnly}
-                                label={`${property.label}, ${whoseLabel(whose)} work items`}
-                                onChange={(value) => setProperty(property.key, whose, value)}
-                              />
-                            </span>
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </Fragment>
+                  <button
+                    key={option.key}
+                    type="button"
+                    onClick={() => setPermissions(clonePermissions(option.permissions))}
+                    className={cn(
+                      "group relative flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all",
+                      active
+                        ? "border-accent-strong bg-accent-subtle shadow-raised-100"
+                        : "border-subtle hover:-translate-y-0.5 hover:border-strong hover:shadow-raised-100"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-8 items-center justify-center rounded-lg",
+                        active ? "bg-accent-primary text-white" : "bg-layer-1 text-secondary"
+                      )}
+                    >
+                      <card.icon className="size-4" />
+                    </span>
+                    <span className="text-13 font-medium text-primary">{option.label}</span>
+                    <span className="text-11 leading-4 text-tertiary">{card.blurb}</span>
+                    {active && (
+                      <span className="absolute top-2.5 right-2.5 grid size-5 place-items-center rounded-full bg-accent-primary">
+                        <Check className="size-3 text-white" />
+                      </span>
+                    )}
+                  </button>
                 );
               })}
-              {simpleRow(SIMPLE_ROWS[2])}
-            </tbody>
-          </table>
+            </div>
+            {!preset && (
+              <p className="mt-2 text-11 text-tertiary">
+                <span className="font-medium text-accent-primary">Custom</span> level
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* 2. fine-tune */}
+        <div className="px-5 pt-4 pb-1">
+          <p className="text-12 font-medium text-secondary">
+            {!readOnly && (
+              <span className="mr-1.5 inline-grid size-5 place-items-center rounded-full bg-layer-2 text-11">2</span>
+            )}
+            {readOnly ? "What they can do" : "Fine-tune"}
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="min-w-[620px]">
+            {/* column headings */}
+            <div className="grid grid-cols-[1fr_150px_150px] items-center gap-2 px-5 py-2.5">
+              <span className="text-11 font-semibold tracking-wide text-tertiary uppercase">Action</span>
+              <span className="flex items-center justify-center gap-1.5 text-12 font-medium whitespace-nowrap text-primary">
+                <User className="size-3.5 text-accent-primary" /> Their own
+              </span>
+              <span className="flex items-center justify-center gap-1.5 text-12 font-medium whitespace-nowrap text-primary">
+                <Users className="size-3.5 text-success-primary" /> Everyone else&apos;s
+              </span>
+            </div>
+
+            <div className="space-y-2 px-3 pb-4">
+              {/* Create and View */}
+              {SIMPLE_ROWS.slice(0, 2).map((row) => (
+                <div
+                  key={row.action}
+                  className="grid grid-cols-[1fr_150px_150px] items-center gap-2 rounded-xl border border-subtle px-3 py-2.5 transition-colors hover:bg-layer-1/50"
+                >
+                  {rowTitle(ROW_ICONS[row.action], row.label, row.description)}
+                  {WHOSE.map((whose) => {
+                    const key = whose === "own" ? row.own : row.others;
+                    const locked = !!key && ALWAYS_ON_PERMISSIONS.includes(key);
+                    return (
+                      <span key={whose} className="flex justify-center">
+                        {key ? (
+                          <Pill
+                            state={permissions[key] ? "on" : "off"}
+                            label={`${row.label} ${whoseLabel(whose)} work items`}
+                            disabled={readOnly || locked}
+                            locked={locked}
+                            caption={locked ? "Always" : undefined}
+                            onToggle={() => setKey(key, !permissions[key])}
+                          />
+                        ) : (
+                          <span className="text-placeholder">—</span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              ))}
+
+              {/* Edit and Move: fold out to each property */}
+              {PROPERTY_GROUPS.map((group) => {
+                const keys = group.properties.map((property) => property.key);
+                const counts = WHOSE.map((whose) => keys.filter((key) => permissions.fields[key][whose]).length);
+                const isMixed = counts.some((count) => count > 0 && count < keys.length);
+                const expanded = open[group.group] ?? isMixed;
+                return (
+                  <div key={group.group} className="overflow-hidden rounded-xl border border-subtle">
+                    <div className="grid grid-cols-[1fr_150px_150px] items-center gap-2 px-3 py-2.5 transition-colors hover:bg-layer-1/50">
+                      <button
+                        type="button"
+                        onClick={() => setOpen({ ...open, [group.group]: !expanded })}
+                        className="flex items-center gap-2 text-left"
+                        aria-expanded={expanded}
+                      >
+                        {rowTitle(ROW_ICONS[group.group], group.label, group.description)}
+                        <span className="ml-1 flex items-center gap-1 rounded-full bg-layer-1 px-2 py-0.5 text-11 whitespace-nowrap text-tertiary">
+                          <Layers3 className="size-3" />
+                          {keys.length} properties
+                          <ChevronDown className={cn("size-3 transition-transform", { "rotate-180": expanded })} />
+                        </span>
+                      </button>
+                      {WHOSE.map((whose, index) => {
+                        const count = counts[index];
+                        const state = count === keys.length ? "on" : count === 0 ? "off" : "some";
+                        return (
+                          <span key={whose} className="flex justify-center">
+                            <Pill
+                              state={state}
+                              caption={
+                                state === "some" ? `${count} of ${keys.length}` : state === "on" ? "All" : "None"
+                              }
+                              label={`${group.label} every property, ${whoseLabel(whose)} work items`}
+                              disabled={readOnly}
+                              onToggle={() => setGroup(keys, whose, state !== "on")}
+                            />
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {expanded && (
+                      <div className="border-t border-subtle bg-layer-1/40 py-1">
+                        {group.properties.map((property) => (
+                          <div
+                            key={property.key}
+                            className="grid grid-cols-[1fr_150px_150px] items-center gap-2 px-3 py-1.5"
+                          >
+                            <span className="flex items-center gap-2 pl-12 text-13 text-secondary">
+                              <span className="size-1.5 rounded-full bg-layer-3" />
+                              {property.label}
+                            </span>
+                            {WHOSE.map((whose) => (
+                              <span key={whose} className="flex justify-center">
+                                <Pill
+                                  state={permissions.fields[property.key][whose] ? "on" : "off"}
+                                  label={`${property.label}, ${whoseLabel(whose)} work items`}
+                                  disabled={readOnly}
+                                  onToggle={() =>
+                                    setProperty(property.key, whose, !permissions.fields[property.key][whose])
+                                  }
+                                />
+                              </span>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Delete */}
+              {SIMPLE_ROWS.slice(2).map((row) => (
+                <div
+                  key={row.action}
+                  className="grid grid-cols-[1fr_150px_150px] items-center gap-2 rounded-xl border border-subtle px-3 py-2.5 transition-colors hover:bg-layer-1/50"
+                >
+                  {rowTitle(ROW_ICONS[row.action], row.label, row.description)}
+                  {WHOSE.map((whose) => {
+                    const key = whose === "own" ? row.own : row.others;
+                    return (
+                      <span key={whose} className="flex justify-center">
+                        {key && (
+                          <Pill
+                            state={permissions[key] ? "on" : "off"}
+                            label={`${row.label} ${whoseLabel(whose)} work items`}
+                            disabled={readOnly}
+                            onToggle={() => setKey(key, !permissions[key])}
+                          />
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
         <p className="border-t border-subtle bg-layer-1/40 px-5 py-2.5 text-11 text-tertiary">
-          Own work items are the ones they created or are assigned to; for delete, the ones they created.
+          Their own = created by or assigned to them (delete: created by them).
         </p>
       </section>
 
       {/* the teamspace's other switches */}
-      <section className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-        <div className="border-b border-subtle px-5 py-3">
-          <p className="text-13 font-medium text-primary">Teamspace settings</p>
-          <p className="text-12 text-tertiary">Who joins it, intake, and the dashboard.</p>
-        </div>
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface-1">
+        <SectionHeading icon={Settings2} title="Teamspace" description="Other settings" />
         {(
           [
             {
               key: "is_default",
               label: "Default teamspace",
-              hint: "New people join it when they join the workspace.",
+              hint: "New people join it",
             },
             {
               key: "can_decide_intake",
               label: "Decides intake",
-              hint: "Its people accept or decline intake work items in the projects this teamspace works on. Admins always can.",
+              hint: "Accept or decline intake work items",
             },
             {
               key: "appear_on_dashboard",
               label: "Appear on dashboard",
-              hint: "Show this teamspace on the dashboard.",
+              hint: "Show it on the dashboard",
             },
           ] as { key: keyof TOptions; label: string; hint: string }[]
         ).map((option) => (
@@ -413,31 +556,22 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         ))}
       </section>
 
-      {/* only while something changed: floats at the bottom of the window */}
+      {/* only while something changed: a slim bar at the bottom of the window */}
       {!readOnly && dirty && (
-        <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent-strong bg-surface-1 px-5 py-3 shadow-raised-200">
-          <span className="flex items-center gap-2 text-13 text-primary">
-            <span className="size-2 rounded-full bg-accent-primary" />
-            You have unsaved changes
+        <div className="sticky bottom-4 z-10 mx-auto flex w-full max-w-md items-center justify-between gap-3 rounded-full border border-accent-strong bg-surface-1 py-1.5 pr-1.5 pl-4 shadow-raised-200">
+          <span className="flex items-center gap-2 text-12 font-medium text-primary">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent-primary opacity-60" />
+              <span className="relative inline-flex size-2 rounded-full bg-accent-primary" />
+            </span>
+            Unsaved changes
           </span>
-          <span className="flex gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={saving}
-              onClick={() => {
-                setPermissions(clonePermissions(saved));
-                setOptions({
-                  is_default: team.is_default,
-                  can_decide_intake: team.can_decide_intake,
-                  appear_on_dashboard: team.appear_on_dashboard,
-                });
-              }}
-            >
+          <span className="flex gap-1.5">
+            <Button variant="secondary" size="sm" disabled={saving} onClick={resetToSaved} className="rounded-full">
               Discard
             </Button>
-            <Button variant="primary" size="sm" loading={saving} onClick={() => void save()}>
-              Save changes
+            <Button variant="primary" size="sm" loading={saving} onClick={() => void save()} className="rounded-full">
+              Save
             </Button>
           </span>
         </div>
