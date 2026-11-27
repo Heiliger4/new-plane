@@ -150,8 +150,11 @@ const EDITOR_PDF_DOCUMENT_STYLESHEET = StyleSheet.create({
     marginBottom: 0,
     marginHorizontal: 0,
   },
+  // never wider than the page; the height follows the width, so the picture keeps its shape
   img: {
-    marginVertical: 0,
+    marginVertical: convertRemToPixel(0.5),
+    maxWidth: "100%",
+    objectFit: "contain",
     borderRadius: convertRemToPixel(0.375),
   },
   // divider

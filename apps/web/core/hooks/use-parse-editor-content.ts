@@ -131,13 +131,14 @@ export const useParseEditorContent = (args: TArgs) => {
         imageComponents.forEach((component) => {
           // get the image src from the component
           const src = component.getAttribute("src") ?? "";
-          const height = component.getAttribute("height") ?? "";
           const width = component.getAttribute("width") ?? "";
           // create an img element to replace the image-component
           const img = doc.createElement("img");
           img.src = resolveAssetSrc(src);
-          img.style.height = height;
-          img.style.width = width;
+          // the editor's width (in pixels) where it was resized, but at most the page's: a fixed height would squash
+          // the picture once it's narrowed, so the height follows the width
+          if (width && width !== "auto") img.style.width = width;
+          img.style.maxWidth = "100%";
           // replace the image-component with the img element
           component.replaceWith(img);
         });
