@@ -142,14 +142,20 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
           className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left"
           aria-expanded={expanded}
         >
-          <span className="flex items-center gap-2 text-13 font-medium text-primary">
-            <CalendarClock className="size-4 text-tertiary" />
-            Deadline & approvals
-            <span className="font-normal text-tertiary">· approved deadline {formatDate(data.approved_deadline)}</span>
+          <span className="flex min-w-0 items-start gap-2">
+            <CalendarClock className="mt-0.5 size-4 flex-shrink-0 text-tertiary" />
+            <span className="min-w-0">
+              <span className="block text-13 font-medium text-primary">Deadline & approvals</span>
+              <span className="block text-12 text-tertiary">
+                Approved deadline {formatDate(data.approved_deadline)}
+              </span>
+            </span>
           </span>
-          <span className="flex items-center gap-2">
+          <span className="flex flex-shrink-0 items-center gap-2">
             {open && !actionable && (
-              <span className={cn("rounded-sm px-2 py-0.5 text-11 font-medium", STATUS_TONE[open.status])}>
+              <span
+                className={cn("rounded-sm px-2 py-0.5 text-11 font-medium whitespace-nowrap", STATUS_TONE[open.status])}
+              >
                 {STATUS_LABEL[open.status]}
               </span>
             )}

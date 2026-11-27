@@ -216,13 +216,22 @@ def organization_overview(workspace_id):
     from plane.db.models import WorkspaceMember
     from plane.utils.directors import director_ids
 
-    members = set(
-        str(member_id)
-        for member_id in WorkspaceMember.objects.filter(
+    rows = list(
+        WorkspaceMember.objects.filter(
             workspace_id=workspace_id, is_active=True, member__is_bot=False, role__gte=15
-        ).values_list("member_id", flat=True)
+        ).values_list("member_id", "role")
     )
-    directors = set(director_ids(workspace_id)) & members
+    members = {str(member_id) for member_id, _ in rows}
+    # developers come from the people whose workspace role is Member (admins and named roles are management)
+    plain_members = {str(member_id) for member_id, role in rows if role == 15}
+    teamspace_directors = {
+        str(user_id)
+        for user_id in ProjectTeam.objects.filter(workspace_id=workspace_id, deleted_at__isnull=True).values_list(
+            "directors", flat=True
+        )
+        if user_id
+    }
+    directors = (set(director_ids(workspace_id)) | teamspace_directors) & members
     ctos = {
         str(user_id)
         for user_id in Project.objects.filter(workspace_id=workspace_id, archived_at__isnull=True).values_list(
@@ -237,7 +246,7 @@ def organization_overview(workspace_id):
         )
         if user_id
     } & members
-    developers = members - directors - ctos - leads
+    developers = plain_members - directors - ctos - leads
     levels = [
         {"key": "directors", "label": "Directors", "member_ids": sorted(directors)},
         {"key": "ctos", "label": "Chiefs / CTOs", "member_ids": sorted(ctos)},
