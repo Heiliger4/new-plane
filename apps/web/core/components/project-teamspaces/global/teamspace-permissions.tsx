@@ -11,7 +11,6 @@ import {
   Info,
   Layers3,
   Lock,
-  Minus,
   Move,
   PenLine,
   Pencil,
@@ -22,7 +21,6 @@ import {
   Trash2,
   User,
   Users,
-  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 // plane imports
@@ -78,36 +76,49 @@ const whoseLabel = (whose: TWhose) => (whose === "own" ? "own" : "others'");
 function Pill(props: {
   state: "on" | "off" | "some";
   label: string;
+  /** shown beside the switch, e.g. "6/7" for a group that is partly on */
   caption?: string;
   disabled?: boolean;
   locked?: boolean;
   onToggle?: () => void;
 }) {
   const { state, label, caption, disabled, locked, onToggle } = props;
-  const Icon = state === "on" ? Check : state === "some" ? Minus : X;
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={state === "some" ? "mixed" : state === "on"}
-      aria-label={label}
-      title={locked ? "Viewing can't be switched off yet" : undefined}
-      disabled={disabled}
-      onClick={onToggle}
-      className={cn(
-        "inline-flex h-7 min-w-[92px] items-center justify-center gap-1.5 rounded-full border px-3 text-12 font-medium transition-all",
-        {
-          "border-success-subtle bg-success-subtle text-success-primary": state === "on",
-          "border-warning-subtle bg-warning-subtle text-warning-primary": state === "some",
-          "border-subtle bg-layer-1 text-tertiary": state === "off",
-          "hover:-translate-y-px hover:shadow-raised-100": !disabled,
-          "cursor-not-allowed opacity-70": disabled,
-        }
-      )}
-    >
-      {locked ? <Lock className="size-3" /> : <Icon className="size-3.5" />}
-      {caption ?? (state === "on" ? "Allowed" : state === "some" ? "Some" : "Off")}
-    </button>
+    <span className="inline-flex items-center gap-2">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={state === "some" ? "mixed" : state === "on"}
+        aria-label={label}
+        title={locked ? "Viewing can't be switched off yet" : undefined}
+        disabled={disabled}
+        onClick={onToggle}
+        className={cn(
+          "relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full shadow-[inset_0_1px_3px_rgba(0,0,0,0.25)] transition-colors duration-200",
+          {
+            "bg-accent-primary": state === "on",
+            "bg-accent-primary/50": state === "some",
+            "bg-layer-3": state === "off",
+            "cursor-pointer": !disabled,
+            "cursor-not-allowed opacity-60": disabled,
+          }
+        )}
+      >
+        <span
+          className={cn(
+            "grid size-5 place-items-center rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.3)] transition-transform duration-200",
+            {
+              "translate-x-[22px]": state === "on",
+              "translate-x-[12px]": state === "some",
+              "translate-x-0.5": state === "off",
+            }
+          )}
+        >
+          {locked && <Lock className="size-2.5 text-placeholder" />}
+        </span>
+      </button>
+      {caption && <span className="w-7 text-11 font-medium text-tertiary">{caption}</span>}
+    </span>
   );
 }
 
@@ -400,7 +411,6 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
                             label={`${row.label} ${whoseLabel(whose)} work items`}
                             disabled={readOnly || locked}
                             locked={locked}
-                            caption={locked ? "Always" : undefined}
                             onToggle={() => setKey(key, !permissions[key])}
                           />
                         ) : (
@@ -441,9 +451,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
                           <span key={whose} className="flex justify-center">
                             <Pill
                               state={state}
-                              caption={
-                                state === "some" ? `${count} of ${keys.length}` : state === "on" ? "All" : "None"
-                              }
+                              caption={state === "some" ? `${count}/${keys.length}` : undefined}
                               label={`${group.label} every property, ${whoseLabel(whose)} work items`}
                               disabled={readOnly}
                               onToggle={() => setGroup(keys, whose, state !== "on")}
