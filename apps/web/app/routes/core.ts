@@ -385,6 +385,10 @@ export const coreRoutes: RouteConfigEntry[] = [
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/teamspaces/page.tsx"
           ),
           route(
+            ":workspaceSlug/settings/teamspaces/:teamId/permissions",
+            "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/teamspaces/[teamId]/permissions/page.tsx"
+          ),
+          route(
             ":workspaceSlug/settings/directors",
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/directors/page.tsx"
           ),

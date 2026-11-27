@@ -9,7 +9,7 @@ import { Paperclip } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { LinkIcon, StartDatePropertyIcon, ViewsIcon, DueDatePropertyIcon } from "@plane/propel/icons";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { TIssue, IIssueDisplayProperties, TIssuePriorities } from "@plane/types";
+import type { TIssue, IIssueDisplayProperties, TIssuePriorities, TWorkItemProperty } from "@plane/types";
 import { CircularProgressIndicator } from "@plane/ui";
 // ui
 import {
@@ -35,7 +35,7 @@ import { useProjectEstimates } from "@/hooks/store/estimates";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useLabel } from "@/hooks/store/use-label";
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
-import { useCanSetWorkItemDates, useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
+import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useAppRouter } from "@/hooks/use-app-router";
@@ -81,15 +81,14 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   // what the person's teamspace allows: "move only" changes the state and the assignees, "view only" nothing;
   // what they may not change is shown read-only instead of failing when saved
   // (their own work items, created by or assigned to them, and others' follow different boxes of the grid)
-  const { canEditWorkItem, canMoveWorkItem } = useFeaturePermissions(workspaceSlug?.toString());
-  const cannotMove = isReadOnly || !canMoveWorkItem(issue);
-  const cannotEdit = isReadOnly || !canEditWorkItem(issue);
-  // project admins set start and due dates, the estimate and the priority whatever their teamspace allows
-  const canSetDates = useCanSetWorkItemDates(workspaceSlug?.toString(), issue.project_id);
-  const cannotSetDates = isReadOnly || !canSetDates;
+  const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug?.toString());
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug?.toString(), issue.project_id);
   const cannotAdminEdit = isReadOnly || !isProjectAdmin;
+  // each property follows its own box on the teamspace's Permissions page (their own work items or others');
+  // project admins set dates, the estimate and the priority whatever their teamspace allows
+  const canChange = (property: TWorkItemProperty) =>
+    !isReadOnly && canChangeWorkItemField(issue, property, isProjectAdmin);
 
   // derived values
   const stateDetails = getStateById(issue.state_id);
@@ -277,7 +276,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             value={issue.state_id}
             onChange={handleState}
             projectId={issue.project_id}
-            disabled={cannotMove}
+            disabled={!canChange("state")}
             blockedStateGroups={doneBlocked}
             buttonVariant="border-with-text"
             renderByDefault={isMobile}
@@ -296,7 +295,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
           <PriorityDropdown
             value={issue?.priority}
             onChange={handlePriority}
-            disabled={cannotSetDates}
+            disabled={!canChange("priority")}
             buttonVariant="border-without-text"
             renderByDefault={isMobile}
             showTooltip
@@ -331,7 +330,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
               shouldHighlightIssueDueDate(issue.target_date, stateDetails?.group) ? "text-danger-primary" : ""
             }
             clearIconClassName="text-primary!"
-            disabled={cannotSetDates}
+            disabled={!canChange("start_date") || !canChange("target_date")}
             renderByDefault={isMobile}
             showTooltip
             renderPlaceholder={false}
@@ -356,7 +355,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             icon={<StartDatePropertyIcon className="h-3 w-3 flex-shrink-0" />}
             buttonVariant={issue.start_date ? "border-with-text" : "border-without-text"}
             optionsClassName="z-10"
-            disabled={cannotSetDates}
+            disabled={!canChange("start_date")}
             renderByDefault={isMobile}
             showTooltip
             labelClassName="text-caption-sm-regular"
@@ -384,7 +383,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             }
             clearIconClassName="text-primary!"
             optionsClassName="z-10"
-            disabled={cannotSetDates}
+            disabled={!canChange("target_date")}
             renderByDefault={isMobile}
             showTooltip
             labelClassName="text-caption-sm-regular"
@@ -400,7 +399,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             projectId={issue?.project_id}
             value={issue?.assignee_ids}
             onChange={handleAssignee}
-            disabled={cannotMove}
+            disabled={!canChange("assignees")}
             multiple
             buttonVariant={issue.assignee_ids?.length > 0 ? "transparent-without-text" : "border-without-text"}
             buttonClassName={issue.assignee_ids?.length > 0 ? "hover:bg-transparent px-0" : ""}
@@ -485,7 +484,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
               onChange={handleEstimate}
               projectId={issue.project_id}
               stateGroup={stateDetails?.group}
-              disabled={cannotSetDates}
+              disabled={!canChange("estimate")}
               buttonVariant="border-with-text"
               renderByDefault={isMobile}
               showTooltip
@@ -553,7 +552,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
           value={issue?.label_ids || []}
           defaultOptions={defaultLabelOptions}
           onChange={handleLabel}
-          disabled={cannotEdit}
+          disabled={!canChange("labels")}
           renderByDefault={isMobile}
           hideDropdownArrow
           maxRender={3}

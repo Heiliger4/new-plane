@@ -255,6 +255,7 @@ def organization_overview(workspace_id):
     ]
     return {
         "total_employees": len(members),
+        "member_ids": sorted(members),
         "levels": len(levels),
         "categories": [{**level, "count": len(level["member_ids"])} for level in levels],
     }

@@ -1,56 +1,49 @@
 import { useEffect, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
-import type { IGlobalTeam, TGlobalTeamFormData, TWorkItemPermissions } from "@plane/types";
-import { EModalPosition, EModalWidth, Input, ModalCore, TextArea, ToggleSwitch } from "@plane/ui";
-// local
-import { WORK_ITEM_PERMISSION_PRESETS, teamWorkItemPermissions } from "./work-item-access";
-import { WorkItemPermissionsGrid } from "./work-item-permissions-grid";
-
-const NEW_TEAM_PERMISSIONS = WORK_ITEM_PERMISSION_PRESETS[0].permissions;
+import type { IGlobalTeam, TGlobalTeamFormData } from "@plane/types";
+import { EModalPosition, EModalWidth, Input, ModalCore, TextArea } from "@plane/ui";
+// hooks
+import { useAppRouter } from "@/hooks/use-app-router";
 
 type Props = {
   isOpen: boolean;
+  workspaceSlug: string;
   /** set when editing */
   team: IGlobalTeam | null;
   onClose: () => void;
   onSubmit: (data: TGlobalTeamFormData) => Promise<boolean>;
 };
 
-/** Create or rename a global teamspace. */
+/**
+ * Create or rename a global teamspace: its name and description. What its people may do (and its other switches)
+ * lives on its own Permissions page.
+ */
 export function GlobalTeamModal(props: Props) {
-  const { isOpen, team, onClose, onSubmit } = props;
+  const { isOpen, workspaceSlug, team, onClose, onSubmit } = props;
+  const router = useAppRouter();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [isDefault, setIsDefault] = useState(false);
-  const [permissions, setPermissions] = useState<TWorkItemPermissions>({ ...NEW_TEAM_PERMISSIONS });
-  const [decidesIntake, setDecidesIntake] = useState(false);
-  const [appearsOnDashboard, setAppearsOnDashboard] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setName(team?.name ?? "");
     setDescription(team?.description ?? "");
-    setIsDefault(team?.is_default ?? false);
-    setPermissions(team ? teamWorkItemPermissions(team) : { ...NEW_TEAM_PERMISSIONS });
-    setDecidesIntake(team?.can_decide_intake ?? false);
-    setAppearsOnDashboard(team?.appear_on_dashboard ?? false);
   }, [isOpen, team]);
 
   const submit = async () => {
     setIsSubmitting(true);
-    const saved = await onSubmit({
-      name: name.trim(),
-      description,
-      is_default: isDefault,
-      // the server keeps the old create / move flags in step with the grid
-      work_item_permissions: permissions,
-      can_decide_intake: decidesIntake,
-      appear_on_dashboard: appearsOnDashboard,
-    });
+    const saved = await onSubmit({ name: name.trim(), description });
     setIsSubmitting(false);
     if (saved) onClose();
+  };
+
+  const openPermissions = () => {
+    if (!team) return;
+    onClose();
+    router.push(`/${workspaceSlug}/settings/teamspaces/${team.id}/permissions`);
   };
 
   return (
@@ -58,7 +51,7 @@ export function GlobalTeamModal(props: Props) {
       isOpen={isOpen}
       handleClose={() => !isSubmitting && onClose()}
       position={EModalPosition.TOP}
-      width={EModalWidth.XXL}
+      width={EModalWidth.LG}
     >
       <form
         onSubmit={(event) => {
@@ -82,49 +75,33 @@ export function GlobalTeamModal(props: Props) {
             placeholder="What this team does (optional)"
             className="min-h-20 w-full resize-none"
           />
-          <div className="flex items-center justify-between gap-4 rounded-lg border border-subtle px-3 py-2.5">
-            <span>
-              <span className="block text-13 font-medium text-primary">Default teamspace</span>
-              <span className="block text-12 text-tertiary">New people join it when they join the workspace.</span>
-            </span>
-            <ToggleSwitch value={isDefault} onChange={() => setIsDefault((prev) => !prev)} size="sm" />
-          </div>
-          <fieldset className="space-y-2 rounded-lg border border-subtle px-3 py-2.5">
-            <legend className="px-1 text-13 font-medium text-primary">Work items</legend>
+          {!team && (
             <p className="text-12 text-tertiary">
-              What its people can do with work items. Admins always can do everything.
+              New teamspaces can create and edit work items. Change it on its Permissions page after creating it.
             </p>
-            <WorkItemPermissionsGrid value={permissions} onChange={setPermissions} />
-          </fieldset>
-          <div className="flex items-center justify-between gap-4 rounded-lg border border-subtle px-3 py-2.5">
-            <span>
-              <span className="block text-13 font-medium text-primary">Decides intake</span>
-              <span className="block text-12 text-tertiary">
-                Its people accept or decline intake work items in the projects this teamspace works on. Admins always
-                can.
-              </span>
-            </span>
-            <ToggleSwitch value={decidesIntake} onChange={() => setDecidesIntake((prev) => !prev)} size="sm" />
-          </div>
-          <div className="flex items-center justify-between gap-4 rounded-lg border border-subtle px-3 py-2.5">
-            <span>
-              <span className="block text-13 font-medium text-primary">Appear on dashboard</span>
-              <span className="block text-12 text-tertiary">Show this teamspace on the dashboard.</span>
-            </span>
-            <ToggleSwitch
-              value={appearsOnDashboard}
-              onChange={() => setAppearsOnDashboard((prev) => !prev)}
-              size="sm"
-            />
-          </div>
+          )}
         </div>
-        <div className="flex justify-end gap-2 border-t border-subtle px-5 py-4">
-          <Button variant="secondary" onClick={onClose} type="button">
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" loading={isSubmitting} disabled={!name.trim()}>
-            {team ? "Save" : "Create"}
-          </Button>
+        <div className="flex items-center justify-between gap-2 border-t border-subtle px-5 py-4">
+          {team ? (
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={openPermissions}
+              prependIcon={<ShieldCheck className="size-3.5" />}
+            >
+              Permissions
+            </Button>
+          ) : (
+            <span />
+          )}
+          <span className="flex gap-2">
+            <Button variant="secondary" onClick={onClose} type="button">
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" loading={isSubmitting} disabled={!name.trim()}>
+              {team ? "Save" : "Create"}
+            </Button>
+          </span>
         </div>
       </form>
     </ModalCore>

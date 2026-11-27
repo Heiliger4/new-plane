@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
-import { FolderKanban, Gauge, Pencil, Plus, Star, Trash2, UserPlus, Users } from "lucide-react";
+import Link from "next/link";
+import { FolderKanban, Gauge, Pencil, Plus, ShieldCheck, Star, Trash2, UserPlus, Users } from "lucide-react";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { Button } from "@plane/propel/button";
@@ -77,15 +78,16 @@ const TeamCard = observer(function TeamCard(props: {
             </p>
             {team.description && <p className="truncate text-12 text-tertiary">{team.description}</p>}
             <div className="mt-1 flex flex-wrap items-center gap-1">
-              <p
+              <Link
+                href={`/${workspaceSlug}/settings/teamspaces/${team.id}/permissions`}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-10 font-medium",
+                  "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-10 font-medium hover:underline",
                   team.can_create_work_items ? "bg-success-subtle text-success-primary" : "bg-layer-2 text-secondary"
                 )}
-                title="What its people can do with work items: edit the teamspace to see the grid"
+                title="What its people can do with work items: open its permissions"
               >
                 Work items: {workItemAccessLabel(team)}
-              </p>
+              </Link>
               {team.can_decide_intake && (
                 <p
                   className="inline-flex items-center gap-1 rounded-sm bg-accent-subtle px-1.5 py-0.5 text-10 font-medium text-accent-primary"
@@ -119,6 +121,15 @@ const TeamCard = observer(function TeamCard(props: {
                 </button>
               </Tooltip>
             )}
+            <Tooltip tooltipContent="Permissions">
+              <Link
+                href={`/${workspaceSlug}/settings/teamspaces/${team.id}/permissions`}
+                className="rounded-md p-1.5 text-tertiary hover:bg-layer-1 hover:text-primary"
+                aria-label="Permissions"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+              </Link>
+            </Tooltip>
             <Tooltip tooltipContent="Edit">
               <button
                 type="button"
@@ -330,6 +341,7 @@ export const GlobalTeamsSettings = observer(function GlobalTeamsSettings(props: 
 
       <GlobalTeamModal
         isOpen={editing.open}
+        workspaceSlug={workspaceSlug}
         team={editing.team}
         onClose={() => setEditing({ open: false, team: null })}
         onSubmit={(data) => save(editing.team, data)}

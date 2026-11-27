@@ -20,7 +20,9 @@ export const useIsProjectAdmin = (workspaceSlug: string | undefined, projectId: 
  * projects whatever their teamspace allows. The server enforces it too. Use it inside an observer.
  */
 export const useCanSetWorkItemDates = (workspaceSlug: string | undefined, projectId: string | undefined | null) => {
-  const { canEditWorkItems } = useFeaturePermissions(workspaceSlug);
+  const { workItemPermissions } = useFeaturePermissions(workspaceSlug);
+  const { start_date: start, target_date: due } = workItemPermissions.fields;
+  const canEditDates = start.own || start.others || due.own || due.others;
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
-  return canEditWorkItems || isProjectAdmin;
+  return canEditDates || isProjectAdmin;
 };

@@ -15,8 +15,23 @@ export type TWorkItemPermissionKey =
   | "delete_own"
   | "delete_others";
 
+/** Work item properties with their own boxes; a property follows its group (edit, or move for state and assignees) */
+export type TWorkItemProperty =
+  | "title_description"
+  | "state"
+  | "assignees"
+  | "priority"
+  | "start_date"
+  | "target_date"
+  | "estimate"
+  | "parent"
+  | "labels";
+
 /** What a teamspace's people may do with work items, their own and others' (workspace admins can do everything) */
-export type TWorkItemPermissions = Record<TWorkItemPermissionKey, boolean>;
+export type TWorkItemPermissions = Record<TWorkItemPermissionKey, boolean> & {
+  /** per property: may they change it on their own work items, and on others' */
+  fields: Record<TWorkItemProperty, { own: boolean; others: boolean }>;
+};
 
 /** A workspace-wide team (Frontend, Backend, DBA...) that projects enable as project teamspaces */
 export interface IGlobalTeam {

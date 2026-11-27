@@ -141,6 +141,7 @@ export type TDeadlineMetrics = {
   };
   organization: {
     total_employees: number;
+    member_ids?: string[];
     levels: number;
     categories: { key: string; label: string; count: number; member_ids: string[] }[];
   };

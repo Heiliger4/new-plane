@@ -1,10 +1,16 @@
 import useSWR, { mutate as globalMutate } from "swr";
-import type { TWorkItemPermissions } from "@plane/types";
+import type { TWorkItemPermissions, TWorkItemProperty } from "@plane/types";
 // hooks
 import { useUser } from "@/hooks/store/user";
 // services
 import { workspaceRoleService } from "@/services/workspace-role.service";
-import { workItemPermissionsFromFlags } from "@/components/project-teamspaces/global/work-item-access";
+import {
+  teamWorkItemPermissions,
+  workItemPermissionsFromFlags,
+} from "@/components/project-teamspaces/global/work-item-access";
+
+/** Properties project admins set in their projects whatever their teamspace allows */
+const PROJECT_ADMIN_PROPERTIES = new Set<TWorkItemProperty>(["priority", "start_date", "target_date", "estimate"]);
 
 /** The parts of a work item that decide whether it's the person's own (created by or assigned to them) */
 export type TOwnableWorkItem = { created_by?: string | null; assignee_ids?: string[] | null } | null | undefined;
@@ -26,9 +32,13 @@ export const useFeaturePermissions = (workspaceSlug: string | undefined) => {
   );
   const { data: currentUser } = useUser();
   // unknown until loaded, so nothing is hidden by mistake (the server enforces the rules)
-  const grid: TWorkItemPermissions =
-    data?.work_item_permissions ??
-    workItemPermissionsFromFlags(data?.can_create_work_items ?? true, data?.can_move_work_items ?? true);
+  const grid: TWorkItemPermissions = data?.work_item_permissions
+    ? teamWorkItemPermissions({
+        can_create_work_items: data.can_create_work_items ?? true,
+        can_move_work_items: data.can_move_work_items ?? true,
+        work_item_permissions: data.work_item_permissions,
+      })
+    : workItemPermissionsFromFlags(data?.can_create_work_items ?? true, data?.can_move_work_items ?? true);
   const isCreator = (item: TOwnableWorkItem) => !item || !item.created_by || item.created_by === currentUser?.id;
   const whose = (item: TOwnableWorkItem) =>
     isCreator(item) || (!!currentUser?.id && !!item?.assignee_ids?.includes(currentUser.id)) ? "own" : "others";
@@ -45,6 +55,9 @@ export const useFeaturePermissions = (workspaceSlug: string | undefined) => {
     /** per work item: their own (created by or assigned to them) or others' */
     canEditWorkItem: (item: TOwnableWorkItem) => grid[`edit_${whose(item)}`],
     canMoveWorkItem: (item: TOwnableWorkItem) => grid[`move_${whose(item)}`],
+    /** one property of a work item (its own box on the teamspace's Permissions page) */
+    canChangeWorkItemField: (item: TOwnableWorkItem, property: TWorkItemProperty, isProjectAdmin = false) =>
+      (isProjectAdmin && PROJECT_ADMIN_PROPERTIES.has(property)) || grid.fields[property][whose(item)],
     /** delete: their own is one they created; project admins delete any when their grid allows deleting at all */
     canDeleteWorkItem: (item: TOwnableWorkItem, isProjectAdmin = false) =>
       isCreator(item) ? grid.delete_own : grid.delete_others || (isProjectAdmin && grid.delete_own),

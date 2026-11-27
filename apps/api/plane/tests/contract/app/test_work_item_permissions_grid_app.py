@@ -205,6 +205,55 @@ class TestTheGrid:
 
 
 @pytest.mark.contract
+class TestPropertyBoxes:
+    @pytest.mark.django_db
+    def test_a_property_box_narrows_its_group(self, workspace, project, state, create_user):
+        rules = grid(create=True, edit_own=True, edit_others=True, move_own=True, move_others=True)
+        rules["fields"] = {"priority": {"own": False, "others": False}, "state": {"own": True, "others": False}}
+        team = GlobalTeam.objects.create(workspace=workspace, name="Narrow", work_item_permissions=rules)
+        client = client_for(join(project, make_member(workspace, "dev"), team))
+        others = work_item(project, state, creator=create_user)
+        done = State.objects.create(name="Done", project=project, group="completed")
+
+        assert client.patch(url(project, others.id), {"name": "Renamed"}, format="json").status_code == 204
+        refused = client.patch(url(project, others.id), {"priority": "high"}, format="json")
+        assert refused.status_code == 403 and "priority" in refused.data["error"]
+        moved = client.patch(url(project, others.id), {"state_id": str(done.id)}, format="json")
+        assert moved.status_code == 403 and "state" in moved.data["error"]
+        # assignees still follow the Move group
+        assert client.patch(url(project, others.id), {"assignee_ids": []}, format="json").status_code == 204
+        # mixed with an allowed change, the whole update is refused
+        assert client.patch(url(project, others.id), {"name": "x", "priority": "low"}, format="json").status_code == 403
+        others.refresh_from_db()
+        assert others.priority == "none" and others.name == "Renamed"
+
+    @pytest.mark.django_db
+    def test_properties_round_trip_through_the_api(self, workspace, session_client):
+        rules = grid(create=True, edit_own=True, move_own=True)
+        rules["fields"] = {"labels": {"own": False, "others": False}}
+        created = session_client.post(
+            f"/api/workspaces/{workspace.slug}/global-teams/",
+            {"name": "Props", "work_item_permissions": rules},
+            format="json",
+        )
+        assert created.status_code == 201, created.data
+        saved = next(item for item in created.data["teams"] if item["name"] == "Props")["work_item_permissions"]
+        assert saved["fields"]["labels"] == {"own": False, "others": False}
+        # a property never set follows its group
+        assert saved["fields"]["priority"] == {"own": True, "others": False}
+        assert saved["fields"]["state"] == {"own": True, "others": False}
+        bad = dict(rules, fields={"colour": {"own": True}})
+        assert (
+            session_client.post(
+                f"/api/workspaces/{workspace.slug}/global-teams/",
+                {"name": "Bad", "work_item_permissions": bad},
+                format="json",
+            ).status_code
+            == 400
+        )
+
+
+@pytest.mark.contract
 class TestSavingTheGrid:
     def teams_url(self, workspace, team_id=None):
         base = f"/api/workspaces/{workspace.slug}/global-teams/"

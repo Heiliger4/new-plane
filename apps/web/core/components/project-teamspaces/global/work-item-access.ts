@@ -1,42 +1,85 @@
-import type { IGlobalTeam, TWorkItemPermissionKey, TWorkItemPermissions } from "@plane/types";
+import type { IGlobalTeam, TWorkItemPermissionKey, TWorkItemPermissions, TWorkItemProperty } from "@plane/types";
 
-/** The boxes of the work item permissions grid, in the order the settings show them */
-export const WORK_ITEM_PERMISSION_ROWS: {
-  action: "create" | "view" | "edit" | "move" | "delete";
-  label: string;
-  description: string;
+export type TWhose = "own" | "others";
+type TGroupRow = {
+  action: "create" | "view" | "delete";
   own: TWorkItemPermissionKey;
   others: TWorkItemPermissionKey | null;
-}[] = [
+};
+
+/** Rows without properties, in the order the permissions page shows them */
+export const SIMPLE_ROWS: (TGroupRow & { label: string; description: string })[] = [
   { action: "create", label: "Create", description: "Create new work items.", own: "create", others: null },
   { action: "view", label: "View", description: "See work items.", own: "view_own", others: "view_others" },
-  { action: "edit", label: "Edit", description: "Edit a work item's details.", own: "edit_own", others: "edit_others" },
-  {
-    action: "move",
-    label: "Move",
-    description: "Change a work item's state, assignees or order.",
-    own: "move_own",
-    others: "move_others",
-  },
   { action: "delete", label: "Delete", description: "Delete work items.", own: "delete_own", others: "delete_others" },
 ];
+
+/** Edit and Move: each a group of work item properties with their own boxes */
+export const PROPERTY_GROUPS: {
+  group: "edit" | "move";
+  label: string;
+  description: string;
+  properties: { key: TWorkItemProperty; label: string }[];
+}[] = [
+  {
+    group: "edit",
+    label: "Edit",
+    description: "Change a work item's details.",
+    properties: [
+      { key: "title_description", label: "Title & description" },
+      { key: "priority", label: "Priority" },
+      { key: "start_date", label: "Start date" },
+      { key: "target_date", label: "Due date" },
+      { key: "estimate", label: "Estimate" },
+      { key: "parent", label: "Parent" },
+      { key: "labels", label: "Labels" },
+    ],
+  },
+  {
+    group: "move",
+    label: "Move",
+    description: "Change a work item's state or assignees, or reorder it.",
+    properties: [
+      { key: "state", label: "State" },
+      { key: "assignees", label: "Assignees" },
+    ],
+  },
+];
+
+export const PROPERTY_GROUP: Record<TWorkItemProperty, "edit" | "move"> = Object.fromEntries(
+  PROPERTY_GROUPS.flatMap((group) => group.properties.map((property) => [property.key, group.group]))
+) as Record<TWorkItemProperty, "edit" | "move">;
 
 /** Viewing can't be switched off yet: hiding work items would need every list, board and search filtered */
 export const ALWAYS_ON_PERMISSIONS: TWorkItemPermissionKey[] = ["view_own", "view_others"];
 
-const grid = (...allowed: TWorkItemPermissionKey[]): TWorkItemPermissions => ({
-  create: allowed.includes("create"),
-  view_own: true,
-  view_others: true,
-  edit_own: allowed.includes("edit_own"),
-  edit_others: allowed.includes("edit_others"),
-  move_own: allowed.includes("move_own"),
-  move_others: allowed.includes("move_others"),
-  delete_own: allowed.includes("delete_own"),
-  delete_others: allowed.includes("delete_others"),
-});
+/** Every property follows its group's boxes */
+export const fieldsFromGroups = (
+  grid: Pick<TWorkItemPermissions, "edit_own" | "edit_others" | "move_own" | "move_others">
+): TWorkItemPermissions["fields"] =>
+  Object.fromEntries(
+    Object.entries(PROPERTY_GROUP).map(([property, group]) => [
+      property,
+      { own: grid[`${group}_own`], others: grid[`${group}_others`] },
+    ])
+  ) as TWorkItemPermissions["fields"];
 
-/** One-click presets above the grid; the first three are the levels teamspaces had before it */
+const grid = (...allowed: TWorkItemPermissionKey[]): TWorkItemPermissions => {
+  const base = {
+    create: allowed.includes("create"),
+    view_own: true,
+    view_others: true,
+    edit_own: allowed.includes("edit_own"),
+    edit_others: allowed.includes("edit_others"),
+    move_own: allowed.includes("move_own"),
+    move_others: allowed.includes("move_others"),
+    delete_own: allowed.includes("delete_own"),
+    delete_others: allowed.includes("delete_others"),
+  };
+  return { ...base, fields: fieldsFromGroups(base) };
+};
+
+/** One-click presets; the first, third and fourth are the levels teamspaces had before the grid */
 export const WORK_ITEM_PERMISSION_PRESETS: { key: string; label: string; permissions: TWorkItemPermissions }[] = [
   {
     key: "full",
@@ -52,33 +95,76 @@ export const WORK_ITEM_PERMISSION_PRESETS: { key: string; label: string; permiss
   { key: "view", label: "View only", permissions: grid() },
 ];
 
+export const clonePermissions = (permissions: TWorkItemPermissions): TWorkItemPermissions => ({
+  ...permissions,
+  fields: Object.fromEntries(
+    Object.entries(permissions.fields).map(([property, boxes]) => [property, { ...boxes }])
+  ) as TWorkItemPermissions["fields"],
+});
+
 /** A teamspace's old level (two flags) read as a grid, the same way the server reads it */
 export const workItemPermissionsFromFlags = (canCreate: boolean, canMove: boolean): TWorkItemPermissions => {
   const key = canCreate ? "full" : canMove ? "move" : "view";
-  return { ...WORK_ITEM_PERMISSION_PRESETS.find((preset) => preset.key === key)!.permissions };
+  return clonePermissions(WORK_ITEM_PERMISSION_PRESETS.find((preset) => preset.key === key)!.permissions);
 };
 
-export const teamWorkItemPermissions = (
-  team: Pick<IGlobalTeam, "can_create_work_items" | "can_move_work_items"> & {
-    work_item_permissions?: TWorkItemPermissions | null;
-  }
-): TWorkItemPermissions =>
-  team.work_item_permissions ?? workItemPermissionsFromFlags(team.can_create_work_items, team.can_move_work_items);
+type TTeamFlags = Pick<IGlobalTeam, "can_create_work_items" | "can_move_work_items"> & {
+  work_item_permissions?: TWorkItemPermissions | null;
+};
+
+export const teamWorkItemPermissions = (team: TTeamFlags): TWorkItemPermissions => {
+  const saved = team.work_item_permissions;
+  if (!saved) return workItemPermissionsFromFlags(team.can_create_work_items, team.can_move_work_items);
+  return { ...saved, fields: { ...fieldsFromGroups(saved), ...saved.fields } };
+};
+
+const BASE_KEYS: TWorkItemPermissionKey[] = [
+  "create",
+  "view_own",
+  "view_others",
+  "edit_own",
+  "edit_others",
+  "move_own",
+  "move_others",
+  "delete_own",
+  "delete_others",
+];
 
 const samePermissions = (a: TWorkItemPermissions, b: TWorkItemPermissions) =>
-  (Object.keys(a) as TWorkItemPermissionKey[]).every((key) => a[key] === b[key]);
+  BASE_KEYS.every((key) => a[key] === b[key]) &&
+  (Object.keys(PROPERTY_GROUP) as TWorkItemProperty[]).every(
+    (property) =>
+      a.fields[property].own === b.fields[property].own && a.fields[property].others === b.fields[property].others
+  );
 
 /** The preset a grid matches, or null for a custom grid */
 export const matchingPreset = (permissions: TWorkItemPermissions) =>
   WORK_ITEM_PERMISSION_PRESETS.find((preset) => samePermissions(preset.permissions, permissions)) ?? null;
 
 /** A short label for a teamspace's work item permissions, e.g. in the teamspaces list */
-export const workItemAccessLabel = (
-  team: Pick<IGlobalTeam, "can_create_work_items" | "can_move_work_items"> & {
-    work_item_permissions?: TWorkItemPermissions | null;
-  }
-) => matchingPreset(teamWorkItemPermissions(team))?.label ?? "Custom";
+export const workItemAccessLabel = (team: TTeamFlags) =>
+  matchingPreset(teamWorkItemPermissions(team))?.label ?? "Custom";
 
-/** How many boxes of the grid are on (view counts: it's always on) */
-export const countPermissions = (permissions: TWorkItemPermissions) =>
-  Object.values(permissions).filter(Boolean).length;
+/** The boxes that can be ticked, and how many are */
+export const countPermissions = (permissions: TWorkItemPermissions) => {
+  const boxes = [
+    permissions.create,
+    permissions.view_own,
+    permissions.view_others,
+    permissions.delete_own,
+    permissions.delete_others,
+    ...Object.values(permissions.fields).flatMap((property) => [property.own, property.others]),
+  ];
+  return { selected: boxes.filter(Boolean).length, total: boxes.length };
+};
+
+/** The group boxes (edit / move) follow their properties: on when any of them is on */
+export const withGroupsFromFields = (permissions: TWorkItemPermissions): TWorkItemPermissions => {
+  const next = clonePermissions(permissions);
+  for (const { group, properties } of PROPERTY_GROUPS) {
+    for (const whose of ["own", "others"] as const) {
+      next[`${group}_${whose}`] = properties.some((property) => next.fields[property.key][whose]);
+    }
+  }
+  return next;
+};
