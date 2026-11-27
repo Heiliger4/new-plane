@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import useSWR from "swr";
 // components
-import { LogoSpinner } from "@/components/common/logo-spinner";
+import { FullPageLoader } from "@/components/common/logo-spinner";
 import { InstanceNotReady, MaintenanceView } from "@/components/instance";
 // hooks
 import { useInstance } from "@/hooks/store/use-instance";
@@ -23,12 +23,7 @@ const InstanceWrapper = observer(function InstanceWrapper(props: TInstanceWrappe
   );
 
   // loading state
-  if ((isLoading || isInstanceSWRLoading) && !instance)
-    return (
-      <div className="relative flex h-screen w-full items-center justify-center">
-        <LogoSpinner />
-      </div>
-    );
+  if ((isLoading || isInstanceSWRLoading) && !instance) return <FullPageLoader />;
 
   if (instanceSWRError) return <MaintenanceView />;
 

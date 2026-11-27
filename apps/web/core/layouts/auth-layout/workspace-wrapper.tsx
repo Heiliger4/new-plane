@@ -14,7 +14,7 @@ import { cn } from "@plane/utils";
 import WorkSpaceNotAvailable from "@/app/assets/workspace/workspace-not-available.png?url";
 // components
 import { EaglelionLockup } from "@/components/branding/eaglelion-lockup";
-import { LogoSpinner } from "@/components/common/logo-spinner";
+import { FullPageLoader } from "@/components/common/logo-spinner";
 // constants
 import {
   WORKSPACE_MEMBERS,
@@ -67,7 +67,7 @@ export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props
   const currentWorkspaceInfo = workspaceSlug && workspaceInfoBySlug(workspaceSlug.toString());
 
   // fetching user workspace information
-  useSWR(
+  const { error: workspaceInfoError } = useSWR(
     workspaceSlug && currentWorkspace ? WORKSPACE_MEMBER_ME_INFORMATION(workspaceSlug.toString()) : null,
     workspaceSlug && currentWorkspace ? () => fetchUserWorkspaceInfo(workspaceSlug.toString()) : null,
     { revalidateIfStale: false, revalidateOnFocus: false }
@@ -131,16 +131,10 @@ export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props
     );
   };
 
-  // if list of workspaces are not there then we have to render the spinner
-  if (isParentLoading || allWorkspaces === undefined || loader) {
-    return (
-      <div className="grid h-full place-items-center rounded-lg border border-subtle p-4">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <LogoSpinner />
-        </div>
-      </div>
-    );
-  }
+  // the spinner until the workspaces and the person's membership are known: their membership details are asked for
+  // only after the first draw, so "not loaded yet" must not show as "not a member" (it flashed after signing in)
+  const isWorkspaceInfoPending = !!currentWorkspace && currentWorkspaceInfo === undefined && !workspaceInfoError;
+  if (isParentLoading || allWorkspaces === undefined || loader || isWorkspaceInfoPending) return <FullPageLoader />;
 
   // if workspaces are there and we are trying to access the workspace that we are not part of then show the existing workspaces
   if (currentWorkspace === undefined && !currentWorkspaceInfo) {

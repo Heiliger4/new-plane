@@ -3,7 +3,7 @@ import { observer } from "mobx-react";
 import { useSearchParams, usePathname } from "next/navigation";
 import useSWR from "swr";
 // components
-import { LogoSpinner } from "@/components/common/logo-spinner";
+import { FullPageLoader } from "@/components/common/logo-spinner";
 // helpers
 import { EPageTypes } from "@/helpers/authentication.helper";
 // hooks
@@ -73,12 +73,7 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
     return redirectionRoute;
   };
 
-  if ((isUserSWRLoading || isUserLoading || workspacesLoader) && !currentUser?.id)
-    return (
-      <div className="relative flex h-screen w-full items-center justify-center">
-        <LogoSpinner />
-      </div>
-    );
+  if ((isUserSWRLoading || isUserLoading || workspacesLoader) && !currentUser?.id) return <FullPageLoader />;
 
   if (pageType === EPageTypes.PUBLIC) return <>{children}</>;
 
@@ -86,16 +81,16 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
   if (currentUser?.id && currentUser.is_password_change_required) {
     if (pageType === EPageTypes.FORCE_PASSWORD_CHANGE) return <>{children}</>;
     router.replace("/force-password-change");
-    return <></>;
+    return <FullPageLoader />;
   }
 
   if (pageType === EPageTypes.FORCE_PASSWORD_CHANGE) {
     if (!currentUser?.id) {
       router.push("/");
-      return <></>;
+      return <FullPageLoader />;
     }
     router.replace(isUserOnboard ? getWorkspaceRedirectionUrl() : "/onboarding");
-    return <></>;
+    return <FullPageLoader />;
   }
 
   if (pageType === EPageTypes.NON_AUTHENTICATED) {
@@ -104,10 +99,10 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
       if (currentUserProfile?.id && isUserOnboard) {
         const currentRedirectRoute = getWorkspaceRedirectionUrl();
         router.push(currentRedirectRoute);
-        return <></>;
+        return <FullPageLoader />;
       } else {
         router.push("/onboarding");
-        return <></>;
+        return <FullPageLoader />;
       }
     }
   }
@@ -115,12 +110,12 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
   if (pageType === EPageTypes.ONBOARDING) {
     if (!currentUser?.id) {
       router.push(`/${pathname ? `?next_path=${pathname}` : ``}`);
-      return <></>;
+      return <FullPageLoader />;
     } else {
       if (currentUser && currentUserProfile?.id && isUserOnboard) {
         const currentRedirectRoute = getWorkspaceRedirectionUrl();
         router.replace(currentRedirectRoute);
-        return <></>;
+        return <FullPageLoader />;
       } else return <>{children}</>;
     }
   }
@@ -128,12 +123,12 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
   if (pageType === EPageTypes.SET_PASSWORD) {
     if (!currentUser?.id) {
       router.push(`/${pathname ? `?next_path=${pathname}` : ``}`);
-      return <></>;
+      return <FullPageLoader />;
     } else {
       if (currentUser && !currentUser?.is_password_autoset && currentUserProfile?.id && isUserOnboard) {
         const currentRedirectRoute = getWorkspaceRedirectionUrl();
         router.push(currentRedirectRoute);
-        return <></>;
+        return <FullPageLoader />;
       } else return <>{children}</>;
     }
   }
@@ -143,11 +138,11 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
       if (currentUserProfile && currentUserProfile?.id && isUserOnboard) return <>{children}</>;
       else {
         router.push(`/onboarding`);
-        return <></>;
+        return <FullPageLoader />;
       }
     } else {
       router.push(`/${pathname ? `?next_path=${pathname}` : ``}`);
-      return <></>;
+      return <FullPageLoader />;
     }
   }
 
