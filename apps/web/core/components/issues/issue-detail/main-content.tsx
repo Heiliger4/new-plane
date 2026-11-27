@@ -13,6 +13,7 @@ import { IssueTypeSwitcher } from "@/components/issues/issue-type-switcher";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
+import { WorkItemDeadlinePanel } from "@/components/deadlines/work-item-deadline";
 import { useUser } from "@/hooks/store/user";
 import useReloadConfirmations from "@/hooks/use-reload-confirmation";
 import useSize from "@/hooks/use-window-size";
@@ -160,6 +161,8 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           )}
         </div>
       </div>
+
+      <WorkItemDeadlinePanel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
       <IssueDetailWidgets
         workspaceSlug={workspaceSlug}
