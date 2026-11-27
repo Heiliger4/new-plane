@@ -119,6 +119,48 @@ def _advance(case, after_step, now, setting, actor=None):
         _enter_step(case, "admin", admins, now, setting)
         return
     _close(case, DelayCaseStatus.APPROVED, now)
+    _apply_requested_date(case, actor, now)
+
+
+def _apply_requested_date(case, actor, now):
+    """An approved case with a requested date: that date becomes the work item's due date, recorded as approved."""
+    from plane.db.models import DeadlineChangeStatus, Issue, IssueActivity, WorkItemDeadline
+
+    if not case.requested_date or case.issue_id is None:
+        return
+    issue = Issue.all_objects.filter(pk=case.issue_id).first()
+    if issue is None or issue.deleted_at is not None or issue.target_date == case.requested_date:
+        return
+    previous = issue.target_date
+    Issue.all_objects.filter(pk=issue.pk).update(target_date=case.requested_date, updated_at=now)
+    WorkItemDeadline.objects.create(
+        workspace_id=case.workspace_id,
+        project_id=case.project_id,
+        issue_id=issue.pk,
+        issue_identifier=case.issue_identifier,
+        issue_name=case.issue_name,
+        target_date=case.requested_date,
+        previous_date=previous,
+        requested_by_id=case.developer_id,
+        reason="Asked for in the delay justification",
+        status=DeadlineChangeStatus.APPROVED,
+        decided_by=actor,
+        decided_at=now,
+        comment="Approved with the delay case",
+    )
+    # the work item's own activity shows the new due date too
+    IssueActivity.objects.create(
+        issue_id=issue.pk,
+        project_id=issue.project_id,
+        workspace_id=issue.workspace_id,
+        actor=actor,
+        verb="updated",
+        field="target_date",
+        old_value=str(previous or ""),
+        new_value=str(case.requested_date),
+        comment="updated the target date to",
+        epoch=int(now.timestamp()),
+    )
 
 
 def open_case(issue, developer, missed_date, setting=None):
@@ -151,8 +193,17 @@ def open_case(issue, developer, missed_date, setting=None):
     return case, True
 
 
-def submit(case, user, justification, category):
-    """The developer's justification. Returns an error message, or None when it went to the next step."""
+def _as_date(value):
+    from .history import _as_date as parse
+
+    return parse(value)
+
+
+def submit(case, user, justification, category, requested_date=None):
+    """
+    The developer's justification, and optionally the new due date they ask for (it becomes the work item's approved
+    due date when the case is approved). Returns an error message, or None when it went to the next step.
+    """
     if case.status != DelayCaseStatus.AWAITING_JUSTIFICATION:
         return "This case isn't waiting for a justification."
     if str(case.developer_id) != str(user.pk):
@@ -164,6 +215,11 @@ def submit(case, user, justification, category):
         return f"Keep the justification under {MAX_JUSTIFICATION} characters."
     if category not in DelayCategory.values:
         return "Choose a reason category."
+    new_date = _as_date(requested_date) if requested_date else None
+    if requested_date and new_date is None:
+        return "The new due date isn't a date."
+    if new_date is not None and new_date <= today():
+        return "Ask for a due date after today."
     now = timezone.now()
     setting = setting_for(case.workspace_id)
     with transaction.atomic():
@@ -172,6 +228,7 @@ def submit(case, user, justification, category):
             return "This case isn't waiting for a justification."
         case.justification = justification
         case.category = category
+        case.requested_date = new_date
         case.submitted_at = now
         _log(case, "developer", DelayDecisionKind.SUBMITTED, user, acting_as="developer", with_justification=True)
         _advance(case, "developer", now, setting)

@@ -8,10 +8,12 @@ import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { EModalPosition, EModalWidth, Loader, ModalCore, TextArea } from "@plane/ui";
 import { cn } from "@plane/utils";
+
 // services
 import type { TDelayCase, TDelayCategoryOption } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
 // local
+import { PersonChip } from "./person-chip";
 import { DeadlineTimeline } from "./timeline";
 import { ACTING_AS_LABEL, STATUS_LABEL, STATUS_TONE, caseTitle, formatDate, formatDateTime } from "./labels";
 import { refreshApprovals } from "./use-approvals";
@@ -29,12 +31,29 @@ function JustifyForm(props: {
   const { workspaceSlug, delayCase, categories, onDone } = props;
   const [justification, setJustification] = useState(delayCase.justification ?? "");
   const [category, setCategory] = useState(delayCase.category || "");
+  const [requestedDate, setRequestedDate] = useState(delayCase.requested_date ?? "");
+  // the sentence a reason chip put in the box: picking another chip replaces it, typed text is never replaced
+  const [chipText, setChipText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const tomorrow = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10);
+
+  const pickCategory = (option: TDelayCategoryOption) => {
+    setCategory(option.key);
+    const sentence = `${option.label}: `;
+    if (!justification.trim() || justification === chipText) {
+      setJustification(sentence);
+      setChipText(sentence);
+    }
+  };
 
   const submit = async () => {
     setSaving(true);
     try {
-      const next = await deadlineService.submit(workspaceSlug, delayCase.id, { justification, category });
+      const next = await deadlineService.submit(workspaceSlug, delayCase.id, {
+        justification,
+        category,
+        requested_date: requestedDate || null,
+      });
       setToast({ type: TOAST_TYPE.SUCCESS, title: "Sent", message: "Your justification went to the next approver." });
       await refreshApprovals(workspaceSlug);
       onDone(next);
@@ -57,7 +76,7 @@ function JustifyForm(props: {
             type="button"
             role="radio"
             aria-checked={category === option.key}
-            onClick={() => setCategory(option.key)}
+            onClick={() => pickCategory(option)}
             className={cn("rounded-md border px-2 py-1 text-12", {
               "border-accent-strong bg-accent-subtle text-accent-primary": category === option.key,
               "border-subtle bg-surface-1 text-secondary hover:bg-layer-1": category !== option.key,
@@ -74,7 +93,17 @@ function JustifyForm(props: {
         className="min-h-24 w-full resize-y bg-surface-1"
         maxLength={5000}
       />
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <label className="flex flex-col gap-1 text-12 text-secondary">
+          New due date <span className="text-11 text-tertiary">(optional: set when the case is approved)</span>
+          <input
+            type="date"
+            min={tomorrow}
+            value={requestedDate}
+            onChange={(event) => setRequestedDate(event.target.value)}
+            className="w-44 rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary"
+          />
+        </label>
         <Button
           variant="primary"
           size="sm"
@@ -86,6 +115,32 @@ function JustifyForm(props: {
           Submit justification
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Who decides the case's current step, as people */
+function WaitingFor(props: { delayCase: TDelayCase }) {
+  const { delayCase } = props;
+  if (!delayCase.is_open) return null;
+  const ids =
+    delayCase.step === "developer"
+      ? delayCase.developer_id
+        ? [delayCase.developer_id]
+        : []
+      : delayCase.current_approver_ids;
+  if (ids.length === 0) return null;
+  const role = delayCase.step === "developer" ? "Developer" : delayCase.step_label;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-12 text-tertiary">
+        {delayCase.step === "developer"
+          ? "Waiting for the justification from"
+          : `Waiting for the ${role.toLowerCase()}`}
+      </span>
+      {ids.map((id) => (
+        <PersonChip key={id} memberId={id} subtitle={role} />
+      ))}
     </div>
   );
 }
@@ -125,6 +180,13 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
           </span>
         )}
       </p>
+      {delayCase.requested_date && (
+        <p className="text-12 text-secondary">
+          Asks for a new due date:{" "}
+          <span className="font-medium text-primary">{formatDate(delayCase.requested_date)}</span>. It is set when the
+          last approver approves.
+        </p>
+      )}
       <TextArea
         value={comment}
         onChange={(event) => setComment(event.target.value)}
@@ -214,6 +276,7 @@ export const DelayCaseDetails = observer(function DelayCaseDetails(props: {
           </div>
         ))}
       </dl>
+      <WaitingFor delayCase={delayCase} />
       {delayCase.is_past_due && (
         <p className="flex items-center gap-1.5 text-12 text-danger-primary">
           <CalendarClock className="size-3.5" /> This step is past its time limit and was escalated.
@@ -225,6 +288,13 @@ export const DelayCaseDetails = observer(function DelayCaseDetails(props: {
             Justification{delayCase.category_label ? ` · ${delayCase.category_label}` : ""}
           </p>
           <p className="mt-1 text-13 whitespace-pre-wrap text-primary">{delayCase.justification}</p>
+          {delayCase.requested_date && (
+            <p className="mt-2 text-12 text-secondary">
+              Asks for a new due date:{" "}
+              <span className="font-medium text-primary">{formatDate(delayCase.requested_date)}</span>
+              {delayCase.status === "approved" ? " (set)" : " (set when approved)"}
+            </p>
+          )}
         </div>
       )}
       {delayCase.can_submit && (

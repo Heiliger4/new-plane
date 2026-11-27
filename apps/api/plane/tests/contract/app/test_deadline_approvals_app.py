@@ -411,3 +411,48 @@ class TestApprovalsApi:
         assert summary["show"] is False and summary["badge"] == 0
         # workspace admins still see it, to switch it on
         assert client_for(org["admin"]).get(self.url(org, "approvals/summary/")).data["show"] is True
+
+
+@pytest.mark.contract
+class TestAskingForANewDate:
+    def url(self, org, path):
+        return f"/api/workspaces/{org['project'].workspace.slug}/{path}"
+
+    @pytest.mark.django_db
+    def test_the_requested_date_becomes_the_due_date_once_approved(self, org):
+        case = open_case(org)
+        new_date = timezone.localdate() + timedelta(days=10)
+        assert "after today" in cases.submit(
+            case, org["developer"], "Reason", "other", timezone.localdate().isoformat()
+        )
+        assert cases.submit(case, org["developer"], "Reason", "other", new_date.isoformat()) is None
+        for approver in ("lead", "director", "cto"):
+            assert cases.decide(DelayCase.objects.get(pk=case.pk), org[approver], "approve", "OK") is None
+        issue = Issue.objects.get(pk=case.issue_id)
+        assert issue.target_date == new_date
+        assert approved_deadline(issue) == new_date
+        change = WorkItemDeadline.objects.get(issue=issue, target_date=new_date)
+        assert change.status == DeadlineChangeStatus.APPROVED and change.decided_by == org["cto"]
+
+    @pytest.mark.django_db
+    def test_a_rejected_case_leaves_the_due_date(self, org):
+        case = open_case(org)
+        before = Issue.objects.get(pk=case.issue_id).target_date
+        cases.submit(case, org["developer"], "Reason", "other", (timezone.localdate() + timedelta(days=5)).isoformat())
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "reject", "No")
+        assert Issue.objects.get(pk=case.issue_id).target_date == before
+
+    @pytest.mark.django_db
+    def test_an_assignee_asks_now_instead_of_waiting_for_the_daily_check(self, org):
+        issue = late_item(org)
+        path = f"projects/{org['project'].id}/issues/{issue.id}/deadline/"
+        panel = client_for(org["developer"]).get(self.url(org, path)).data
+        assert panel["is_overdue"] and panel["can_request"]
+        assert client_for(org["outsider"]).post(self.url(org, f"{path}request/")).status_code in (400, 403)
+        asked = client_for(org["developer"]).post(self.url(org, f"{path}request/"))
+        assert asked.status_code == 201
+        case = DelayCase.objects.get(pk=asked.data["case_id"])
+        assert case.developer == org["developer"] and case.status == "awaiting_justification"
+        # asking again opens the same case
+        assert client_for(org["developer"]).post(self.url(org, f"{path}request/")).data["case_id"] == str(case.id)
+        assert client_for(org["developer"]).get(self.url(org, path)).data["can_request"] is False

@@ -47,6 +47,7 @@ def serialize_case(case, user=None, with_history=False):
         "justification": case.justification,
         "category": case.category,
         "category_label": DelayCategory(case.category).label if case.category in DelayCategory.values else "",
+        "requested_date": case.requested_date,
         "return_count": case.return_count,
         "current_approver_ids": case.current_approver_ids or [],
         "step_due_at": case.step_due_at,

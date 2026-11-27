@@ -73,6 +73,7 @@ export type TDelayCase = {
   justification: string;
   category: string;
   category_label: string;
+  requested_date: string | null;
   return_count: number;
   current_approver_ids: string[];
   step_due_at: string | null;
@@ -109,6 +110,9 @@ export type TDeadlineSetting = { enabled: boolean; enabled_at: string | null; gr
 
 export type TWorkItemDeadline = {
   enabled: boolean;
+  is_overdue: boolean;
+  /** the viewer can ask for a new date now (an overdue work item of theirs without an open case) */
+  can_request: boolean;
   approved_deadline: string | null;
   target_date: string | null;
   can_approve_deadlines: boolean;
@@ -183,7 +187,7 @@ export class DeadlineService extends APIService {
   submit(
     workspaceSlug: string,
     caseId: string,
-    data: { justification: string; category: string }
+    data: { justification: string; category: string; requested_date?: string | null }
   ): Promise<TDelayCase> {
     return this.unwrap(this.post(`/api/workspaces/${workspaceSlug}/delay-cases/${caseId}/submit/`, data));
   }
@@ -210,6 +214,13 @@ export class DeadlineService extends APIService {
 
   workItemDeadline(workspaceSlug: string, projectId: string, issueId: string): Promise<TWorkItemDeadline> {
     return this.unwrap(this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/deadline/`));
+  }
+
+  /** an assignee of an overdue work item opens their case now; the case's id */
+  requestNewDate(workspaceSlug: string, projectId: string, issueId: string): Promise<{ case_id: string }> {
+    return this.unwrap(
+      this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/deadline/request/`)
+    );
   }
 
   getSetting(workspaceSlug: string): Promise<TDeadlineSetting> {

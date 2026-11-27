@@ -5,6 +5,8 @@ metrics and the CSV export. See plane.utils.deadlines.
 """
 
 # Django imports
+from datetime import timedelta
+
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -169,7 +171,13 @@ class DelayCaseSubmitEndpoint(BaseAPIView):
         case = _visible_case(workspace, request.user, case_id)
         if case is None:
             return Response({"error": "Case not found."}, status=status.HTTP_404_NOT_FOUND)
-        error = cases.submit(case, request.user, request.data.get("justification"), request.data.get("category"))
+        error = cases.submit(
+            case,
+            request.user,
+            request.data.get("justification"),
+            request.data.get("category"),
+            request.data.get("requested_date"),
+        )
         if error:
             return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
         case.refresh_from_db()
@@ -237,6 +245,9 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
         return Response(
             {
                 "enabled": setting.enabled,
+                "is_overdue": _overdue_deadline(issue, setting) is not None,
+                # the person can ask for a new date now (an overdue work item of theirs without an open case)
+                "can_request": _request_refusal(issue, request.user, setting) is None,
                 "approved_deadline": history.approved_deadline(issue),
                 "target_date": issue.target_date,
                 "can_approve_deadlines": can_approve,
@@ -254,6 +265,51 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+def _overdue_deadline(issue, setting):
+    """The approved deadline an open work item is past (with the grace period), or None."""
+    if issue.state_id and issue.state.group in ("completed", "cancelled"):
+        return None
+    deadline = history.approved_deadline(issue)
+    if deadline is None or deadline + timedelta(days=setting.grace_days) >= timezone.localdate():
+        return None
+    return deadline
+
+
+def _request_refusal(issue, user, setting):
+    """Why the person can't ask for a new date on this work item now, or None when they can."""
+    if not setting.enabled:
+        return "Deadline approvals are off in this workspace."
+    if not issue.assignees.filter(pk=user.pk).exists():
+        return "Only its assignees ask for a new date."
+    if _overdue_deadline(issue, setting) is None:
+        return "This work item isn't overdue."
+    if DelayCase.objects.filter(issue=issue, developer=user, status__in=OPEN_CASE_STATUSES).exists():
+        return "You already have an open case for it."
+    return None
+
+
+class WorkItemDeadlineRequestEndpoint(BaseAPIView):
+    """An assignee of an overdue work item opens their case now (instead of waiting for the daily check)."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id, issue_id):
+        issue = get_object_or_404(
+            Issue.issue_objects.select_related("state", "project"),
+            pk=issue_id,
+            project_id=project_id,
+            workspace__slug=slug,
+        )
+        setting = setting_for(issue.workspace_id)
+        open_case = DelayCase.objects.filter(issue=issue, developer=request.user, status__in=OPEN_CASE_STATUSES).first()
+        if open_case is not None:
+            return Response({"case_id": str(open_case.id)}, status=status.HTTP_200_OK)
+        refusal = _request_refusal(issue, request.user, setting)
+        if refusal:
+            return Response({"error": refusal}, status=status.HTTP_400_BAD_REQUEST)
+        case, _ = cases.open_case(issue, request.user, _overdue_deadline(issue, setting), setting)
+        return Response({"case_id": str(case.id)}, status=status.HTTP_201_CREATED)
 
 
 class DeadlineMetricsEndpoint(BaseAPIView):

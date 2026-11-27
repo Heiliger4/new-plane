@@ -13,6 +13,7 @@ from plane.app.views.workspace.deadline import (
     DelayCaseListEndpoint,
     DelayCaseSubmitEndpoint,
     WorkItemDeadlineEndpoint,
+    WorkItemDeadlineRequestEndpoint,
 )
 
 
@@ -245,6 +246,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/deadline/",
         WorkItemDeadlineEndpoint.as_view(),
         name="work-item-deadline",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/deadline/request/",
+        WorkItemDeadlineRequestEndpoint.as_view(),
+        name="work-item-deadline-request",
     ),
     path(
         "workspaces/<str:slug>/security/",

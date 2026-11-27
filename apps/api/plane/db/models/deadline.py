@@ -134,6 +134,8 @@ class DelayCase(BaseModel):
     )
     justification = models.TextField(blank=True, default="")
     category = models.CharField(max_length=32, choices=DelayCategory.choices, blank=True, default="")
+    # the new due date the developer asks for; it becomes the work item's approved due date when the case is approved
+    requested_date = models.DateField(null=True, blank=True)
     # how often an approver sent it back to the developer (after 2, only approve or reject remain)
     return_count = models.PositiveSmallIntegerField(default=0)
     # who may act on the current step (ids as text), and everyone who ever could or did: for "waiting on me" and

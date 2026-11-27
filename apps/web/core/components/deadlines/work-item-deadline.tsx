@@ -11,7 +11,8 @@ import { cn } from "@plane/utils";
 import type { TDeadlineChange, TDelayCase } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
 // local
-import { DelayCaseDetails } from "./case-view";
+import { useAppRouter } from "@/hooks/use-app-router";
+import { PersonChip } from "./person-chip";
 import { DeadlineTimeline } from "./timeline";
 import { STATUS_LABEL, STATUS_TONE, formatDate } from "./labels";
 import { refreshApprovals, workItemDeadlineKey } from "./use-approvals";
@@ -89,6 +90,8 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
 }) {
   const { workspaceSlug, projectId, issueId } = props;
   const [expanded, setExpanded] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const router = useAppRouter();
   const { data, mutate } = useSWR(
     workspaceSlug && projectId && issueId ? workItemDeadlineKey(issueId) : null,
     () => deadlineService.workItemDeadline(workspaceSlug, projectId, issueId),
@@ -98,38 +101,98 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
   const pending = data.changes.filter((change) => change.status === "pending");
   const hasHistory = data.cases.length > 0 || data.changes.some((change) => change.status !== "approved");
   if (!data.enabled && !hasHistory) return null;
-  if (data.cases.length === 0 && pending.length === 0 && data.changes.length === 0) return null;
+  if (!data.can_request && data.cases.length === 0 && pending.length === 0 && data.changes.length === 0) return null;
 
   const actionable: TDelayCase | undefined = data.cases.find((item) => item.can_submit || item.can_decide);
   const open = data.cases.find((item) => item.is_open);
   const decisions = data.cases.flatMap((item) => item.decisions ?? []);
+  const openCase = (caseId: string) => router.push(`/${workspaceSlug}/approvals?case=${caseId}`);
+
+  const askForNewDate = async () => {
+    setAsking(true);
+    try {
+      const { case_id: caseId } = await deadlineService.requestNewDate(workspaceSlug, projectId, issueId);
+      await refreshApprovals(workspaceSlug);
+      openCase(caseId);
+    } catch (error) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "Couldn't ask", message: errorMessage(error) });
+    } finally {
+      setAsking(false);
+    }
+  };
 
   return (
     <div className="space-y-3">
-      {actionable?.can_submit && (
-        <div className="flex items-start gap-2 rounded-lg border border-danger-strong bg-danger-subtle px-3 py-2 text-13 text-danger-primary">
-          <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
-          <span>
-            <span className="font-medium">Overdue: a justification is needed.</span> You missed the approved deadline (
-            {formatDate(actionable.missed_date)}). Explain why below.
+      {/* overdue and theirs, no case yet: ask for a new date now */}
+      {data.can_request && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-strong bg-danger-subtle px-3 py-2.5">
+          <span className="flex items-start gap-2 text-13 text-danger-primary">
+            <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
+            <span>
+              <span className="font-medium">Overdue.</span> Past its approved deadline (
+              {formatDate(data.approved_deadline)}).
+            </span>
           </span>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={asking}
+            onClick={() => void askForNewDate()}
+            prependIcon={<CalendarClock className="size-3.5" />}
+          >
+            Ask for a new date
+          </Button>
+        </div>
+      )}
+      {actionable?.can_submit && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-strong bg-danger-subtle px-3 py-2.5">
+          <span className="flex items-start gap-2 text-13 text-danger-primary">
+            <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
+            <span>
+              <span className="font-medium">Overdue: justify the delay.</span> Missed{" "}
+              {formatDate(actionable.missed_date)}
+              {actionable.return_count > 0 ? " · sent back to you" : ""}
+            </span>
+          </span>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => openCase(actionable.id)}
+            prependIcon={<CalendarClock className="size-3.5" />}
+          >
+            Justify &amp; ask for a new date
+          </Button>
         </div>
       )}
       {actionable?.can_decide && (
-        <div className="flex items-start gap-2 rounded-lg border border-warning-subtle bg-warning-subtle px-3 py-2 text-13 text-warning-primary">
-          <CalendarClock className="mt-0.5 size-4 flex-shrink-0" />
-          <span className="font-medium">A delay justification waits for your approval.</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-subtle bg-warning-subtle px-3 py-2.5">
+          <span className="flex items-center gap-2 text-13 text-warning-primary">
+            <CalendarClock className="size-4 flex-shrink-0" />
+            <span className="font-medium">A delay justification waits for your approval.</span>
+          </span>
+          <Button variant="primary" size="sm" onClick={() => openCase(actionable.id)}>
+            Review
+          </Button>
         </div>
       )}
-      {actionable && (
-        <div className="rounded-lg border border-subtle p-3">
-          <DelayCaseDetails
-            workspaceSlug={workspaceSlug}
-            delayCase={actionable}
-            categories={data.categories}
-            showWorkItemLink={false}
-            onChanged={() => void mutate()}
-          />
+      {open && !actionable && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-subtle px-3 py-2">
+          <span className="text-12 text-tertiary">Delay case:</span>
+          <span className={cn("rounded-sm px-2 py-0.5 text-11 font-medium", STATUS_TONE[open.status])}>
+            {STATUS_LABEL[open.status]}
+          </span>
+          {(open.step === "developer" ? (open.developer_id ? [open.developer_id] : []) : open.current_approver_ids).map(
+            (id) => (
+              <PersonChip key={id} memberId={id} subtitle={open.step_label || undefined} />
+            )
+          )}
+          <button
+            type="button"
+            onClick={() => openCase(open.id)}
+            className="ml-auto text-12 text-accent-primary hover:underline"
+          >
+            Open
+          </button>
         </div>
       )}
       {pending.map((change) => (
@@ -152,13 +215,6 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
             </span>
           </span>
           <span className="flex flex-shrink-0 items-center gap-2">
-            {open && !actionable && (
-              <span
-                className={cn("rounded-sm px-2 py-0.5 text-11 font-medium whitespace-nowrap", STATUS_TONE[open.status])}
-              >
-                {STATUS_LABEL[open.status]}
-              </span>
-            )}
             <ChevronDown className={cn("size-4 text-tertiary transition-transform", { "rotate-180": expanded })} />
           </span>
         </button>

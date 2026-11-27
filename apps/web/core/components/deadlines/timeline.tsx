@@ -14,6 +14,7 @@ import { cn } from "@plane/utils";
 // services
 import type { TDeadlineChange, TDelayDecision } from "@/services/deadline.service";
 // local
+import { PersonChip } from "./person-chip";
 import { ACTING_AS_LABEL, DECISION_LABEL, formatDate, formatDateTime } from "./labels";
 
 const DECISION_ICON: Record<TDelayDecision["decision"], { icon: LucideIcon; tone: string }> = {
@@ -94,10 +95,8 @@ export function DeadlineTimeline(props: { decisions: TDelayDecision[]; changes: 
             <p className="text-13 text-primary">
               <span className="font-medium">{DECISION_LABEL[decision.decision]}</span>
               {decision.actor_id && (
-                <span className="text-secondary">
-                  {" "}
-                  by {decision.actor_name}
-                  {role ? ` (${role})` : ""}
+                <span className="ml-1.5 inline-flex translate-y-1 items-center gap-1.5 text-secondary">
+                  <PersonChip memberId={decision.actor_id} subtitle={role} />
                 </span>
               )}
               {!decision.actor_id && decision.step !== "system" && (
