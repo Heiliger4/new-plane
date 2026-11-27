@@ -55,7 +55,7 @@ export function DeadlineTimeline(props: { decisions: TDelayDecision[]; changes: 
   if (entries.length === 0) return <p className="text-12 text-tertiary">Nothing recorded yet.</p>;
 
   return (
-    <ol className="relative space-y-3 border-l border-subtle pl-4">
+    <ol className="relative space-y-4 border-l border-subtle pl-4">
       {entries.map((entry) => {
         if (entry.kind === "change") {
           const { change } = entry;
@@ -92,27 +92,24 @@ export function DeadlineTimeline(props: { decisions: TDelayDecision[]; changes: 
         const role = ACTING_AS_LABEL[decision.acting_as];
         return (
           <li key={`decision-${decision.id}`} className="relative">
-            <meta.icon className={cn("absolute top-0.5 -left-[23px] size-3.5 bg-surface-1", meta.tone)} />
-            <p className="text-13 text-primary">
+            {/* the icon sits on the middle of the first row, whose height the person chip sets */}
+            <meta.icon className={cn("absolute top-[5px] -left-[23px] size-3.5 bg-surface-1", meta.tone)} />
+            <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-13 text-primary">
               <span className="font-medium">{DECISION_LABEL[decision.decision]}</span>
-              {decision.actor_id && (
-                <span className="ml-1.5 inline-flex translate-y-1 items-center gap-1.5 text-secondary">
-                  <PersonChip memberId={decision.actor_id} subtitle={role} />
-                </span>
-              )}
+              {decision.actor_id && <PersonChip memberId={decision.actor_id} subtitle={role} size={18} />}
               {!decision.actor_id && decision.step !== "system" && (
-                <span className="text-tertiary"> · {decision.step_label}</span>
+                <span className="text-tertiary">· {decision.step_label}</span>
               )}
-            </p>
-            <p className="text-11 text-tertiary">
+            </div>
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-11 text-tertiary">
               {formatDateTime(decision.created_at)}
               {decision.date && ["submitted", "approved", "forwarded"].includes(decision.decision) && (
-                <span className="ml-1.5 rounded-sm bg-layer-2 px-1.5 py-0.5 text-10 font-medium text-secondary">
+                <span className="rounded-sm bg-layer-2 px-1.5 py-0.5 text-10 font-medium text-secondary">
                   due date {formatDate(decision.date)}
                 </span>
               )}
             </p>
-            {decision.comment && <p className="mt-0.5 text-12 text-secondary">“{decision.comment}”</p>}
+            {decision.comment && <p className="mt-1 text-12 text-secondary">“{decision.comment}”</p>}
             {decision.decision === "submitted" && decision.justification && (
               <p className="mt-1 rounded-md bg-layer-1 px-2 py-1 text-12 whitespace-pre-wrap text-secondary">
                 {decision.justification}
