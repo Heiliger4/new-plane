@@ -10,6 +10,7 @@ import { PlusIcon } from "@plane/propel/icons";
 import { setPromiseToast } from "@plane/propel/toast";
 import type { IProject, TIssue, EIssueLayoutTypes } from "@plane/types";
 import { cn, createIssuePayload } from "@plane/utils";
+import { useIsProjectFrozen } from "@/components/project/use-project-frozen";
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 // local imports
 import { QuickAddIssueFormRoot } from "./form";
@@ -63,6 +64,7 @@ export const QuickAddIssueRoot = observer(function QuickAddIssueRoot(props: TQui
   // router
   const { workspaceSlug, projectId } = useParams();
   const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
+  const isFrozen = useIsProjectFrozen(projectId?.toString());
   // states
   const [isOpen, setIsOpen] = useState(isQuickAddOpen ?? false);
   // form info
@@ -134,7 +136,7 @@ export const QuickAddIssueRoot = observer(function QuickAddIssueRoot(props: TQui
   if (!projectId) return null;
 
   // people whose teamspace can't create work items don't get the quick-add row
-  if (!canCreateWorkItems) return null;
+  if (!canCreateWorkItems || isFrozen) return null;
 
   return (
     <div

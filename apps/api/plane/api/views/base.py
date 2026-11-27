@@ -23,6 +23,7 @@ from plane.api.rate_limit import ApiKeyRateThrottle
 from plane.utils.exception_logger import log_exception
 from plane.utils.paginator import BasePaginator
 from plane.utils.core.mixins import ReadReplicaControlMixin
+from plane.utils.project_freeze import refuse_if_frozen
 
 
 logger = logging.getLogger("plane.api")
@@ -40,6 +41,8 @@ class TimezoneMixin:
             timezone.activate(zoneinfo.ZoneInfo(request.user.user_timezone))
         else:
             timezone.deactivate()
+        # nothing changes inside a project on hold (plane.utils.project_freeze)
+        refuse_if_frozen(request, kwargs)
 
 
 class BaseAPIView(TimezoneMixin, GenericAPIView, ReadReplicaControlMixin, BasePaginator):

@@ -31,6 +31,7 @@ import { useAppRouter } from "@/hooks/use-app-router";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // plane web imports
 import { CommonProjectBreadcrumbs } from "@/components/breadcrumbs/common";
+import { useIsProjectFrozen } from "@/components/project/use-project-frozen";
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 
 export const IssuesHeader = observer(function IssuesHeader() {
@@ -58,8 +59,11 @@ export const IssuesHeader = observer(function IssuesHeader() {
   const issuesCount = getGroupIssueCount(undefined, undefined, false);
   // people whose teamspace can't create work items don't get the button
   const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
+  // nothing is created in a project on hold
+  const isFrozen = useIsProjectFrozen(projectId?.toString());
   const canUserCreateIssue =
     canCreateWorkItems &&
+    !isFrozen &&
     allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT);
 
   return (

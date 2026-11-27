@@ -9,6 +9,7 @@ import { EIssuesStoreType, EUserProjectRoles } from "@plane/types";
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useWorkItemFilterInstance } from "@/hooks/store/work-item-filters/use-work-item-filter-instance";
+import { useIsProjectFrozen } from "@/components/project/use-project-frozen";
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 
 export const ProjectEmptyState = observer(function ProjectEmptyState() {
@@ -21,6 +22,8 @@ export const ProjectEmptyState = observer(function ProjectEmptyState() {
   const { toggleCreateIssueModal } = useCommandPalette();
   const { workspaceSlug: slugForCreate } = useParams();
   const { canCreateWorkItems } = useFeaturePermissions(slugForCreate?.toString());
+  // nothing is created in a project on hold
+  const isFrozen = useIsProjectFrozen(projectId);
   const { allowPermissions } = useUserPermissions();
   // derived values
   const projectWorkItemFilter = useWorkItemFilterInstance(EIssuesStoreType.PROJECT, projectId);
@@ -52,7 +55,7 @@ export const ProjectEmptyState = observer(function ProjectEmptyState() {
           title={t("project_empty_state.work_items.title")}
           description={t("project_empty_state.work_items.description")}
           actions={
-            canCreateWorkItems
+            canCreateWorkItems && !isFrozen
               ? [
                   {
                     label: t("project_empty_state.work_items.cta_primary"),

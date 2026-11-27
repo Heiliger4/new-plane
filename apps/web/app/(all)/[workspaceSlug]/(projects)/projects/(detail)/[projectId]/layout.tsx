@@ -5,6 +5,7 @@ import { Header, Row } from "@plane/ui";
 import { cn } from "@plane/utils";
 // components
 import { TabNavigationRoot } from "@/components/navigation/tab-navigation-root";
+import { ProjectOnHoldBanner } from "@/components/project/on-hold-banner";
 import { AppSidebarToggleButton } from "@/components/sidebar/sidebar-toggle-button";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
@@ -44,6 +45,7 @@ function ProjectLayout({ params }: Route.ComponentProps) {
           </Row>
         </div>
       )}
+      <ProjectOnHoldBanner workspaceSlug={workspaceSlug} projectId={projectId} />
       <ProjectAuthWrapper workspaceSlug={workspaceSlug} projectId={projectId}>
         <Outlet />
       </ProjectAuthWrapper>
