@@ -2,20 +2,18 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { Building2, CalendarClock, Crown, Layers, Search, UserRound, Users, X } from "lucide-react";
+import { Building2, Crown, Layers, Search, UserRound, Users, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 // plane imports
 import { Avatar, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
-import { cn, getFileURL } from "@plane/utils";
+import { getFileURL } from "@plane/utils";
 // components
 import { MemberPictureButton } from "@/components/core/profile-picture-viewer";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 // services
-import type { TDeadlineMetrics, TDeadlineStats } from "@/services/deadline.service";
+import type { TDeadlineMetrics } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
-// local
-import { STATUS_LABEL } from "./labels";
 
 const LEVEL_ICON: Record<string, LucideIcon> = {
   directors: Building2,
@@ -202,165 +200,19 @@ function OrganizationCards(props: { workspaceSlug: string; organization: TDeadli
   );
 }
 
-const rateTone = (rate: number | null) =>
-  rate === null
-    ? "text-tertiary"
-    : rate >= 80
-      ? "text-success-primary"
-      : rate >= 60
-        ? "text-warning-primary"
-        : "text-danger-primary";
-
-function StatsTable(props: { title: string; rows: (TDeadlineStats & { name: string; id?: string })[] }) {
-  const { title, rows } = props;
-  return (
-    <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-      <p className="border-b border-subtle px-4 py-2.5 text-13 font-medium text-primary">{title}</p>
-      {rows.length === 0 ? (
-        <p className="px-4 py-6 text-center text-12 text-tertiary">Nothing delivered or delayed in this period.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-12">
-            <thead className="text-11 text-tertiary">
-              <tr>
-                <th className="px-4 py-2 font-medium">Name</th>
-                <th className="px-2 py-2 font-medium">On time</th>
-                <th className="px-2 py-2 font-medium">Delivered</th>
-                <th className="px-2 py-2 font-medium">Open cases</th>
-                <th className="px-2 py-2 font-medium">Justified</th>
-                <th className="px-2 py-2 font-medium">Unjustified</th>
-                <th className="px-2 py-2 font-medium">Avg days late</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id ?? row.name} className="border-t border-subtle">
-                  <td className="px-4 py-2 text-primary">{row.name || "—"}</td>
-                  <td className={cn("px-2 py-2 font-medium", rateTone(row.on_time_rate))}>
-                    {row.on_time_rate === null ? "—" : `${row.on_time_rate}%`}
-                  </td>
-                  <td className="px-2 py-2 text-secondary">{row.delivered}</td>
-                  <td className="px-2 py-2 text-secondary">{row.open_cases}</td>
-                  <td className="px-2 py-2 text-success-primary">{row.justified}</td>
-                  <td className="px-2 py-2 text-danger-primary">{row.unjustified}</td>
-                  <td className="px-2 py-2 text-secondary">{row.average_days_late}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Dashboard → Deadlines: the organisation, on-time delivery and delay cases per person, teamspace and project. */
-export const DeadlineDashboard = observer(function DeadlineDashboard(props: { workspaceSlug: string }) {
+/** Dashboard → Overview: the organisation cards (they load their own numbers; hidden for whoever can't see them). */
+export const OrganizationOverview = observer(function OrganizationOverview(props: { workspaceSlug: string }) {
   const { workspaceSlug } = props;
-  const { data, error } = useSWR(`DEADLINE_METRICS_${workspaceSlug}`, () => deadlineService.metrics(workspaceSlug));
-  if (error) {
-    return (
-      <p className="rounded-xl border border-subtle bg-layer-1 px-4 py-6 text-center text-13 text-tertiary">
-        Only admins, directors, CTOs and project leads see the deadline metrics.
-      </p>
-    );
-  }
+  const { data, error } = useSWR(`DEADLINE_METRICS_${workspaceSlug}`, () => deadlineService.metrics(workspaceSlug), {
+    shouldRetryOnError: false,
+  });
+  if (error) return null;
   if (!data) {
     return (
-      <Loader className="space-y-3">
+      <Loader>
         <Loader.Item height="96px" />
-        <Loader.Item height="220px" />
       </Loader>
     );
   }
-  const { metrics, organization } = data;
-  const totals = metrics.totals;
-  const openCases = Object.values(metrics.cases_by_step).reduce((sum, count) => sum + (count ?? 0), 0);
-  const tiles = [
-    {
-      label: "Delivered on time",
-      value: totals.on_time_rate === null ? "—" : `${totals.on_time_rate}%`,
-      hint: `${totals.on_time} of ${totals.delivered} in the last ${metrics.window_days} days`,
-      tone: rateTone(totals.on_time_rate),
-    },
-    {
-      label: "Overdue now",
-      value: String(totals.overdue_now),
-      hint: "Open work items past their due date",
-      tone: "text-danger-primary",
-    },
-    {
-      label: "Open delay cases",
-      value: String(openCases),
-      hint: "Waiting for a justification or approval",
-      tone: "text-warning-primary",
-    },
-    {
-      label: "Justified / unjustified",
-      value: `${totals.justified} / ${totals.unjustified}`,
-      hint: "Decided delay cases",
-      tone: "text-primary",
-    },
-    {
-      label: "Average days late",
-      value: String(totals.average_days_late),
-      hint: "Across delay cases",
-      tone: "text-primary",
-    },
-  ];
-
-  return (
-    <div className="flex flex-col gap-5">
-      <OrganizationCards workspaceSlug={workspaceSlug} organization={organization} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {tiles.map((tile) => (
-          <div key={tile.label} className="rounded-xl border border-subtle bg-surface-1 p-4">
-            <p className="text-12 text-tertiary">{tile.label}</p>
-            <p className={cn("mt-1 text-20 font-semibold", tile.tone)}>{tile.value}</p>
-            <p className="text-11 text-tertiary">{tile.hint}</p>
-          </div>
-        ))}
-      </div>
-      {openCases > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-subtle bg-surface-1 px-4 py-3">
-          <CalendarClock className="size-4 text-tertiary" />
-          {Object.entries(metrics.cases_by_step).map(([status, count]) => (
-            <span key={status} className="rounded-sm bg-layer-1 px-2 py-0.5 text-12 text-secondary">
-              {STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? status}:{" "}
-              <span className="font-medium">{count}</span>
-            </span>
-          ))}
-          <Link
-            href={`/${workspaceSlug}/approvals?tab=all`}
-            className="ml-auto text-12 text-accent-primary hover:underline"
-          >
-            Open all cases
-          </Link>
-        </div>
-      )}
-      <StatsTable title="Employees" rows={metrics.by_person} />
-      <div className="grid gap-5 xl:grid-cols-2">
-        <StatsTable title="Teams" rows={metrics.by_teamspace} />
-        <StatsTable title="Projects" rows={metrics.by_project} />
-      </div>
-      {metrics.approver_turnaround.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-          <p className="border-b border-subtle px-4 py-2.5 text-13 font-medium text-primary">How long approvers take</p>
-          <ul>
-            {metrics.approver_turnaround.map((row) => (
-              <li
-                key={row.id}
-                className="flex items-center justify-between border-t border-subtle px-4 py-2 text-12 first:border-t-0"
-              >
-                <span className="text-primary">{row.name}</span>
-                <span className="text-secondary">
-                  {row.average_hours} h on average · {row.decisions} decision{row.decisions === 1 ? "" : "s"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
+  return <OrganizationCards workspaceSlug={workspaceSlug} organization={data.organization} />;
 });

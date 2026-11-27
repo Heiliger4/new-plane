@@ -24,6 +24,7 @@ import {
   formatCompletion,
 } from "./common";
 import { PACE, attentionItems, daysLeft, sprintPace } from "./insights";
+import { OrganizationOverview } from "./organization-cards";
 import type { TAttentionTarget } from "./insights";
 import type { TSummarySection } from "./summary-cards";
 import { DashboardSummaryCards } from "./summary-cards";
@@ -548,6 +549,8 @@ export const DashboardOverview = observer(function DashboardOverview(props: {
         people={people}
         onOpen={onOpenSection}
       />
+
+      <OrganizationOverview workspaceSlug={workspaceSlug} />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <Panel title="Needs your attention" icon={AlertTriangle} className="xl:col-span-2">

@@ -1,7 +1,7 @@
 import { observer } from "mobx-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import useSWR from "swr";
-import { ArrowLeft, CalendarClock, ChevronRight, LayoutDashboard, Lock, UserRound } from "lucide-react";
+import { ArrowLeft, ChevronRight, LayoutDashboard, Lock, UserRound } from "lucide-react";
 // plane imports
 import { cn } from "@plane/utils";
 // components
@@ -17,7 +17,6 @@ import { executiveDashboardService } from "@/services/executive-dashboard.servic
 import { LoadingBlock, STAT_FILTER_LABEL } from "./common";
 import type { TDashboardStatFilter } from "./common";
 import { DashboardPeople } from "./people";
-import { DeadlineDashboard } from "@/components/deadlines/deadline-dashboard";
 import { DashboardOnHoldPage, DashboardOverduePage } from "./follow-up";
 import type { TAttentionTarget } from "./insights";
 import { DashboardOverview, DashboardProjectsPage } from "./overview";
@@ -26,8 +25,8 @@ import { DashboardProjectDetail } from "./project-detail";
 import type { TSummarySection } from "./summary-cards";
 import { DashboardTeamspaceDetail } from "./teamspaces";
 
-type TSection = "overview" | "people" | "deadlines" | TSummarySection;
-const SECTIONS = new Set<TSection>(["people", "deadlines", "projects", "overdue", "on-hold"]);
+type TSection = "overview" | "people" | TSummarySection;
+const SECTIONS = new Set<TSection>(["people", "projects", "overdue", "on-hold"]);
 // the pages the summary cards open, under Overview in the breadcrumb
 const CARD_PAGES: Record<TSummarySection, string> = {
   projects: "Projects",
@@ -121,7 +120,7 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
     });
     if (teamId) crumbs.push({ label: "Teamspace workload" });
   }
-  if (section !== "overview" && section !== "people" && section !== "deadlines") {
+  if (section !== "overview" && section !== "people") {
     crumbs.push({ label: "Overview", onClick: () => navigate({}) });
     crumbs.push({ label: CARD_PAGES[section] });
   }
@@ -159,7 +158,6 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
               [
                 { key: "overview", label: "Overview", icon: LayoutDashboard },
                 { key: "people", label: "People", icon: UserRound },
-                { key: "deadlines", label: "Deadlines", icon: CalendarClock },
               ] as const
             ).map((tab) => (
               <button
@@ -179,8 +177,6 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
             ))}
           </div>
         )}
-
-        {section === "deadlines" && <DeadlineDashboard workspaceSlug={workspaceSlug} />}
 
         {section === "people" && (
           <DashboardPeople key={personId} workspaceSlug={workspaceSlug} openMemberId={personId} />
