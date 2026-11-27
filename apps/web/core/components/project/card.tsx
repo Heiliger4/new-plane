@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArchiveRestoreIcon, Settings, UserPlus } from "lucide-react";
+import { ArchiveRestoreIcon, CirclePause, Settings, UserPlus } from "lucide-react";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel, IS_FAVORITE_MENU_OPEN } from "@plane/constants";
 import { useLocalStorage } from "@plane/hooks";
@@ -206,6 +206,11 @@ export const ProjectCard = observer(function ProjectCard(props: Props) {
         <ContextMenu parentRef={projectCardRef} items={MENU_ITEMS} />
         <div className="relative h-[168px] w-full rounded-t">
           <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/60 to-transparent" />
+          {project.status === "on_hold" && (
+            <span className="absolute top-3 left-3 z-[2] inline-flex items-center gap-1 rounded-full bg-warning-primary px-2 py-0.5 text-11 font-semibold text-white shadow-raised-100">
+              <CirclePause className="size-3" /> On hold
+            </span>
+          )}
 
           <CoverImage
             src={project.cover_image_url}

@@ -10,6 +10,8 @@ export enum EUserProjectRoles {
   GUEST = 5,
 }
 
+export type TProjectStatus = "active" | "on_hold";
+
 export interface IPartialProject {
   id: string;
   name: string;
@@ -18,6 +20,8 @@ export interface IPartialProject {
   logo_props: TLogoProps;
   member_role?: TUserPermissions | EUserProjectRoles | null;
   archived_at: string | null;
+  /** where the project stands; the Projects page groups by it */
+  status?: TProjectStatus;
   workspace: IWorkspace | string;
   cycle_view: boolean;
   issue_views_view: boolean;

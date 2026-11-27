@@ -1,11 +1,12 @@
 import { observer } from "mobx-react";
+import { CirclePause, CirclePlay } from "lucide-react";
 // plane imports
 import { EUserPermissionsLevel, EUserPermissions } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { EmptyStateDetailed } from "@plane/propel/empty-state";
 import { ContentWrapper } from "@plane/ui";
 // components
-import { calculateTotalFilters } from "@plane/utils";
+import { calculateTotalFilters, cn } from "@plane/utils";
 import { ProjectsLoader } from "@/components/ui/loader/projects-loader";
 // hooks
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
@@ -92,14 +93,49 @@ export const ProjectCardList = observer(function ProjectCardList(props: TProject
       />
     );
 
+  // grouped by status: active first, then on hold (archived projects are one list of their own)
+  const groups = currentWorkspaceDisplayFilters?.archived_projects
+    ? [{ key: "all", label: "", icon: null, ids: filteredProjectIds }]
+    : [
+        {
+          key: "active",
+          label: "Active",
+          icon: CirclePlay,
+          ids: filteredProjectIds.filter((id) => getProjectById(id)?.status !== "on_hold"),
+        },
+        {
+          key: "on_hold",
+          label: "On hold",
+          icon: CirclePause,
+          ids: filteredProjectIds.filter((id) => getProjectById(id)?.status === "on_hold"),
+        },
+      ].filter((group) => group.ids.length > 0);
+
   return (
     <ContentWrapper>
-      <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
-        {filteredProjectIds.map((projectId) => {
-          const projectDetails = getProjectById(projectId);
-          if (!projectDetails) return;
-          return <ProjectCard key={projectDetails.id} project={projectDetails} />;
-        })}
+      <div className="flex flex-col gap-8">
+        {groups.map((group) => (
+          <section key={group.key} className="flex flex-col gap-4">
+            {group.icon && groups.length > 1 && (
+              <h3 className="flex items-center gap-2 text-13 font-semibold text-secondary">
+                <group.icon
+                  className={cn("size-4", group.key === "on_hold" ? "text-warning-primary" : "text-success-primary")}
+                />
+                {group.label}
+                <span className="rounded-full bg-layer-2 px-2 py-0.5 text-11 font-medium text-tertiary">
+                  {group.ids.length}
+                </span>
+              </h3>
+            )}
+            <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
+              {group.ids.map((projectId) => {
+                const projectDetails = getProjectById(projectId);
+                if (!projectDetails) return;
+                return <ProjectCard key={projectDetails.id} project={projectDetails} />;
+              })}
+            </div>
+          </section>
+        ))}
       </div>
     </ContentWrapper>
   );

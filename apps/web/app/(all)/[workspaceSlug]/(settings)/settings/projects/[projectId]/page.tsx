@@ -5,6 +5,7 @@ import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { PageHead } from "@/components/core/page-title";
 import { ProjectDetailsForm } from "@/components/project/form";
 import { ProjectDetailsFormLoader } from "@/components/project/form-loader";
+import { ProjectStatusSetting } from "@/components/project/settings/project-status";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
 import { SettingsHeading } from "@/components/settings/heading";
 // hooks
@@ -44,6 +45,9 @@ function ProjectSettingsPage({ params }: Route.ComponentProps) {
           />
         ) : (
           <ProjectDetailsFormLoader />
+        )}
+        {currentProjectDetails && (
+          <ProjectStatusSetting workspaceSlug={workspaceSlug} project={currentProjectDetails} isAdmin={isAdmin} />
         )}
         {isAdmin && <GeneralProjectSettingsControlSection projectId={projectId} />}
       </div>

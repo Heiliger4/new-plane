@@ -179,6 +179,7 @@ class ProjectViewSet(BaseViewSet):
             "member_role",
             "intake_count",
             "archived_at",
+            "status",
             "workspace",
             "cycle_view",
             "issue_views_view",
