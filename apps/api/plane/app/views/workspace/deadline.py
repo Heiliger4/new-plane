@@ -91,6 +91,7 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
         setting = setting_for(workspace.id)
         user_id = request.user.id
         has_cases = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).exists()
+        is_admin = roles.is_workspace_admin(workspace.id, user_id)
         approver = access.holds_approver_role(workspace.id, user_id)
         waiting = access.waiting_on(workspace.id, user_id).count()
         to_justify = DelayCase.objects.filter(
@@ -100,8 +101,9 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
         return Response(
             {
                 "enabled": setting.enabled,
-                # off and never used: nothing shows
-                "show": (setting.enabled and (approver or has_cases)) or has_cases,
+                # workspace admins always (they switch it on); while off, nobody else unless they have a case
+                "show": has_cases or (setting.enabled and approver) or is_admin,
+                "is_admin": is_admin,
                 "waiting_on_me": waiting,
                 "to_justify": to_justify,
                 "deadline_changes": changes,

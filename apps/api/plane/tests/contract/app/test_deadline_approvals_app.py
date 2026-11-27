@@ -400,3 +400,5 @@ class TestApprovalsApi:
         org["setting"].save()
         summary = client_for(org["lead"]).get(self.url(org, "approvals/summary/")).data
         assert summary["show"] is False and summary["badge"] == 0
+        # workspace admins still see it, to switch it on
+        assert client_for(org["admin"]).get(self.url(org, "approvals/summary/")).data["show"] is True

@@ -101,6 +101,7 @@ export type TApprovalsSummary = {
   badge: number;
   can_see_all: boolean;
   is_approver: boolean;
+  is_admin?: boolean;
   categories: TDelayCategoryOption[];
 };
 

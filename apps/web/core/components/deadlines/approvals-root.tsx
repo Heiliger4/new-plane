@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
+import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { CalendarClock, Check, ClipboardCheck, Download, Inbox, ListChecks, UserRound, X } from "lucide-react";
@@ -183,6 +184,23 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
     return { cases, changes: [] };
   });
+
+  if (!summaryLoading && summary && !summary.enabled && summary.is_admin) {
+    return (
+      <div className="mx-auto max-w-md p-8 text-center">
+        <span className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-accent-subtle">
+          <CalendarClock className="size-6 text-accent-primary" />
+        </span>
+        <p className="text-15 font-medium text-primary">Deadline approvals are off</p>
+        <p className="mt-1 text-13 text-tertiary">Switch them on to start tracking missed deadlines.</p>
+        <Link href={`/${workspaceSlug}/settings/notifications`} className="mt-4 inline-block">
+          <Button variant="primary" size="sm">
+            Open settings
+          </Button>
+        </Link>
+      </div>
+    );
+  }
 
   if (!summaryLoading && summary && !summary.show) {
     return (
