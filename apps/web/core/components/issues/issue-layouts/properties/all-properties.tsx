@@ -80,9 +80,10 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   const { workspaceSlug, projectId } = useParams();
   // what the person's teamspace allows: "move only" changes the state and the assignees, "view only" nothing;
   // what they may not change is shown read-only instead of failing when saved
-  const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
-  const cannotMove = isReadOnly || !canMoveWorkItems;
-  const cannotEdit = isReadOnly || !canCreateWorkItems;
+  // (their own work items, created by or assigned to them, and others' follow different boxes of the grid)
+  const { canEditWorkItem, canMoveWorkItem } = useFeaturePermissions(workspaceSlug?.toString());
+  const cannotMove = isReadOnly || !canMoveWorkItem(issue);
+  const cannotEdit = isReadOnly || !canEditWorkItem(issue);
   // project admins set start and due dates, the estimate and the priority whatever their teamspace allows
   const canSetDates = useCanSetWorkItemDates(workspaceSlug?.toString(), issue.project_id);
   const cannotSetDates = isReadOnly || !canSetDates;

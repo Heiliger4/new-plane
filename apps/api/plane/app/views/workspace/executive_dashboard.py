@@ -12,6 +12,7 @@ from plane.utils.permissions.work_items import (
     can_move_work_items,
     intake_project_ids,
     is_workspace_admin,
+    work_item_permissions,
 )
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import Cycle, Module, Project, Workspace, WorkspaceMember, WorkspaceMemberInvite
@@ -60,6 +61,8 @@ class MyFeaturePermissionsEndpoint(BaseAPIView):
                 # creation rules that don't come from a role: admins only, and the person's teamspace
                 "can_create_work_items": can_create_work_items(request.user, workspace_slug=slug),
                 "can_move_work_items": can_move_work_items(request.user, workspace_slug=slug),
+                # the full grid: what they may do with their own work items and with others'
+                "work_item_permissions": work_item_permissions(request.user, workspace_slug=slug),
                 # projects whose intake they decide through their teamspace (admins decide every project's)
                 "intake_project_ids": sorted(intake_project_ids(request.user, workspace_slug=slug)),
                 "can_create_projects": is_workspace_admin(request.user, workspace_slug=slug),

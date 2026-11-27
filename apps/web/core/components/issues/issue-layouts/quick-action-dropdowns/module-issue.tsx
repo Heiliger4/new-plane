@@ -13,6 +13,8 @@ import { useIssues } from "@/hooks/store/use-issues";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useUserPermissions } from "@/hooks/store/user";
+import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
+import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 // helper
 import { ArchiveIssueModal } from "../../archive-issue-modal";
 import { DeleteIssueModal } from "../../delete-issue-modal";
@@ -55,7 +57,10 @@ export const ModuleIssueQuickActions = observer(function ModuleIssueQuickActions
     allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT) && !readOnly;
   const isArchivingAllowed = handleArchive && isEditingAllowed;
   const isInArchivableGroup = !!stateDetails && ARCHIVABLE_STATE_GROUPS.includes(stateDetails?.group);
-  const isDeletingAllowed = isEditingAllowed;
+  // deleting follows the teamspace's grid: their own work items (created by them) and others'
+  const { canDeleteWorkItem } = useFeaturePermissions(workspaceSlug?.toString());
+  const isProjectAdmin = useIsProjectAdmin(workspaceSlug?.toString(), issue.project_id);
+  const isDeletingAllowed = isEditingAllowed && canDeleteWorkItem(issue, isProjectAdmin);
 
   const activeLayout = `${issuesFilter.issueFilters?.displayFilters?.layout} layout`;
 

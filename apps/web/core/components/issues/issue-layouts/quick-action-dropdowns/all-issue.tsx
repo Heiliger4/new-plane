@@ -10,6 +10,8 @@ import { ContextMenu, CustomMenu } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
+import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
+import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 import { useProjectState } from "@/hooks/store/use-project-state";
 // helper
 import { ArchiveIssueModal } from "../../archive-issue-modal";
@@ -39,6 +41,9 @@ export const AllIssueQuickActions = observer(function AllIssueQuickActions(props
   const [_, setDuplicateWorkItemModal] = useState(false);
   // router
   const { workspaceSlug } = useParams();
+  // deleting follows the teamspace's grid: their own work items (created by them) and others'
+  const { canDeleteWorkItem } = useFeaturePermissions(workspaceSlug?.toString());
+  const isProjectAdmin = useIsProjectAdmin(workspaceSlug?.toString(), issue.project_id);
   const { getStateById } = useProjectState();
   const { getProjectIdentifierById } = useProject();
   // derived values
@@ -66,7 +71,7 @@ export const AllIssueQuickActions = observer(function AllIssueQuickActions(props
     activeLayout: "Global issues",
     isEditingAllowed,
     isArchivingAllowed,
-    isDeletingAllowed: isEditingAllowed,
+    isDeletingAllowed: isEditingAllowed && canDeleteWorkItem(issue, isProjectAdmin),
     isInArchivableGroup,
     setIssueToEdit,
     setCreateUpdateIssueModal,

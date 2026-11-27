@@ -34,13 +34,14 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
   const tableCellRef = useRef<HTMLTableCellElement | null>(null);
   const { workspaceSlug } = useParams();
   // what the person's teamspace may not change is shown read-only instead of failing when saved
-  const { canCreateWorkItems, canMoveWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
+  // (their own work items, created by or assigned to them, and others' follow different boxes of the grid)
+  const { canEditWorkItem, canMoveWorkItem } = useFeaturePermissions(workspaceSlug?.toString());
   const canSetDates = useCanSetWorkItemDates(workspaceSlug?.toString(), issueDetail.project_id);
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug?.toString(), issueDetail.project_id);
   const isDisabled =
     disableUserActions ||
-    (MOVE_COLUMNS.has(property) && !canMoveWorkItems) ||
-    (EDIT_COLUMNS.has(property) && !canCreateWorkItems) ||
+    (MOVE_COLUMNS.has(property) && !canMoveWorkItem(issueDetail)) ||
+    (EDIT_COLUMNS.has(property) && !canEditWorkItem(issueDetail)) ||
     (DATE_COLUMNS.has(property) && !canSetDates) ||
     (PROJECT_ADMIN_COLUMNS.has(property) && !isProjectAdmin);
 

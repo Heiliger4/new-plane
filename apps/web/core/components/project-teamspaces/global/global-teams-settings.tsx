@@ -20,7 +20,7 @@ import { useMember } from "@/hooks/store/use-member";
 import { useUserPermissions } from "@/hooks/store/user";
 // local imports
 import { GlobalTeamModal } from "./global-team-modal";
-import { WORK_ITEM_ACCESS_OPTIONS, workItemAccess, workItemAccessLabel } from "./work-item-access";
+import { workItemAccessLabel } from "./work-item-access";
 import { GlobalTeamSelect } from "./global-team-select";
 import { globalTeamService, useGlobalTeams } from "./use-global-teams";
 
@@ -82,7 +82,7 @@ const TeamCard = observer(function TeamCard(props: {
                   "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-10 font-medium",
                   team.can_create_work_items ? "bg-success-subtle text-success-primary" : "bg-layer-2 text-secondary"
                 )}
-                title={WORK_ITEM_ACCESS_OPTIONS.find((option) => option.key === workItemAccess(team))?.description}
+                title="What its people can do with work items: edit the teamspace to see the grid"
               >
                 Work items: {workItemAccessLabel(team)}
               </p>

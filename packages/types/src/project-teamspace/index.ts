@@ -3,6 +3,21 @@ import type { TIssuePriorities } from "../issues";
 import type { TStateGroups } from "../state";
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties, TWorkItemFilterExpression } from "../view-props";
 
+/** One box of the work item permissions grid: "own" is created by or assigned to the person (delete: created by) */
+export type TWorkItemPermissionKey =
+  | "create"
+  | "view_own"
+  | "view_others"
+  | "edit_own"
+  | "edit_others"
+  | "move_own"
+  | "move_others"
+  | "delete_own"
+  | "delete_others";
+
+/** What a teamspace's people may do with work items, their own and others' (workspace admins can do everything) */
+export type TWorkItemPermissions = Record<TWorkItemPermissionKey, boolean>;
+
 /** A workspace-wide team (Frontend, Backend, DBA...) that projects enable as project teamspaces */
 export interface IGlobalTeam {
   id: string;
@@ -17,6 +32,8 @@ export interface IGlobalTeam {
   can_create_work_items: boolean;
   /** whether its people may move work items (change their state or order); off with create too means view only */
   can_move_work_items: boolean;
+  /** the permissions grid (a teamspace saved before the grid has its level read as one); the two flags follow it */
+  work_item_permissions: TWorkItemPermissions;
   /** whether its people accept or decline intake work items in the projects the teamspace works on */
   can_decide_intake: boolean;
   /** whether the teamspace appears on the dashboard */
@@ -45,6 +62,7 @@ export type TGlobalTeamFormData = Partial<
     | "kpi_template_key"
     | "can_create_work_items"
     | "can_move_work_items"
+    | "work_item_permissions"
     | "can_decide_intake"
     | "appear_on_dashboard"
   > & {

@@ -29,6 +29,9 @@ class GlobalTeam(BaseModel):
     # state or order), or neither, which makes them view only. Admins can always do everything.
     can_create_work_items = models.BooleanField(default=True)
     can_move_work_items = models.BooleanField(default=True)
+    # The work item permissions grid (plane.utils.permissions.work_items.PERMISSION_KEYS). Empty for a teamspace saved
+    # before the grid: its two flags above are read as one. Saving a grid keeps the two flags in step with it.
+    work_item_permissions = models.JSONField(null=True, blank=True, default=None)
     # Whether its people accept or decline intake work items in the projects the teamspace works on (admins always can)
     can_decide_intake = models.BooleanField(default=False)
     # Whether the teamspace appears on the dashboard; off until an admin switches it on

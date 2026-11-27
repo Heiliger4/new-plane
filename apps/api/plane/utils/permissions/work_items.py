@@ -1,7 +1,9 @@
 """
-What people may do with work items. Each global teamspace (Frontend, Backend...) sets one of three levels for its
-people: create and edit (which includes moving), move only (change the state and the assignees, reorder; not create,
-edit or delete), or view only. Workspace admins can always do everything. Separately, a teamspace may decide intake
+What people may do with work items. Each global teamspace (Frontend, Backend...) sets a grid for its people: create,
+and view / edit / move / delete each for their own work items (created by them or assigned to them; for delete, created
+by them) and for others'. Teamspaces saved before the grid existed keep one of three levels, read as a grid: create and
+edit (which includes moving), move only (change the state and the assignees, reorder), or view only. Workspace admins
+can always do everything. Separately, a teamspace may decide intake
 (accept or decline intake work items) in the projects it works on; project and workspace admins always can. Project
 admins may also set start and due dates, the estimate and the priority in their projects whatever their teamspace
 allows, and only they (and workspace admins) set a work item's modules and releases.
@@ -12,9 +14,39 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
-from plane.db.models import GlobalTeam, GlobalTeamMember, WorkspaceMember
+from plane.db.models import GlobalTeam, GlobalTeamMember, Issue, IssueAssignee, WorkspaceMember
 
 ADMIN = 20
+
+# The work item permissions grid. "own" is a work item the person created or is assigned to (for delete: created)
+PERMISSION_KEYS = (
+    "create",
+    "view_own",
+    "view_others",
+    "edit_own",
+    "edit_others",
+    "move_own",
+    "move_others",
+    "delete_own",
+    "delete_others",
+)
+# Viewing can't be switched off yet: hiding work items would mean filtering every list, board, search and dashboard
+ALWAYS_ON = ("view_own", "view_others")
+
+
+def _grid(*allowed):
+    return {key: key in allowed or key in ALWAYS_ON for key in PERMISSION_KEYS}
+
+
+# The levels teamspaces had before the grid, and quick presets for it. "full" deletes only the person's own work items;
+# project admins delete any (as before the grid).
+PRESETS = {
+    "full": _grid("create", "edit_own", "edit_others", "move_own", "move_others", "delete_own"),
+    "no_delete": _grid("create", "edit_own", "edit_others", "move_own", "move_others"),
+    "move": _grid("move_own", "move_others"),
+    "view": _grid(),
+}
+ALL_ALLOWED = {key: True for key in PERMISSION_KEYS}
 
 # What "moving" a work item may change: its state (a column on the board), its position and who it is assigned to
 MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids"}
@@ -26,7 +58,48 @@ IDENTITY_FIELDS = {"id", "project_id"}
 CREATE_DENIED = "Your teamspace can't create work items. Ask an admin to allow it in Settings > Teamspaces."
 PROJECT_ADMIN_DENIED = "Only project admins can change a work item's modules or releases."
 EDIT_DENIED = "Your teamspace can only move work items (change their state, assignees or order), not edit them."
+EDIT_OTHERS_DENIED = "Your teamspace can't edit work items created by others. Ask an admin in Settings > Teamspaces."
 MOVE_DENIED = "Your teamspace can only view work items. Ask an admin to change it in Settings > Teamspaces."
+MOVE_OTHERS_DENIED = "Your teamspace can't move work items created by others. Ask an admin in Settings > Teamspaces."
+DELETE_DENIED = "Your teamspace can't delete this work item. Ask an admin to allow it in Settings > Teamspaces."
+
+
+def legacy_permissions(can_create, can_move):
+    """A teamspace saved before the grid: its level read as a grid (exactly what the level allowed)."""
+    if can_create:
+        return dict(PRESETS["full"])
+    return dict(PRESETS["move" if can_move else "view"])
+
+
+def team_permissions(team):
+    """A teamspace's grid: the one an admin saved, or its old level read as one."""
+    grid = team.work_item_permissions if isinstance(team, GlobalTeam) else team.get("work_item_permissions")
+    if isinstance(grid, dict) and grid:
+        return {key: bool(grid.get(key)) or key in ALWAYS_ON for key in PERMISSION_KEYS}
+    if isinstance(team, GlobalTeam):
+        return legacy_permissions(team.can_create_work_items, team.can_move_work_items)
+    return legacy_permissions(team.get("can_create_work_items"), team.get("can_move_work_items"))
+
+
+def clean_permissions(value):
+    """(grid, None) for a valid grid from the app, or (None, error message)."""
+    if not isinstance(value, dict):
+        return None, "work_item_permissions must be an object."
+    unknown = set(value) - set(PERMISSION_KEYS)
+    if unknown:
+        return None, f"Unknown work item permissions: {', '.join(sorted(unknown))}."
+    for key, allowed in value.items():
+        if not isinstance(allowed, bool):
+            return None, f"{key} must be true or false."
+    return {key: bool(value.get(key)) or key in ALWAYS_ON for key in PERMISSION_KEYS}, None
+
+
+def legacy_flags(grid):
+    """The old two flags kept in step with a grid, for code and clients that still read them."""
+    return {
+        "can_create_work_items": bool(grid["create"]),
+        "can_move_work_items": bool(grid["move_own"] or grid["move_others"]),
+    }
 
 
 def is_workspace_admin(user, workspace_id=None, workspace_slug=None):
@@ -36,8 +109,14 @@ def is_workspace_admin(user, workspace_id=None, workspace_slug=None):
     return members.filter(workspace__slug=workspace_slug).exists()
 
 
-def _teamspace_allows(user, field, workspace_id=None, workspace_slug=None):
-    """Whether the person's teamspace has `field` on (their workspace's default teamspace if they have none)."""
+TEAM_FIELDS = ("can_create_work_items", "can_move_work_items", "work_item_permissions")
+
+
+def _teamspace_permissions(user, workspace_id=None, workspace_slug=None):
+    """
+    The grid from the person's teamspaces: a box is on when any of their teamspaces has it on. Not in a teamspace yet:
+    the workspace's default teamspace, which new members join; no default teamspace: everything.
+    """
     memberships = GlobalTeamMember.objects.filter(member=user, team__deleted_at__isnull=True)
     teams = GlobalTeam.objects.all()
     if workspace_id:
@@ -46,25 +125,44 @@ def _teamspace_allows(user, field, workspace_id=None, workspace_slug=None):
     else:
         memberships = memberships.filter(workspace__slug=workspace_slug)
         teams = teams.filter(workspace__slug=workspace_slug)
-    flags = list(memberships.values_list(f"team__{field}", flat=True))
-    if flags:
-        return any(flags)
-    # not in a teamspace yet: they follow the default teamspace, which new members join
-    default = teams.filter(is_default=True).values_list(field, flat=True).first()
-    return True if default is None else default
+    rows = list(teams.filter(id__in=memberships.values("team_id")).values(*TEAM_FIELDS))
+    if not rows:
+        rows = list(teams.filter(is_default=True).values(*TEAM_FIELDS)[:1])
+    if not rows:
+        # no default teamspace: what the old "create and edit" level allowed
+        return dict(PRESETS["full"])
+    grids = [team_permissions(row) for row in rows]
+    return {key: any(grid[key] for grid in grids) for key in PERMISSION_KEYS}
+
+
+def work_item_permissions(user, workspace_id=None, workspace_slug=None):
+    """What the person may do with work items: everything for workspace admins, else their teamspaces' grid."""
+    if is_workspace_admin(user, workspace_id=workspace_id, workspace_slug=workspace_slug):
+        return dict(ALL_ALLOWED)
+    return _teamspace_permissions(user, workspace_id=workspace_id, workspace_slug=workspace_slug)
 
 
 def can_create_work_items(user, workspace_id=None, workspace_slug=None):
-    if is_workspace_admin(user, workspace_id=workspace_id, workspace_slug=workspace_slug):
-        return True
-    return _teamspace_allows(user, "can_create_work_items", workspace_id=workspace_id, workspace_slug=workspace_slug)
+    return work_item_permissions(user, workspace_id=workspace_id, workspace_slug=workspace_slug)["create"]
 
 
 def can_move_work_items(user, workspace_id=None, workspace_slug=None):
-    """Moving (state or order) is allowed to whoever may create and edit, or whose teamspace allows moving."""
-    if can_create_work_items(user, workspace_id=workspace_id, workspace_slug=workspace_slug):
+    """Whether the person may move some work items (their own or others'), e.g. when accepting an intake item."""
+    grid = work_item_permissions(user, workspace_id=workspace_id, workspace_slug=workspace_slug)
+    return grid["move_own"] or grid["move_others"]
+
+
+def can_edit_work_items(user, workspace_id=None, workspace_slug=None):
+    """Whether the person may edit some work items (their own or others')."""
+    grid = work_item_permissions(user, workspace_id=workspace_id, workspace_slug=workspace_slug)
+    return grid["edit_own"] or grid["edit_others"]
+
+
+def is_own_work_item(user, issue_id):
+    """A work item the person created or is assigned to."""
+    if Issue.all_objects.filter(pk=issue_id, created_by=user).exists():
         return True
-    return _teamspace_allows(user, "can_move_work_items", workspace_id=workspace_id, workspace_slug=workspace_slug)
+    return IssueAssignee.objects.filter(issue_id=issue_id, assignee=user, deleted_at__isnull=True).exists()
 
 
 def intake_project_ids(user, workspace_slug):
@@ -96,28 +194,52 @@ def is_project_admin(user, workspace_slug, project_id):
     ).exists()
 
 
-def work_item_update_denied(user, workspace_slug, project_id, data):
+def work_item_update_denied(user, workspace_slug, project_id, data, issue_id=None):
     """
     The refusal for a work item update the person's teamspace doesn't allow, or None when it's allowed. Project admins
     set start and due dates, the estimate and the priority whatever their teamspace; the rest of the update follows
-    the teamspace.
+    the teamspace's grid, for the person's own work items or for others'.
     """
     changes = set(data.keys()) - IDENTITY_FIELDS if data else set()
     if changes & PROJECT_ADMIN_FIELDS and is_project_admin(user, workspace_slug, project_id):
         changes -= PROJECT_ADMIN_FIELDS
         if not changes:
             return None
+    grid = work_item_permissions(user, workspace_slug=workspace_slug)
+    whose = "own" if issue_id is None or is_own_work_item(user, issue_id) else "others"
+    # the "others" message only when they could do it to their own work items: otherwise the level's own message
     if changes and changes <= MOVE_FIELDS:
-        if not can_move_work_items(user, workspace_slug=workspace_slug):
-            return move_denied_response()
-    elif not can_create_work_items(user, workspace_slug=workspace_slug):
-        return edit_denied_response()
+        if not grid[f"move_{whose}"]:
+            return move_denied_response("others" if grid["move_own"] else "own")
+    elif not grid[f"edit_{whose}"]:
+        return edit_denied_response("others" if grid["edit_own"] else "own")
     return None
+
+
+def work_item_delete_denied(user, workspace_slug, project_id, issue_id):
+    """
+    The refusal for deleting a work item, or None when it's allowed: the person's own (created by them) needs "delete
+    own", someone else's "delete others". Project admins delete any work item when their grid allows deleting at all.
+    """
+    grid = work_item_permissions(user, workspace_slug=workspace_slug)
+    if Issue.all_objects.filter(pk=issue_id, created_by=user).exists():
+        allowed = grid["delete_own"]
+    elif is_project_admin(user, workspace_slug, project_id):
+        allowed = grid["delete_own"] or grid["delete_others"]
+    else:
+        allowed = grid["delete_others"]
+    return None if allowed else delete_denied_response()
+
+
+def can_delete_work_items(user, workspace_slug, project_id):
+    """Whether a project admin's grid lets them delete work items at all (bulk delete is for project admins)."""
+    grid = work_item_permissions(user, workspace_slug=workspace_slug)
+    return grid["delete_own"] or grid["delete_others"]
 
 
 def can_set_work_item_dates(user, workspace_slug, project_id):
     """Start and due dates: whoever may edit work items, and project admins in their projects."""
-    return can_create_work_items(user, workspace_slug=workspace_slug) or is_project_admin(
+    return can_edit_work_items(user, workspace_slug=workspace_slug) or is_project_admin(
         user, workspace_slug, project_id
     )
 
@@ -139,12 +261,18 @@ def project_admin_denied_response():
     return Response({"error": PROJECT_ADMIN_DENIED}, status=status.HTTP_403_FORBIDDEN)
 
 
-def edit_denied_response():
-    return Response({"error": EDIT_DENIED}, status=status.HTTP_403_FORBIDDEN)
+def edit_denied_response(whose="own"):
+    message = EDIT_OTHERS_DENIED if whose == "others" else EDIT_DENIED
+    return Response({"error": message}, status=status.HTTP_403_FORBIDDEN)
 
 
-def move_denied_response():
-    return Response({"error": MOVE_DENIED}, status=status.HTTP_403_FORBIDDEN)
+def move_denied_response(whose="own"):
+    message = MOVE_OTHERS_DENIED if whose == "others" else MOVE_DENIED
+    return Response({"error": message}, status=status.HTTP_403_FORBIDDEN)
+
+
+def delete_denied_response():
+    return Response({"error": DELETE_DENIED}, status=status.HTTP_403_FORBIDDEN)
 
 
 def is_move_only(data):

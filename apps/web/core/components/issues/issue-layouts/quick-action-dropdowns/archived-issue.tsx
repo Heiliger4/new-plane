@@ -9,6 +9,8 @@ import { cn } from "@plane/utils";
 // hooks
 import { useIssues } from "@/hooks/store/use-issues";
 import { useUserPermissions } from "@/hooks/store/user";
+import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
+import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 // local imports
 import { DeleteIssueModal } from "../../delete-issue-modal";
 import type { IQuickActionProps } from "../list/list-view-types";
@@ -30,6 +32,9 @@ export const ArchivedIssueQuickActions = observer(function ArchivedIssueQuickAct
   const [deleteIssueModal, setDeleteIssueModal] = useState(false);
   // router
   const { workspaceSlug } = useParams();
+  // deleting follows the teamspace's grid: their own work items (created by them) and others'
+  const { canDeleteWorkItem } = useFeaturePermissions(workspaceSlug?.toString());
+  const isProjectAdmin = useIsProjectAdmin(workspaceSlug?.toString(), issue.project_id);
   // store hooks
   const { allowPermissions } = useUserPermissions();
 
@@ -48,7 +53,7 @@ export const ArchivedIssueQuickActions = observer(function ArchivedIssueQuickAct
     workspaceSlug: workspaceSlug?.toString(),
     activeLayout,
     isEditingAllowed,
-    isDeletingAllowed: isEditingAllowed,
+    isDeletingAllowed: isEditingAllowed && canDeleteWorkItem(issue, isProjectAdmin),
     isRestoringAllowed: !!isRestoringAllowed,
     setIssueToEdit: () => {},
     setCreateUpdateIssueModal: () => {},

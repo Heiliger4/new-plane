@@ -55,10 +55,11 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
   } = useIssueDetail();
   const { setShowAlert } = useReloadConfirmations(isSubmitting === "submitting");
   // a teamspace that may only move or view work items can't change the title or description: shown read-only
-  const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug);
+  const { canEditWorkItem } = useFeaturePermissions(workspaceSlug);
   // derived values
   const issue = issueId ? getIssueById(issueId) : undefined;
-  const isNameDescriptionReadOnly = isArchived || !isEditable || !canCreateWorkItems;
+  // their own work items (created by or assigned to them) and others' follow different boxes of the grid
+  const isNameDescriptionReadOnly = isArchived || !isEditable || !canEditWorkItem(issue);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;

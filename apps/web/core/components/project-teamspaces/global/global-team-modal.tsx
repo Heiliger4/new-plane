@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 // plane imports
 import { Button } from "@plane/propel/button";
-import type { IGlobalTeam, TGlobalTeamFormData } from "@plane/types";
+import type { IGlobalTeam, TGlobalTeamFormData, TWorkItemPermissions } from "@plane/types";
 import { EModalPosition, EModalWidth, Input, ModalCore, TextArea, ToggleSwitch } from "@plane/ui";
 // local
-import type { TWorkItemAccess } from "./work-item-access";
-import { WORK_ITEM_ACCESS_OPTIONS, workItemAccess, workItemAccessFlags } from "./work-item-access";
+import { WORK_ITEM_PERMISSION_PRESETS, teamWorkItemPermissions } from "./work-item-access";
+import { WorkItemPermissionsGrid } from "./work-item-permissions-grid";
+
+const NEW_TEAM_PERMISSIONS = WORK_ITEM_PERMISSION_PRESETS[0].permissions;
 
 type Props = {
   isOpen: boolean;
@@ -21,7 +23,7 @@ export function GlobalTeamModal(props: Props) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isDefault, setIsDefault] = useState(false);
-  const [access, setAccess] = useState<TWorkItemAccess>("edit");
+  const [permissions, setPermissions] = useState<TWorkItemPermissions>({ ...NEW_TEAM_PERMISSIONS });
   const [decidesIntake, setDecidesIntake] = useState(false);
   const [appearsOnDashboard, setAppearsOnDashboard] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -31,7 +33,7 @@ export function GlobalTeamModal(props: Props) {
     setName(team?.name ?? "");
     setDescription(team?.description ?? "");
     setIsDefault(team?.is_default ?? false);
-    setAccess(team ? workItemAccess(team) : "edit");
+    setPermissions(team ? teamWorkItemPermissions(team) : { ...NEW_TEAM_PERMISSIONS });
     setDecidesIntake(team?.can_decide_intake ?? false);
     setAppearsOnDashboard(team?.appear_on_dashboard ?? false);
   }, [isOpen, team]);
@@ -42,7 +44,8 @@ export function GlobalTeamModal(props: Props) {
       name: name.trim(),
       description,
       is_default: isDefault,
-      ...workItemAccessFlags(access),
+      // the server keeps the old create / move flags in step with the grid
+      work_item_permissions: permissions,
       can_decide_intake: decidesIntake,
       appear_on_dashboard: appearsOnDashboard,
     });
@@ -55,7 +58,7 @@ export function GlobalTeamModal(props: Props) {
       isOpen={isOpen}
       handleClose={() => !isSubmitting && onClose()}
       position={EModalPosition.TOP}
-      width={EModalWidth.LG}
+      width={EModalWidth.XXL}
     >
       <form
         onSubmit={(event) => {
@@ -91,27 +94,7 @@ export function GlobalTeamModal(props: Props) {
             <p className="text-12 text-tertiary">
               What its people can do with work items. Admins always can do everything.
             </p>
-            {WORK_ITEM_ACCESS_OPTIONS.map((option) => (
-              <label
-                key={option.key}
-                aria-label={option.label}
-                className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 ${
-                  access === option.key ? "border-accent-strong bg-accent-subtle" : "border-subtle"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="work-item-access"
-                  className="mt-0.5"
-                  checked={access === option.key}
-                  onChange={() => setAccess(option.key)}
-                />
-                <span>
-                  <span className="block text-13 font-medium text-primary">{option.label}</span>
-                  <span className="block text-12 text-tertiary">{option.description}</span>
-                </span>
-              </label>
-            ))}
+            <WorkItemPermissionsGrid value={permissions} onChange={setPermissions} />
           </fieldset>
           <div className="flex items-center justify-between gap-4 rounded-lg border border-subtle px-3 py-2.5">
             <span>
