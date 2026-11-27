@@ -121,6 +121,8 @@ export type TDeadlineSetting = { enabled: boolean; enabled_at: string | null; gr
 export type TWorkItemDeadline = {
   enabled: boolean;
   is_overdue: boolean;
+  /** the item's open case the viewer may look at */
+  open_case_id?: string | null;
   /** who set the current due date, when only their rank (or above) may change it */
   locked_by?: { id: string; name: string; rank: string; can_change: boolean } | null;
   /** the viewer can ask for a new date now (an overdue work item of theirs without an open case) */

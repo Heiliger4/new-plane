@@ -303,9 +303,9 @@ export const DelayCaseDetails = observer(function DelayCaseDetails(props: {
           <p className="mt-1 text-13 whitespace-pre-wrap text-primary">{delayCase.justification}</p>
           {delayCase.requested_date && (
             <p className="mt-2 text-12 text-secondary">
-              Asks for a new due date:{" "}
+              Proposed due date:{" "}
               <span className="font-medium text-primary">{formatDate(delayCase.requested_date)}</span>
-              {delayCase.status === "approved" ? " (set)" : " (set when approved)"}
+              {delayCase.status === "approved" ? " (set)" : ""}
             </p>
           )}
         </div>

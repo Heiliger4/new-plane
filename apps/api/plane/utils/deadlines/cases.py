@@ -203,6 +203,9 @@ def open_case(issue, developer, missed_date, setting=None):
                 return case, False
             _log(case, "system", DelayDecisionKind.OPENED, comment=f"The deadline {missed_date:%d %b %Y} was missed")
             _enter_step(case, "developer", [str(developer.pk)], now, setting)
+            # their team leads are told it opened, so they can follow it from the start
+            leads = roles.chain_holders(case.workspace_id, case.project_id, case.developer_id)["team_lead"]
+            case.participant_ids = sorted(set(case.participant_ids or []) | set(leads))
             case.days_late = _days_late(case)
             case.save()
     except IntegrityError:

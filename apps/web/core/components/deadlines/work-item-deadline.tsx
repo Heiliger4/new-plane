@@ -85,24 +85,29 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
           </Button>
         </div>
       )}
-      {/* overdue, for everyone else: where its approval happens */}
+      {/* overdue, for everyone else: its case when there is one */}
       {data.enabled && data.is_overdue && !data.can_request && !actionable && !open && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-strong bg-danger-subtle px-3 py-2.5">
           <span className="flex items-start gap-2 text-13 text-danger-primary">
             <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
             <span>
               <span className="font-medium">Overdue.</span> Past its approved deadline (
-              {formatDate(data.approved_deadline)}). Its assignee asks for a new date in Approvals.
+              {formatDate(data.approved_deadline)}).{" "}
+              {data.open_case_id
+                ? "A new date has been asked for."
+                : "Its assignee (or its creator, when nobody is assigned) asks for a new date."}
             </span>
           </span>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => router.push(`/${workspaceSlug}/approvals`)}
-            prependIcon={<CalendarClock className="size-3.5" />}
-          >
-            Open Approvals
-          </Button>
+          {data.open_case_id && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => openCase(data.open_case_id!)}
+              prependIcon={<CalendarClock className="size-3.5" />}
+            >
+              Open case
+            </Button>
+          )}
         </div>
       )}
       {actionable?.can_submit && (

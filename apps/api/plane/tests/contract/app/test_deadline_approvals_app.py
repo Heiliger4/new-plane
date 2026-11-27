@@ -461,3 +461,21 @@ class TestAskingForANewDate:
         # asking again opens the same case
         assert client_for(org["developer"]).post(self.url(org, f"{path}request/")).data["case_id"] == str(case.id)
         assert client_for(org["developer"]).get(self.url(org, path)).data["can_request"] is False
+
+    @pytest.mark.django_db
+    def test_with_nobody_assigned_its_creator_asks(self, org):
+        issue = Issue.objects.create(
+            name="Unassigned",
+            project=org["project"],
+            workspace=org["project"].workspace,
+            state=org["state"],
+            target_date=timezone.localdate() - timedelta(days=3),
+        )
+        Issue.objects.filter(pk=issue.pk).update(created_by=org["developer"])
+        path = f"projects/{org['project'].id}/issues/{issue.id}/deadline/"
+        assert client_for(org["developer"]).get(self.url(org, path)).data["can_request"] is True
+        assert client_for(org["outsider"]).get(self.url(org, path)).data["can_request"] is False
+        asked = client_for(org["developer"]).post(self.url(org, f"{path}request/"))
+        assert asked.status_code == 201
+        # anyone who may see it then gets the case from the overdue banner
+        assert client_for(org["lead"]).get(self.url(org, path)).data["open_case_id"] == asked.data["case_id"]

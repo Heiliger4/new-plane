@@ -291,6 +291,14 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
                     for change in changes
                 ],
                 "cases": [serialize_case(case, request.user, with_history=True) for case in visible],
+                # the item's open case anyone may look at (to open it from the overdue banner)
+                "open_case_id": next(
+                    (
+                        str(case_id)
+                        for case_id in visible.filter(status__in=OPEN_CASE_STATUSES).values_list("id", flat=True)
+                    ),
+                    None,
+                ),
                 "categories": CATEGORY_OPTIONS,
             },
             status=status.HTTP_200_OK,
@@ -311,8 +319,10 @@ def _request_refusal(issue, user, setting):
     """Why the person can't ask for a new date on this work item now, or None when they can."""
     if not setting.enabled:
         return "Deadline approvals are off in this workspace."
-    if not issue.assignees.filter(pk=user.pk).exists():
-        return "Only its assignees ask for a new date."
+    # its assignees ask; a work item nobody is assigned to, its creator
+    assigned = issue.assignees.filter(issue_assignee__deleted_at__isnull=True)
+    if not assigned.filter(pk=user.pk).exists() and (assigned.exists() or issue.created_by_id != user.pk):
+        return "Only its assignees (or its creator, when nobody is assigned) ask for a new date."
     if _overdue_deadline(issue, setting) is None:
         return "This work item isn't overdue."
     if DelayCase.objects.filter(issue=issue, developer=user, status__in=OPEN_CASE_STATUSES).exists():
