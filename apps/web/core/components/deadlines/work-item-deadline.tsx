@@ -101,7 +101,14 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
   const pending = data.changes.filter((change) => change.status === "pending");
   const hasHistory = data.cases.length > 0 || data.changes.some((change) => change.status !== "approved");
   if (!data.enabled && !hasHistory) return null;
-  if (!data.can_request && data.cases.length === 0 && pending.length === 0 && data.changes.length === 0) return null;
+  if (
+    !data.is_overdue &&
+    !data.can_request &&
+    data.cases.length === 0 &&
+    pending.length === 0 &&
+    data.changes.length === 0
+  )
+    return null;
 
   const actionable: TDelayCase | undefined = data.cases.find((item) => item.can_submit || item.can_decide);
   const open = data.cases.find((item) => item.is_open);
@@ -141,6 +148,26 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
             prependIcon={<CalendarClock className="size-3.5" />}
           >
             Ask for a new date
+          </Button>
+        </div>
+      )}
+      {/* overdue, for everyone else: where its approval happens */}
+      {data.enabled && data.is_overdue && !data.can_request && !actionable && !open && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-strong bg-danger-subtle px-3 py-2.5">
+          <span className="flex items-start gap-2 text-13 text-danger-primary">
+            <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
+            <span>
+              <span className="font-medium">Overdue.</span> Past its approved deadline (
+              {formatDate(data.approved_deadline)}). Its assignee asks for a new date in Approvals.
+            </span>
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => router.push(`/${workspaceSlug}/approvals`)}
+            prependIcon={<CalendarClock className="size-3.5" />}
+          >
+            Open Approvals
           </Button>
         </div>
       )}
