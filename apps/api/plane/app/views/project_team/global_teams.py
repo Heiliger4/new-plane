@@ -63,6 +63,8 @@ def serialize_global_teams(workspace):
                 "work_item_permissions": team_permissions(team),
                 "can_decide_intake": team.can_decide_intake,
                 "appear_on_dashboard": team.appear_on_dashboard,
+                # everyone in it gets the evening report of the work items its people missed
+                "daily_report": team.daily_report,
                 # set in Settings, Directors; shared by every project teamspace of it
                 "director_ids": sorted(str(director.id) for director in team.directors.all()),
                 "sort_order": team.sort_order,
@@ -108,7 +110,13 @@ class GlobalTeamEndpoint(BaseAPIView):
             fields["logo_props"] = data.get("logo_props") or {}
         if "is_default" in data:
             fields["is_default"] = bool(data.get("is_default"))
-        for flag in ("can_create_work_items", "can_move_work_items", "can_decide_intake", "appear_on_dashboard"):
+        for flag in (
+            "can_create_work_items",
+            "can_move_work_items",
+            "can_decide_intake",
+            "appear_on_dashboard",
+            "daily_report",
+        ):
             if flag in data:
                 if not isinstance(data.get(flag), bool):
                     return None, None, f"{flag} must be true or false."

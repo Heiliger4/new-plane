@@ -66,7 +66,12 @@ const PRESET_CARDS: Record<string, { icon: LucideIcon; blurb: string }> = {
   view: { icon: Eye, blurb: "Read only" },
 };
 
-type TOptions = { is_default: boolean; can_decide_intake: boolean; appear_on_dashboard: boolean };
+type TOptions = {
+  is_default: boolean;
+  can_decide_intake: boolean;
+  appear_on_dashboard: boolean;
+  daily_report: boolean;
+};
 
 const errorMessage = (error: unknown) =>
   (error as { error?: string } | undefined)?.error ?? "The permissions could not be saved.";
@@ -133,6 +138,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
       is_default: team.is_default,
       can_decide_intake: team.can_decide_intake,
       appear_on_dashboard: team.appear_on_dashboard,
+      daily_report: team.daily_report,
     });
   }, [team, saved]);
 
@@ -161,8 +167,9 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         count + WHOSE.filter((whose) => permissions.fields[property][whose] !== saved.fields[property][whose]).length,
       0
     ) +
-    (["is_default", "can_decide_intake", "appear_on_dashboard"] as const).filter((key) => options[key] !== team[key])
-      .length;
+    (["is_default", "can_decide_intake", "appear_on_dashboard", "daily_report"] as const).filter(
+      (key) => options[key] !== team[key]
+    ).length;
   const dirty = changeCount > 0;
 
   const update = (change: (next: TWorkItemPermissions) => void) => {
@@ -190,6 +197,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
       is_default: team.is_default,
       can_decide_intake: team.can_decide_intake,
       appear_on_dashboard: team.appear_on_dashboard,
+      daily_report: team.daily_report,
     });
   };
 
@@ -501,6 +509,11 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
               key: "appear_on_dashboard",
               label: "Appear on dashboard",
               hint: "Show it on the dashboard",
+            },
+            {
+              key: "daily_report",
+              label: "Daily missed-deadline report",
+              hint: "Everyone in it gets the work items its people missed, at 6 PM",
             },
           ] as { key: keyof TOptions; label: string; hint: string }[]
         ).map((option) => (

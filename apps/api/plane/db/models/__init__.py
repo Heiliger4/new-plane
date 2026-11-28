@@ -150,6 +150,7 @@ from .announcement import WorkspaceAnnouncement, WorkspaceAnnouncementRead
 from .response_encryption import ResponseEncryptionKey
 from .deadline import (
     WorkspaceDeadlineSetting,
+    DeadlineReportRecipient,
     WorkItemDeadline,
     DeadlineChangeStatus,
     DelayCase,

@@ -5,8 +5,13 @@ and on Telegram: its own row in the workspace's notification policy ("Daily miss
 settings, Notifications), on in every channel unless admins turn one off.
 
 Who hears about a work item: its assignees, and their team leads, directors and the project's CTOs; for a work item
-nobody is assigned to, its creator (and theirs). It doesn't depend on deadline approvals being switched on: it is a
-report, not a case.
+nobody is assigned to, its creator (and theirs). Admins can also send it further (and still each person gets one
+report a day):
+- a teamspace with "Daily missed-deadline report" on (Settings, Teamspaces, its permissions): everyone in it gets the
+  work items its people missed;
+- a person's "Daily report" chip (Settings, Notifications): their own report on or off, plus every teamspace's work
+  items or chosen teamspaces' (`DeadlineReportRecipient`).
+A work item belongs to the teamspaces of its assignees, or its creator's when nobody is assigned.
 
 The hourly beat task calls `send_due_reports`; a workspace's report goes out on the first run from REPORT_HOUR in its
 time zone, once a day (`WorkspaceDeadlineSetting.report_sent_on`), so a worker that was down at that hour catches up
@@ -23,7 +28,17 @@ from django.db.models import Q
 from django.utils import timezone
 
 # Module imports
-from plane.db.models import Issue, Notification, User, Workspace, WorkspaceDeadlineSetting, WorkspaceMember
+from plane.db.models import (
+    DeadlineReportRecipient,
+    GlobalTeam,
+    GlobalTeamMember,
+    Issue,
+    Notification,
+    User,
+    Workspace,
+    WorkspaceDeadlineSetting,
+    WorkspaceMember,
+)
 from plane.utils import notification_policy
 
 from . import roles
@@ -75,25 +90,72 @@ def _members(workspace_id, user_ids):
     }
 
 
+def owners_of(workspace_id, issue):
+    """Who answers for a work item: its assignees, or its creator when nobody is assigned (user ids as strings)."""
+    assignee_ids = list(
+        User.objects.filter(issue_assignee__issue=issue, issue_assignee__deleted_at__isnull=True).values_list(
+            "id", flat=True
+        )
+    )
+    owners = _members(workspace_id, assignee_ids)
+    if not owners and issue.created_by_id:
+        owners = _members(workspace_id, [issue.created_by_id])
+    return owners
+
+
+def _extra_recipients(workspace_id):
+    """
+    Who admins send reports to beyond the usual: ({team id: its people}, {user id: team ids whose report they get or
+    None for every one}, user ids who don't get the usual report).
+    """
+    team_people = defaultdict(set)
+    for team_id, member_id in GlobalTeamMember.objects.filter(workspace_id=workspace_id).values_list(
+        "team_id", "member_id"
+    ):
+        team_people[team_id].add(str(member_id))
+    subscribed = {}
+    for team_id in GlobalTeam.objects.filter(workspace_id=workspace_id, daily_report=True).values_list("id", flat=True):
+        for user_id in team_people[team_id]:
+            if subscribed.get(user_id, set()) is not None:
+                subscribed.setdefault(user_id, set()).add(team_id)
+    without_own = set()
+    for row in DeadlineReportRecipient.objects.filter(workspace_id=workspace_id).prefetch_related("teamspaces"):
+        user_id = str(row.member_id)
+        if not row.own:
+            without_own.add(user_id)
+        if row.all_teamspaces:
+            subscribed[user_id] = None
+        elif subscribed.get(user_id, set()) is not None:
+            teams = {team.id for team in row.teamspaces.all()}
+            if teams:
+                subscribed.setdefault(user_id, set()).update(teams)
+    return team_people, subscribed, without_own
+
+
 def recipients(workspace_id, issues):
-    """{user id: [(issue, owner names, whether it is theirs)]} for a day's missed work items."""
+    """{user id: [(issue, owner names, whether it is theirs)]} for a day's missed work items, one row per work item."""
+    team_people, subscribed, without_own = _extra_recipients(workspace_id)
+    active = _members(workspace_id, list(subscribed))
+    teams_of = defaultdict(set)
+    for team_id, people in team_people.items():
+        for user_id in people:
+            teams_of[user_id].add(team_id)
     report = defaultdict(list)
     for issue in issues:
-        assignee_ids = list(
-            User.objects.filter(issue_assignee__issue=issue, issue_assignee__deleted_at__isnull=True).values_list(
-                "id", flat=True
-            )
-        )
-        owners = _members(workspace_id, assignee_ids)
-        if not owners and issue.created_by_id:
-            # nobody assigned: the person who created it answers for it
-            owners = _members(workspace_id, [issue.created_by_id])
+        owners = owners_of(workspace_id, issue)
         names = sorted(roles.display_name(user) for user in User.objects.filter(id__in=owners))
         concerned = {owner: True for owner in owners}
         for owner in owners:
             for step_ids in roles.chain_holders(workspace_id, issue.project_id, owner).values():
                 for user_id in step_ids:
                     concerned.setdefault(str(user_id), False)
+        # the usual report, for those who still get it
+        concerned = {user_id: mine for user_id, mine in concerned.items() if user_id not in without_own}
+        # the teamspaces' reports admins send further
+        issue_teams = set().union(*(teams_of[owner] for owner in owners)) if owners else set()
+        for user_id, teams in subscribed.items():
+            if user_id in active and (teams is None or teams & issue_teams):
+                concerned.setdefault(user_id, user_id in owners)
         for user_id, mine in concerned.items():
             report[user_id].append((issue, names, mine))
     return report

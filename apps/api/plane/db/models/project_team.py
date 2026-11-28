@@ -36,6 +36,8 @@ class GlobalTeam(BaseModel):
     can_decide_intake = models.BooleanField(default=False)
     # Whether the teamspace appears on the dashboard; off until an admin switches it on
     appear_on_dashboard = models.BooleanField(default=False)
+    # Whether everyone in it gets the evening report of the work items its people missed that day (on top of their own)
+    daily_report = models.BooleanField(default=False)
     # Rate the leads of its project teamspaces; set in Settings, Directors and shared by every project. A teamspace
     # can have several directors, and one person can direct several teamspaces.
     directors = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="directing_global_teams")

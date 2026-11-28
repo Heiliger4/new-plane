@@ -53,6 +53,8 @@ export interface IGlobalTeam {
   can_decide_intake: boolean;
   /** whether the teamspace appears on the dashboard */
   appear_on_dashboard: boolean;
+  /** whether everyone in it gets the evening report of the work items its people missed that day */
+  daily_report: boolean;
   /** rate the leads of its project teamspaces in every project; set in Settings, Directors */
   director_ids: string[];
   sort_order: number;
@@ -80,6 +82,7 @@ export type TGlobalTeamFormData = Partial<
     | "work_item_permissions"
     | "can_decide_intake"
     | "appear_on_dashboard"
+    | "daily_report"
   > & {
     logo_props: TLogoProps;
   }

@@ -28,6 +28,8 @@ import type {
   TWorkspaceNotificationSettings,
 } from "@/services/workspace-notification-settings.service";
 import { workspaceNotificationSettingsService } from "@/services/workspace-notification-settings.service";
+// local
+import { DailyReportChip } from "./daily-report-chip";
 
 const CATEGORY: Record<TPolicyCategory, { label: string; short: string; hint: string; icon: LucideIcon }> = {
   property_change: {
@@ -353,6 +355,19 @@ export function WorkspaceNotificationSettings(props: { workspaceSlug: string }) 
                       </button>
                     );
                   })}
+                  <DailyReportChip
+                    memberName={member.full_name || member.display_name}
+                    value={member.daily_report}
+                    teamspaces={data.teamspaces ?? []}
+                    disabled={busy !== null}
+                    onChange={(next, done) =>
+                      void save(
+                        `member-${member.id}-daily-report`,
+                        { daily_report: { ...next, member_id: member.id } },
+                        done
+                      )
+                    }
+                  />
                 </div>
               </li>
             ))}
