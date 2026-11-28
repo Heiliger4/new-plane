@@ -39,6 +39,7 @@ from plane.utils.permissions.work_items import (
     work_item_delete_denied,
     work_item_update_denied,
 )
+from plane.utils.backlog_exit import backlog_exit_denied
 from plane.utils.work_item_completion import complete_finished_parents, completion_update_denied
 from plane.app.serializers import (
     IssueCreateSerializer,
@@ -697,6 +698,10 @@ class IssueViewSet(BaseViewSet):
             return Response({"error": "Issue not found"}, status=status.HTTP_404_NOT_FOUND)
         # nothing is Done while work under it is open
         denied = completion_update_denied(issue, request.data)
+        if denied:
+            return denied
+        # nothing leaves Backlog without its start and due dates and an assignee
+        denied = backlog_exit_denied(issue, request.data)
         if denied:
             return denied
 
