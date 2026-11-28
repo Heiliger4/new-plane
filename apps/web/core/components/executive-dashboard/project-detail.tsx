@@ -13,7 +13,6 @@ import type {
 } from "@plane/types";
 import { cn, renderFormattedDate } from "@plane/utils";
 // components
-import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 // services
@@ -33,6 +32,7 @@ import {
   errorMessage,
   formatCompletion,
   moduleStatusLabel,
+  MemberPicture,
 } from "./common";
 import type { TDashboardStatFilter } from "./common";
 import { TeamStructureModal } from "./team-structure";
@@ -113,7 +113,7 @@ const Breakdown = observer(function Breakdown(props: { workspaceSlug: string; da
                 <tr key={row.member_id}>
                   <td className="px-4 py-2">
                     <span className="flex items-center gap-2">
-                      <ButtonAvatars showTooltip={false} userIds={row.member_id} />
+                      <MemberPicture memberId={row.member_id} />
                       {getUserDetails(row.member_id)?.display_name ?? "Member"}
                     </span>
                   </td>
@@ -204,7 +204,11 @@ const LeadCards = observer(function LeadCards(props: { leads: IDashboardLead[] }
             <p className="text-11 font-medium tracking-wide text-tertiary uppercase">{lead.title}</p>
             {names.length > 0 ? (
               <span className="flex items-center gap-2.5">
-                <ButtonAvatars showTooltip={false} userIds={lead.member_ids} size="lg" />
+                <span className="flex -space-x-1.5">
+                  {lead.member_ids.map((memberId) => (
+                    <MemberPicture key={memberId} memberId={memberId} size="lg" subtitle={lead.title} />
+                  ))}
+                </span>
                 <span className="min-w-0 truncate text-14 font-semibold text-primary" title={names.join(", ")}>
                   {names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(" and ")}
                 </span>

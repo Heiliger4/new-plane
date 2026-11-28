@@ -9,6 +9,9 @@ import type {
 } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+// components
+import { MemberPictureButton } from "@/components/core/profile-picture-viewer";
+import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 
 /** "80%", or "No data" when there is nothing to measure (never shown as 0%). */
 export const formatCompletion = (value: number | null | undefined) =>
@@ -41,6 +44,16 @@ const MODULE_STATUS_LABELS: Record<string, string> = {
 };
 
 export const moduleStatusLabel = (status: string) => MODULE_STATUS_LABELS[status] ?? status;
+
+/** A person's picture; a click shows it enlarged (with their name and, if given, their role as `subtitle`). */
+export function MemberPicture(props: { memberId: string; size?: "sm" | "md" | "base" | "lg"; subtitle?: string }) {
+  const { memberId, size, subtitle } = props;
+  return (
+    <MemberPictureButton memberId={memberId} subtitle={subtitle}>
+      <ButtonAvatars showTooltip={false} userIds={memberId} size={size} />
+    </MemberPictureButton>
+  );
+}
 
 export function Pill(props: { className: string; children: ReactNode; title?: string }) {
   return (
