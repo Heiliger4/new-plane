@@ -42,17 +42,20 @@ const People = observer(function People(props: { ids: string[]; empty?: string }
 });
 
 // the overdue list's columns: work item, assigned to, teamspace, due
-const cols = "md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]";
+const cols = "md:grid-cols-[minmax(0,1fr)_190px_150px_110px]";
+// the team rows' columns: chevron, teamspace and lead, items, done, doing, overdue, progress
+const teamCols = "md:grid-cols-[16px_minmax(0,1fr)_repeat(4,64px)_220px]";
 
 function OverdueList(props: { workspaceSlug: string; team: IDashboardModuleTeamspace }) {
   const { workspaceSlug, team } = props;
   return (
-    <div className="mx-4 mb-3 rounded-md border border-danger-subtle bg-surface-1 md:ml-10">
-      <p className="flex items-center gap-1.5 px-3 pt-2.5 pb-1.5 text-12 font-medium text-danger-primary">
-        <AlertTriangle className="size-3.5" /> Overdue in {team.name} ({team.stats.overdue})
+    <div className="mx-4 mb-3 overflow-hidden rounded-md border border-subtle bg-surface-1 md:ml-8">
+      <p className="flex items-center gap-1.5 border-b border-subtle px-3 py-2 text-12 font-medium text-primary">
+        <AlertTriangle className="size-3.5 text-danger-primary" /> Overdue in {team.name}
+        <span className="rounded-full bg-danger-subtle px-1.5 text-11 text-danger-primary">{team.stats.overdue}</span>
       </p>
       <div
-        className={`hidden gap-3 px-3 pb-1 text-11 font-medium tracking-wide text-tertiary uppercase md:grid ${cols}`}
+        className={`hidden gap-4 bg-layer-1/50 px-3 py-1.5 text-11 font-medium tracking-wide text-tertiary uppercase md:grid ${cols}`}
       >
         <span>Work item</span>
         <span>Assigned to</span>
@@ -63,13 +66,15 @@ function OverdueList(props: { workspaceSlug: string; team: IDashboardModuleTeams
         {team.overdue_items.map((item: TOverdueItem) => {
           const late = daysLate(item.target_date);
           return (
-            <li key={item.id} className={`grid grid-cols-1 gap-1.5 px-3 py-2 text-12 md:items-center md:gap-3 ${cols}`}>
+            <li
+              key={item.id}
+              className={`grid grid-cols-1 gap-1.5 px-3 py-2.5 text-12 hover:bg-layer-1/40 md:items-center md:gap-4 ${cols}`}
+            >
               <Link href={`/${workspaceSlug}/browse/${item.identifier}/`} className="min-w-0 hover:underline">
-                <span className="block truncate">
-                  <span className="font-mono text-tertiary">{item.identifier}</span>{" "}
-                  <span className="text-primary">{item.name}</span>
+                <span className="block truncate font-medium text-primary">{item.name}</span>
+                <span className="text-11 text-tertiary">
+                  <span className="font-mono">{item.identifier}</span> · {item.state_name}
                 </span>
-                <span className="text-11 text-tertiary">{item.state_name}</span>
               </Link>
               <span className="min-w-0 text-secondary">
                 {item.assignee_ids.length > 0 ? (
@@ -85,17 +90,23 @@ function OverdueList(props: { workspaceSlug: string; team: IDashboardModuleTeams
                   </span>
                 )}
               </span>
-              <span className="min-w-0 truncate text-secondary" title={item.teamspace_names.join(", ")}>
+              <span className="flex min-w-0 flex-wrap gap-1" title={item.teamspace_names.join(", ")}>
                 {item.teamspace_names.length > 0 ? (
-                  item.teamspace_names.join(", ")
+                  item.teamspace_names.map((name) => (
+                    <span key={name} className="truncate rounded-sm bg-layer-1 px-1.5 py-0.5 text-11 text-secondary">
+                      {name}
+                    </span>
+                  ))
                 ) : (
                   <span className="text-tertiary">No teamspace</span>
                 )}
               </span>
-              <span className="text-danger-primary md:text-right">
-                {item.target_date ? renderFormattedDate(item.target_date) : ""}
+              <span className="md:text-right">
+                <span className="block font-medium text-danger-primary">
+                  {item.target_date ? renderFormattedDate(item.target_date) : ""}
+                </span>
                 {late !== null && late > 0 && (
-                  <span className="block text-11 text-tertiary">
+                  <span className="text-11 text-tertiary">
                     {late} {late === 1 ? "day" : "days"} late
                   </span>
                 )}
@@ -137,13 +148,15 @@ export function ModuleTeamspaces(props: { workspaceSlug: string; teamspaces: IDa
         <p className="px-4 py-4 text-12 text-tertiary">No work items here yet.</p>
       ) : (
         <div>
-          <div className="hidden grid-cols-[16px_minmax(0,2fr)_repeat(4,56px)_minmax(0,1.6fr)] gap-3 px-4 py-2 text-11 font-medium tracking-wide text-tertiary uppercase md:grid">
+          <div
+            className={`hidden gap-3 bg-layer-1/50 px-4 py-1.5 text-11 font-medium tracking-wide text-tertiary uppercase md:grid ${teamCols}`}
+          >
             <span />
             <span>Teamspace and lead</span>
-            <span className="text-right">Items</span>
-            <span className="text-right">Done</span>
-            <span className="text-right">Doing</span>
-            <span className="text-right">Overdue</span>
+            <span className="text-center">Items</span>
+            <span className="text-center">Done</span>
+            <span className="text-center">Doing</span>
+            <span className="text-center">Overdue</span>
             <span>Progress</span>
           </div>
           {teamspaces.map((team) => {
@@ -158,7 +171,8 @@ export function ModuleTeamspaces(props: { workspaceSlug: string; teamspaces: IDa
                   aria-expanded={hasOverdue ? isOpen : undefined}
                   onClick={() => setOpenId(isOpen ? null : key)}
                   className={cn(
-                    "grid w-full grid-cols-[16px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-left text-13 md:grid-cols-[16px_minmax(0,2fr)_repeat(4,56px)_minmax(0,1.6fr)]",
+                    "grid w-full grid-cols-[16px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-left text-13",
+                    teamCols,
                     hasOverdue ? "hover:bg-layer-1" : "cursor-default",
                     { "bg-layer-1/60": isOpen }
                   )}
@@ -190,12 +204,12 @@ export function ModuleTeamspaces(props: { workspaceSlug: string; teamspaces: IDa
                       {team.stats.overdue} overdue
                     </span>
                   </span>
-                  <span className="hidden text-right text-secondary md:block">{team.stats.total}</span>
-                  <span className="hidden text-right text-secondary md:block">{team.stats.completed}</span>
-                  <span className="hidden text-right text-secondary md:block">{team.stats.in_progress}</span>
+                  <span className="hidden text-center text-secondary md:block">{team.stats.total}</span>
+                  <span className="hidden text-center text-secondary md:block">{team.stats.completed}</span>
+                  <span className="hidden text-center text-secondary md:block">{team.stats.in_progress}</span>
                   <span
                     className={cn(
-                      "hidden text-right md:block",
+                      "hidden text-center md:block",
                       hasOverdue ? "font-medium text-danger-primary" : "text-secondary"
                     )}
                   >
