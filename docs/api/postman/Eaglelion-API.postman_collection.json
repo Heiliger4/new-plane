@@ -13748,7 +13748,7 @@
                     }
                   ]
                 },
-                "description": "Deadline approvals for the workspace: everyone reads it (the app hides what's off); admins change it."
+                "description": "Deadline approvals for the workspace (always on): everyone reads it; admins set each step's time."
               }
             },
             {
@@ -13776,7 +13776,7 @@
                     }
                   ]
                 },
-                "description": "Deadline approvals for the workspace: everyone reads it (the app hides what's off); admins change it.",
+                "description": "Deadline approvals for the workspace (always on): everyone reads it; admins set each step's time.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
