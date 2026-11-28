@@ -139,7 +139,12 @@ export interface IDashboardModuleTeamspace {
   name: string;
   lead_ids: string[];
   stats: IDashboardStats;
-  overdue_items: (IDashboardWorkItem & { assignee_ids: string[]; created_by_id: string | null })[];
+  overdue_items: (IDashboardWorkItem & {
+    assignee_ids: string[];
+    created_by_id: string | null;
+    /** every teamspace it counts for; empty under "No teamspace" */
+    teamspace_names: string[];
+  })[];
 }
 
 export interface IDashboardTeamspace {

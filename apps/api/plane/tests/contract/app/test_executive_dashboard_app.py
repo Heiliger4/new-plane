@@ -697,12 +697,14 @@ class TestModuleTeamspaces:
         backend_late = rows["Backend"]["overdue_items"]
         assert [item["id"] for item in backend_late] == [str(late.id)]
         assert backend_late[0]["assignee_ids"] == [str(people["dev"].id)]
+        assert backend_late[0]["teamspace_names"] == ["Backend"]
 
         assert rows["Quality Assurance"]["lead_ids"] == []
         assert rows["Quality Assurance"]["stats"]["total"] == 2
         qa_late = rows["Quality Assurance"]["overdue_items"]
         assert [item["id"] for item in qa_late] == [str(orphan.id)]
         assert qa_late[0]["assignee_ids"] == [] and qa_late[0]["created_by_id"] == str(people["qa"].id)
+        assert qa_late[0]["teamspace_names"] == ["Quality Assurance"]
 
         assert rows["No teamspace"]["id"] is None
         assert rows["No teamspace"]["stats"]["total"] == 1

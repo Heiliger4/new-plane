@@ -41,6 +41,9 @@ const People = observer(function People(props: { ids: string[]; empty?: string }
   );
 });
 
+// the overdue list's columns: work item, assigned to, teamspace, due
+const cols = "md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]";
+
 function OverdueList(props: { workspaceSlug: string; team: IDashboardModuleTeamspace }) {
   const { workspaceSlug, team } = props;
   return (
@@ -48,14 +51,19 @@ function OverdueList(props: { workspaceSlug: string; team: IDashboardModuleTeams
       <p className="flex items-center gap-1.5 px-3 pt-2.5 pb-1.5 text-12 font-medium text-danger-primary">
         <AlertTriangle className="size-3.5" /> Overdue in {team.name} ({team.stats.overdue})
       </p>
+      <div
+        className={`hidden gap-3 px-3 pb-1 text-11 font-medium tracking-wide text-tertiary uppercase md:grid ${cols}`}
+      >
+        <span>Work item</span>
+        <span>Assigned to</span>
+        <span>Teamspace</span>
+        <span className="text-right">Due</span>
+      </div>
       <ul className="divide-y divide-subtle">
         {team.overdue_items.map((item: TOverdueItem) => {
           const late = daysLate(item.target_date);
           return (
-            <li
-              key={item.id}
-              className="grid grid-cols-1 gap-1.5 px-3 py-2 text-12 md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-3"
-            >
+            <li key={item.id} className={`grid grid-cols-1 gap-1.5 px-3 py-2 text-12 md:items-center md:gap-3 ${cols}`}>
               <Link href={`/${workspaceSlug}/browse/${item.identifier}/`} className="min-w-0 hover:underline">
                 <span className="block truncate">
                   <span className="font-mono text-tertiary">{item.identifier}</span>{" "}
@@ -75,6 +83,13 @@ function OverdueList(props: { workspaceSlug: string; team: IDashboardModuleTeams
                       </span>
                     )}
                   </span>
+                )}
+              </span>
+              <span className="min-w-0 truncate text-secondary" title={item.teamspace_names.join(", ")}>
+                {item.teamspace_names.length > 0 ? (
+                  item.teamspace_names.join(", ")
+                ) : (
+                  <span className="text-tertiary">No teamspace</span>
                 )}
               </span>
               <span className="text-danger-primary md:text-right">

@@ -536,9 +536,12 @@ def teamspace_breakdown(project, queryset, limit=25):
 
     raw = defaultdict(empty_raw)
     overdue = defaultdict(list)
+    team_names = {team.id: team.name for team in teams}
+    item_teams = {}
     for item in items:
         owners = assignees[item.id] or ([item.created_by_id] if item.created_by_id else [])
         team_ids = set().union(*(teams_of[owner] for owner in owners)) if owners else set()
+        item_teams[item.id] = sorted((team_names[team_id] for team_id in team_ids), key=str.lower)
         counts = _raw_counts(item, today)
         for team_id in team_ids or {None}:
             for key, value in counts.items():
@@ -558,6 +561,8 @@ def teamspace_breakdown(project, queryset, limit=25):
                     **serialize_work_item(item),
                     "assignee_ids": [str(assignee_id) for assignee_id in assignees[item.id]],
                     "created_by_id": str(item.created_by_id) if item.created_by_id else None,
+                    # every teamspace it counts for (one shared by two teams is listed under both)
+                    "teamspace_names": item_teams[item.id],
                 }
                 for item in late[:limit]
             ],
