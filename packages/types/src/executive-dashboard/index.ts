@@ -126,6 +126,20 @@ export interface IDashboardBreakdown {
   unassigned: IDashboardStats;
   overdue_items: IDashboardWorkItem[];
   blocked_items: IDashboardWorkItem[];
+  /** modules only: progress per teamspace of the project, the teams with the most overdue work first */
+  teamspaces?: IDashboardModuleTeamspace[];
+}
+
+/**
+ * A module's work items that belong to one teamspace (through their assignees, or the creator when nobody is
+ * assigned); `id` null is the "No teamspace" row.
+ */
+export interface IDashboardModuleTeamspace {
+  id: string | null;
+  name: string;
+  lead_ids: string[];
+  stats: IDashboardStats;
+  overdue_items: (IDashboardWorkItem & { assignee_ids: string[]; created_by_id: string | null })[];
 }
 
 export interface IDashboardTeamspace {

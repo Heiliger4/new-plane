@@ -649,3 +649,69 @@ class TestSummaryCards:
         set_project_people(project, "project_leads", [])
         leads = session_client.get(url(workspace, f"dashboard/projects/{project.id}/")).data["leads"]
         assert [lead["member_ids"] for lead in leads] == [[], []]
+
+
+@pytest.mark.contract
+class TestModuleTeamspaces:
+    @pytest.mark.django_db
+    def test_a_module_by_teamspace_with_each_teams_lead_and_overdue_work_items(
+        self, session_client, workspace, project, states, people
+    ):
+        backend = ProjectTeam.objects.create(project=project, name="Backend")
+        qa_team = ProjectTeam.objects.create(project=project, name="Quality Assurance")
+        set_team_leads(backend, [people["lead"]])
+        for team, user in ((backend, people["lead"]), (backend, people["dev"]), (qa_team, people["qa"])):
+            ProjectTeamMember.objects.create(team=team, member=user, project=project, workspace=workspace)
+        loner = make_user("loner")
+        WorkspaceMember.objects.create(workspace=workspace, member=loner, role=15)
+        today = timezone.localdate()
+        late = make_item(
+            project, states["started"], [people["dev"]], name="Callback", target_date=today - timedelta(days=3)
+        )
+        make_item(project, states["completed"], [people["dev"]], target_date=today - timedelta(days=5))
+        # assigned across both teams: counted once in each
+        shared = make_item(project, states["unstarted"], [people["dev"], people["qa"]], name="Shared")
+        # nobody assigned: its creator's team answers for it
+        orphan = make_item(project, states["unstarted"], name="Orphan", target_date=today - timedelta(days=1))
+        Issue.objects.filter(pk=orphan.pk).update(created_by=people["qa"])
+        stray = make_item(project, states["started"], [loner], name="Stray")
+        module = Module.objects.create(name="Payments", project=project)
+        for item in Issue.objects.filter(project=project):
+            ModuleIssue.objects.create(module=module, issue=item, project=project)
+        # not in the module
+        make_item(project, states["started"], [people["qa"]], target_date=today - timedelta(days=9))
+
+        response = session_client.get(url(workspace, f"dashboard/projects/{project.id}/modules/{module.id}/"))
+        assert response.status_code == status.HTTP_200_OK
+        rows = {row["name"]: row for row in response.data["teamspaces"]}
+        # the team with the most overdue work first; "No teamspace" last
+        assert [row["name"] for row in response.data["teamspaces"]] == ["Backend", "Quality Assurance", "No teamspace"]
+
+        assert rows["Backend"]["lead_ids"] == [str(people["lead"].id)]
+        assert {key: rows["Backend"]["stats"][key] for key in ("total", "completed", "in_progress", "overdue")} == {
+            "total": 3,
+            "completed": 1,
+            "in_progress": 1,
+            "overdue": 1,
+        }
+        backend_late = rows["Backend"]["overdue_items"]
+        assert [item["id"] for item in backend_late] == [str(late.id)]
+        assert backend_late[0]["assignee_ids"] == [str(people["dev"].id)]
+
+        assert rows["Quality Assurance"]["lead_ids"] == []
+        assert rows["Quality Assurance"]["stats"]["total"] == 2
+        qa_late = rows["Quality Assurance"]["overdue_items"]
+        assert [item["id"] for item in qa_late] == [str(orphan.id)]
+        assert qa_late[0]["assignee_ids"] == [] and qa_late[0]["created_by_id"] == str(people["qa"].id)
+
+        assert rows["No teamspace"]["id"] is None
+        assert rows["No teamspace"]["stats"]["total"] == 1
+        assert str(shared.id) not in {item["id"] for row in rows.values() for item in row["overdue_items"]}
+        assert stray.id
+
+    @pytest.mark.django_db
+    def test_a_sprint_has_no_teamspace_rows(self, session_client, workspace, project, states, people):
+        cycle = make_cycle(project, "Sprint 1", -1, 6)
+        response = session_client.get(url(workspace, f"dashboard/projects/{project.id}/sprints/{cycle.id}/"))
+        assert response.status_code == status.HTTP_200_OK
+        assert "teamspaces" not in response.data

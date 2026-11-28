@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { ChevronRight, Network, Users } from "lucide-react";
+import { ArrowRight, ChevronRight, Network, Users } from "lucide-react";
 // plane imports
 import type {
   IDashboardBreakdown,
@@ -35,6 +35,7 @@ import {
   MemberPicture,
 } from "./common";
 import type { TDashboardStatFilter } from "./common";
+import { ModuleTeamspaces } from "./module-teamspaces";
 import { TeamStructureModal } from "./team-structure";
 import { DashboardProjectTeamspaces } from "./teamspaces";
 
@@ -86,14 +87,30 @@ function ItemList(props: { workspaceSlug: string; title: string; items: IDashboa
   );
 }
 
-const Breakdown = observer(function Breakdown(props: { workspaceSlug: string; data: IDashboardBreakdown }) {
-  const { workspaceSlug, data } = props;
+const Breakdown = observer(function Breakdown(props: {
+  workspaceSlug: string;
+  data: IDashboardBreakdown;
+  /** a module's page, linked from the top of its breakdown */
+  moduleHref?: string;
+}) {
+  const { workspaceSlug, data, moduleHref } = props;
+  // a module lists its overdue work items under each teamspace instead of on their own
+  const teamspaces = data.teamspaces;
   const { getUserDetails } = useMember();
   // most loaded first (sorted by the API)
   const assignees = data.assignees;
   return (
     <div className="space-y-4">
+      {moduleHref && (
+        <Link
+          href={moduleHref}
+          className="flex w-fit items-center gap-1 text-12 font-medium text-accent-primary hover:underline"
+        >
+          Open module <ArrowRight className="size-3.5" />
+        </Link>
+      )}
       <StatsTiles stats={data.stats} />
+      {teamspaces && <ModuleTeamspaces workspaceSlug={workspaceSlug} teamspaces={teamspaces} />}
       <div className="rounded-lg border border-subtle bg-surface-1">
         <p className="border-b border-subtle px-4 py-2.5 text-13 font-medium text-primary">By assignee</p>
         {assignees.length === 0 && data.unassigned.total === 0 ? (
@@ -138,8 +155,10 @@ const Breakdown = observer(function Breakdown(props: { workspaceSlug: string; da
           </table>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ItemList workspaceSlug={workspaceSlug} title="Overdue" items={data.overdue_items} empty="Nothing overdue." />
+      <div className={cn("grid grid-cols-1 gap-4", { "lg:grid-cols-2": !teamspaces })}>
+        {!teamspaces && (
+          <ItemList workspaceSlug={workspaceSlug} title="Overdue" items={data.overdue_items} empty="Nothing overdue." />
+        )}
         <ItemList workspaceSlug={workspaceSlug} title="Blocked" items={data.blocked_items} empty="Nothing blocked." />
       </div>
     </div>
@@ -340,7 +359,13 @@ export const DashboardProjectDetail = observer(function DashboardProjectDetail(p
                     ) : !breakdown ? (
                       <LoadingBlock />
                     ) : (
-                      <Breakdown workspaceSlug={workspaceSlug} data={breakdown} />
+                      <Breakdown
+                        workspaceSlug={workspaceSlug}
+                        data={breakdown}
+                        moduleHref={
+                          module ? `/${workspaceSlug}/projects/${projectId}/modules/${module.id}/` : undefined
+                        }
+                      />
                     )}
                   </div>
                 )}

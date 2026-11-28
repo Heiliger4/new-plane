@@ -496,6 +496,81 @@ def item_breakdown(queryset, limit=25):
     }
 
 
+def _raw_counts(item, today):
+    """One work item's share of `finish_stats`' raw counts (the rules of `stats_aggregates`)."""
+    group = item.state.group if item.state else None
+    is_open = group not in DONE_GROUPS
+    return {
+        "all": 1,
+        "cancelled": int(group == StateGroup.CANCELLED.value),
+        "completed": int(group == StateGroup.COMPLETED.value),
+        "in_progress": int(group == StateGroup.STARTED.value),
+        "not_started": int(group in (StateGroup.BACKLOG.value, StateGroup.UNSTARTED.value)),
+        "overdue": int(is_open and item.target_date is not None and item.target_date < today),
+        "blocked": int(is_open and item.is_blocked),
+    }
+
+
+def teamspace_breakdown(project, queryset, limit=25):
+    """
+    A sprint's or module's progress per teamspace of its project, each with its leads and its overdue work items.
+
+    A work item belongs to the teamspaces its assignees are members of (to each once, so a team's numbers are its
+    own); a work item nobody is assigned to belongs to its creator's. One whose people are in no teamspace is under
+    the last row, `id` None ("No teamspace"), listed only when it has work items.
+    """
+    today = timezone.localdate()
+    items = list(queryset.annotate(is_blocked=blocked_condition()).select_related("state", "project"))
+    assignees = defaultdict(list)
+    for issue_id, assignee_id in IssueAssignee.objects.filter(
+        issue_id__in=[item.id for item in items], deleted_at__isnull=True
+    ).values_list("issue_id", "assignee_id"):
+        assignees[issue_id].append(assignee_id)
+    teams_of = defaultdict(set)
+    for member_id, team_id in ProjectTeamMember.objects.filter(team__project=project).values_list(
+        "member_id", "team_id"
+    ):
+        teams_of[member_id].add(team_id)
+    teams = list(ProjectTeam.objects.filter(project=project).order_by("name"))
+    team_leads = lead_ids_by_team(team.id for team in teams)
+
+    raw = defaultdict(empty_raw)
+    overdue = defaultdict(list)
+    for item in items:
+        owners = assignees[item.id] or ([item.created_by_id] if item.created_by_id else [])
+        team_ids = set().union(*(teams_of[owner] for owner in owners)) if owners else set()
+        counts = _raw_counts(item, today)
+        for team_id in team_ids or {None}:
+            for key, value in counts.items():
+                raw[team_id][key] += value
+            if counts["overdue"]:
+                overdue[team_id].append(item)
+
+    def row(team_id, name, lead_ids):
+        late = sorted(overdue[team_id], key=lambda item: (item.target_date, item.sequence_id))
+        return {
+            "id": str(team_id) if team_id else None,
+            "name": name,
+            "lead_ids": sorted(lead_ids),
+            "stats": finish_stats(raw[team_id]),
+            "overdue_items": [
+                {
+                    **serialize_work_item(item),
+                    "assignee_ids": [str(assignee_id) for assignee_id in assignees[item.id]],
+                    "created_by_id": str(item.created_by_id) if item.created_by_id else None,
+                }
+                for item in late[:limit]
+            ],
+        }
+
+    rows = [row(team.id, team.name, team_leads[team.id]) for team in teams if team.id in raw]
+    # the teams with the most late work first, then the busiest
+    rows.sort(key=lambda r: (-r["stats"]["overdue"], -r["stats"]["total"], r["name"].lower()))
+    if None in raw:
+        rows.append(row(None, "No teamspace", []))
+    return rows
+
+
 # ---------------------------------------------------------------- overdue & on hold
 
 

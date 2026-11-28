@@ -20,6 +20,7 @@ from plane.utils.executive_dashboard import (
     cycle_items,
     cycle_status,
     item_breakdown,
+    teamspace_breakdown,
     member_sprint_items,
     PROJECT_ITEM_KINDS,
     module_items,
@@ -173,7 +174,12 @@ class DashboardModuleEndpoint(DashboardBase):
         if module is None:
             return not_found("Module")
         return Response(
-            {**serialize_module(module, None), **item_breakdown(module_items([module.id]))}, status=status.HTTP_200_OK
+            {
+                **serialize_module(module, None),
+                **item_breakdown(module_items([module.id])),
+                "teamspaces": teamspace_breakdown(project, module_items([module.id])),
+            },
+            status=status.HTTP_200_OK,
         )
 
 
