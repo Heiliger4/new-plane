@@ -1,6 +1,8 @@
+import { FileStack } from "lucide-react";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type { AnyExtension } from "@tiptap/core";
 import { SlashCommands } from "@/extensions";
+import type { TSlashCommandAdditionalOption } from "@/extensions";
 // types
 import type { IEditorProps, TExtensions, TUserDetails } from "@/types";
 
@@ -18,11 +20,24 @@ export type TDocumentEditorAdditionalExtensionsRegistry = {
   getExtension: (props: TDocumentEditorAdditionalExtensionsProps) => AnyExtension;
 };
 
+/** "Page break" in a page's slash menu, after Divider: what follows starts on a new page when exported or printed */
+const PAGE_BREAK_OPTION: TSlashCommandAdditionalOption = {
+  commandKey: "page-break",
+  key: "page-break",
+  title: "Page break",
+  description: "Start a new page when exported or printed.",
+  searchTerms: ["page", "break", "new page", "pdf", "print", "split"],
+  icon: <FileStack className="size-3.5" />,
+  command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setPageBreak().run(),
+  section: "general",
+  pushAfter: "divider",
+};
+
 const extensionRegistry: TDocumentEditorAdditionalExtensionsRegistry[] = [
   {
     isEnabled: (disabledExtensions) => !disabledExtensions.includes("slash-commands"),
     getExtension: ({ disabledExtensions, flaggedExtensions }) =>
-      SlashCommands({ disabledExtensions, flaggedExtensions }),
+      SlashCommands({ disabledExtensions, flaggedExtensions, additionalOptions: [PAGE_BREAK_OPTION] }),
   },
 ];
 

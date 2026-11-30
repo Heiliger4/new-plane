@@ -215,20 +215,32 @@ type Props = {
   pageFormat: PageProps["size"];
 };
 
+// a page break in the page (the editor's pageBreak block): what follows starts on a new PDF page
+const PAGE_BREAK = /<div\b[^>]*data-type=["']pageBreak["'][^>]*>\s*<\/div>/gi;
+
+/** The page's HTML cut at its page breaks, one piece per PDF page (empty pieces, e.g. two breaks in a row, kept out). */
+export const splitAtPageBreaks = (content: string) => {
+  const pieces = content.split(PAGE_BREAK).filter((piece) => piece.replace(/<p>\s*<\/p>/g, "").trim() !== "");
+  return (pieces.length > 0 ? pieces : [content]).map((html, index) => ({ id: `page-${index + 1}`, html }));
+};
+
 export function PDFDocument(props: Props) {
   const { content, pageFormat } = props;
 
   return (
     <Document>
-      <Page
-        size={pageFormat}
-        style={{
-          backgroundColor: "#ffffff",
-          padding: 64,
-        }}
-      >
-        <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET}>{content}</Html>
-      </Page>
+      {splitAtPageBreaks(content).map((piece) => (
+        <Page
+          key={piece.id}
+          size={pageFormat}
+          style={{
+            backgroundColor: "#ffffff",
+            padding: 64,
+          }}
+        >
+          <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET}>{piece.html}</Html>
+        </Page>
+      ))}
     </Document>
   );
 }

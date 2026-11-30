@@ -51,6 +51,7 @@ export type TEditorCommands =
   | "table"
   | "image"
   | "divider"
+  | "page-break"
   | "link"
   | "issue-embed"
   | "text-color"

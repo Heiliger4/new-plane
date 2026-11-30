@@ -24,6 +24,7 @@ export enum CORE_EXTENSIONS {
   MARKDOWN_CLIPBOARD = "markdownClipboard",
   MENTION = "mention",
   ORDERED_LIST = "orderedList",
+  PAGE_BREAK = "pageBreak",
   PARAGRAPH = "paragraph",
   PLACEHOLDER = "placeholder",
   SIDE_MENU = "editorSideMenu",
@@ -52,6 +53,7 @@ export const BLOCK_NODE_TYPES = [
   CORE_EXTENSIONS.BLOCKQUOTE,
   CORE_EXTENSIONS.CODE_BLOCK,
   CORE_EXTENSIONS.HORIZONTAL_RULE,
+  CORE_EXTENSIONS.PAGE_BREAK,
 
   // List nodes
   CORE_EXTENSIONS.BULLET_LIST,

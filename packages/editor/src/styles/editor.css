@@ -261,6 +261,55 @@ div[data-type="horizontalRule"] {
   }
 }
 
+/* page break: a dashed line naming the page that starts after it ("Page 2"); a new page when printed */
+.ProseMirror {
+  counter-reset: editor-page 1;
+}
+
+.editor-page-break {
+  counter-increment: editor-page;
+  position: relative;
+  margin: 1.25rem 0;
+  height: 0;
+  border-top: 1px dashed var(--border-strong, rgba(127, 127, 127, 0.5));
+  cursor: default;
+
+  &::after {
+    content: "Page break · Page " counter(editor-page) " starts here";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    transform: translate(-50%, -50%);
+    padding: 0 0.5rem;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    color: var(--txt-tertiary, rgba(127, 127, 127, 0.9));
+    background-color: var(--bg-surface-1, #fff);
+  }
+
+  &.ProseMirror-selectednode {
+    border-top-color: var(--txt-accent-primary, #3f76ff);
+
+    &::after {
+      color: var(--txt-accent-primary, #3f76ff);
+    }
+  }
+}
+
+@media print {
+  .editor-page-break {
+    break-after: page;
+    border: 0;
+    margin: 0;
+
+    &::after {
+      content: none;
+    }
+  }
+}
+
 /* Cursor styles for the inline code blocks */
 @keyframes blink {
   49% {
