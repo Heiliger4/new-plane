@@ -75,7 +75,6 @@ export function PageRenderer(props: Props) {
         // page numbers in the margins (drawn by the page view's gaps and the sheet's first and last margins)
         [`page-numbers page-numbers-${displayConfig.pageNumbers?.position} page-numbers-${displayConfig.pageNumbers?.align}`]:
           !!displayConfig.pageLayout && !!displayConfig.pageNumbers,
-        "page-numbers-skip-first": !!displayConfig.pageNumbers?.skipFirst,
       })}
       style={sheetStyle(displayConfig)}
     >

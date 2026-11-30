@@ -86,7 +86,7 @@ export function PageSetupDropdown() {
     pageNumbers,
     handlePageNumbers,
   } = usePageFilters();
-  const numbers = pageNumbers ?? { position: "bottom" as const, align: "right" as const, skipFirst: false };
+  const numbers = pageNumbers ?? { position: "bottom" as const, align: "right" as const };
   const setNumbers = (change: Partial<TEditorPageNumbers>) => handlePageNumbers({ ...numbers, ...change });
   const paper = pageSizeOf(pageSize);
   const summary = isPaged ? paper.label : "Pageless";
@@ -202,14 +202,6 @@ export function PageSetupDropdown() {
                       </button>
                     ))}
                   </div>
-                  <label className="flex items-center gap-1.5 text-12 text-secondary">
-                    <input
-                      type="checkbox"
-                      checked={!pageNumbers.skipFirst}
-                      onChange={() => setNumbers({ skipFirst: !pageNumbers.skipFirst })}
-                    />
-                    On first page
-                  </label>
                 </div>
               )}
             </div>

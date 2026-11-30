@@ -42,8 +42,6 @@ export type TDisplayConfig = {
 export type TEditorPageNumbers = {
   position: "top" | "bottom";
   align: "left" | "center" | "right";
-  /** the first page (a cover) shows no number */
-  skipFirst: boolean;
 };
 
 export type TEditorPageOrientation = "portrait" | "landscape";

@@ -460,17 +460,6 @@ div[data-type="horizontalRule"] {
   top: calc(var(--page-rest, 0px) + 2 * var(--sheet-margin) + var(--sheet-gap) - var(--sheet-margin) / 2);
 }
 
-/* the first page (a cover) without its number */
-#page-content-container .frame-renderer.paged-layout.page-numbers-top.page-numbers-skip-first::before,
-#page-content-container .frame-renderer.paged-layout.page-numbers-bottom.page-numbers-skip-first[data-pages="1"]::after,
-#page-content-container
-  .frame-renderer.paged-layout.page-numbers-bottom.page-numbers-skip-first
-  .editor-container.document-editor
-  .ProseMirror
-  > [data-page-before="1"]::before {
-  content: none;
-}
-
 /* the last page filled to its whole height (only on an A4 sheet) */
 .editor-page-fill {
   display: none;

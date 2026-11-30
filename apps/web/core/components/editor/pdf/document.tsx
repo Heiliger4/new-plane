@@ -220,9 +220,9 @@ type Props = {
   pageNumbers?: TEditorPageNumbers | null;
 };
 
-/** A page's number in its margin, on every PDF page (the first page without it when it is a cover). */
+/** A page's number in its margin, on every PDF page. */
 function PageNumber(props: { numbers: TEditorPageNumbers }) {
-  const { position, align, skipFirst } = props.numbers;
+  const { position, align } = props.numbers;
   return (
     <Text
       fixed
@@ -235,7 +235,7 @@ function PageNumber(props: { numbers: TEditorPageNumbers }) {
         fontSize: 9,
         color: "#5f5f5f",
       }}
-      render={({ pageNumber }) => (skipFirst && pageNumber === 1 ? "" : `${pageNumber}`)}
+      render={({ pageNumber }) => `${pageNumber}`}
     />
   );
 }
