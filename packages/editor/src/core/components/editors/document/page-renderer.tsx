@@ -72,6 +72,10 @@ export function PageRenderer(props: Props) {
         // an A4 sheet on the page's canvas, its pages drawn by the page view
         "paged-layout": !!displayConfig.pageLayout,
         landscape: displayConfig.pageLayout === "landscape",
+        // page numbers in the margins (drawn by the page view's gaps and the sheet's first and last margins)
+        [`page-numbers page-numbers-${displayConfig.pageNumbers?.position} page-numbers-${displayConfig.pageNumbers?.align}`]:
+          !!displayConfig.pageLayout && !!displayConfig.pageNumbers,
+        "page-numbers-skip-first": !!displayConfig.pageNumbers?.skipFirst,
       })}
       style={sheetStyle(displayConfig)}
     >

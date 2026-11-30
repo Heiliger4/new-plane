@@ -362,6 +362,115 @@ div[data-type="horizontalRule"] {
   }
 }
 
+/*
+ * Page numbers, as in Google Docs: each page's number in the middle of its top or bottom margin, on the left, in the
+ * centre or on the right. The gaps between pages carry the numbers of the page above and below; the sheet carries
+ * the first page's top and the last page's bottom.
+ */
+#page-content-container .frame-renderer.paged-layout {
+  position: relative;
+}
+
+#page-content-container .frame-renderer.paged-layout.page-numbers::before,
+#page-content-container .frame-renderer.paged-layout.page-numbers::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-gap::before,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-gap::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-break::before,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-break::after {
+  position: absolute;
+  left: var(--sheet-margin);
+  right: var(--sheet-margin);
+  transform: translateY(-50%);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--txt-secondary, rgba(90, 90, 90, 0.95));
+  pointer-events: none;
+}
+
+#page-content-container .frame-renderer.paged-layout.page-numbers-left {
+  --page-number-align: left;
+}
+#page-content-container .frame-renderer.paged-layout.page-numbers-center {
+  --page-number-align: center;
+}
+#page-content-container .frame-renderer.paged-layout.page-numbers-right {
+  --page-number-align: right;
+}
+
+#page-content-container .frame-renderer.paged-layout.page-numbers::before,
+#page-content-container .frame-renderer.paged-layout.page-numbers::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::before,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::after {
+  text-align: var(--page-number-align, right);
+}
+
+/* in the footer: each gap shows the number of the page above it, the sheet the last page's */
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers-bottom
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::before {
+  content: attr(data-page-before);
+  top: calc(var(--page-rest, 0px) + var(--sheet-margin) / 2);
+}
+#page-content-container .frame-renderer.paged-layout.page-numbers-bottom::after {
+  content: attr(data-pages);
+  top: auto;
+  bottom: calc(var(--sheet-margin) / 2);
+  transform: translateY(50%);
+}
+
+/* in the header: the sheet shows the first page's number, each gap the number of the page below it */
+#page-content-container .frame-renderer.paged-layout.page-numbers-top::before {
+  content: "1";
+  top: calc(var(--sheet-margin) / 2);
+}
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers-top
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::after {
+  content: attr(data-page-after);
+  top: calc(var(--page-rest, 0px) + 2 * var(--sheet-margin) + var(--sheet-gap) - var(--sheet-margin) / 2);
+}
+
+/* the first page (a cover) without its number */
+#page-content-container .frame-renderer.paged-layout.page-numbers-top.page-numbers-skip-first::before,
+#page-content-container .frame-renderer.paged-layout.page-numbers-bottom.page-numbers-skip-first[data-pages="1"]::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers-bottom.page-numbers-skip-first
+  .editor-container.document-editor
+  .ProseMirror
+  > [data-page-before="1"]::before {
+  content: none;
+}
+
 /* the last page filled to its whole height (only on an A4 sheet) */
 .editor-page-fill {
   display: none;

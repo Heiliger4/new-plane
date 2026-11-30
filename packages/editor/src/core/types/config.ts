@@ -35,6 +35,15 @@ export type TDisplayConfig = {
   pageLayout?: TEditorPageOrientation;
   /** the paper, upright, in CSS pixels (96 per inch); A4 (794 x 1123) when not set */
   pageSize?: { width: number; height: number };
+  /** each page's number in its top or bottom margin, as in Google Docs; none when not set */
+  pageNumbers?: TEditorPageNumbers;
+};
+
+export type TEditorPageNumbers = {
+  position: "top" | "bottom";
+  align: "left" | "center" | "right";
+  /** the first page (a cover) shows no number */
+  skipFirst: boolean;
 };
 
 export type TEditorPageOrientation = "portrait" | "landscape";

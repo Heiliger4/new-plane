@@ -2,10 +2,23 @@ import { Fragment, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePopper } from "react-popper";
 import { Popover, Transition } from "@headlessui/react";
-import { Check, ChevronDown, FileText, RectangleHorizontal, RectangleVertical, ScrollText } from "lucide-react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Check,
+  ChevronDown,
+  FileText,
+  Hash,
+  PanelBottom,
+  PanelTop,
+  RectangleHorizontal,
+  RectangleVertical,
+  ScrollText,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 // plane imports
-import type { TEditorPageOrientation } from "@plane/editor";
+import type { TEditorPageNumbers, TEditorPageOrientation } from "@plane/editor";
 import { cn } from "@plane/utils";
 // hooks
 import { usePageFilters } from "@/hooks/use-page-filters";
@@ -46,12 +59,35 @@ const ORIENTATIONS: { key: TEditorPageOrientation; label: string; icon: LucideIc
   { key: "landscape", label: "Landscape", icon: RectangleHorizontal },
 ];
 
+const PAGE_NUMBER_POSITIONS: { key: "none" | TEditorPageNumbers["position"]; label: string; icon: LucideIcon }[] = [
+  { key: "none", label: "None", icon: Hash },
+  { key: "top", label: "Header", icon: PanelTop },
+  { key: "bottom", label: "Footer", icon: PanelBottom },
+];
+
+const PAGE_NUMBER_ALIGNS: { key: TEditorPageNumbers["align"]; label: string; icon: LucideIcon }[] = [
+  { key: "left", label: "Left", icon: AlignLeft },
+  { key: "center", label: "Centre", icon: AlignCenter },
+  { key: "right", label: "Right", icon: AlignRight },
+];
+
 /**
  * Page setup, in the page's toolbar: pages on paper (A3, A4, A5, Letter, Legal; portrait or landscape) as in Google
  * Docs, or one long pageless page. A PDF export uses the same paper.
  */
 export function PageSetupDropdown() {
-  const { isPaged, handlePaged, orientation, handleOrientation, pageSize, handlePageSize } = usePageFilters();
+  const {
+    isPaged,
+    handlePaged,
+    orientation,
+    handleOrientation,
+    pageSize,
+    handlePageSize,
+    pageNumbers,
+    handlePageNumbers,
+  } = usePageFilters();
+  const numbers = pageNumbers ?? { position: "bottom" as const, align: "right" as const, skipFirst: false };
+  const setNumbers = (change: Partial<TEditorPageNumbers>) => handlePageNumbers({ ...numbers, ...change });
   const paper = pageSizeOf(pageSize);
   const summary = isPaged ? paper.label : "Pageless";
   const SummaryIcon = !isPaged ? ScrollText : orientation === "landscape" ? RectangleHorizontal : RectangleVertical;
@@ -124,6 +160,58 @@ export function PageSetupDropdown() {
                   />
                 ))}
               </div>
+            </div>
+            <div>
+              <p className="mb-1.5 text-11 font-medium tracking-wide text-tertiary uppercase">Page numbers</p>
+              <div className="flex gap-2">
+                {PAGE_NUMBER_POSITIONS.map((option) => (
+                  <Choice
+                    key={option.key}
+                    icon={option.icon}
+                    label={option.label}
+                    selected={option.key === "none" ? !pageNumbers : pageNumbers?.position === option.key}
+                    disabled={!isPaged}
+                    onSelect={() =>
+                      option.key === "none" ? handlePageNumbers(null) : setNumbers({ position: option.key })
+                    }
+                  />
+                ))}
+              </div>
+              {pageNumbers && isPaged && (
+                <div className="mt-2 flex items-center gap-2">
+                  <div
+                    className="flex flex-1 rounded-md border border-subtle p-0.5"
+                    role="group"
+                    aria-label="Alignment"
+                  >
+                    {PAGE_NUMBER_ALIGNS.map((option) => (
+                      <button
+                        key={option.key}
+                        type="button"
+                        title={option.label}
+                        aria-pressed={pageNumbers.align === option.key}
+                        onClick={() => setNumbers({ align: option.key })}
+                        className={cn(
+                          "grid flex-1 place-items-center rounded-sm py-1 text-secondary hover:bg-layer-1",
+                          {
+                            "bg-accent-primary/10 text-accent-primary": pageNumbers.align === option.key,
+                          }
+                        )}
+                      >
+                        <option.icon className="size-3.5" />
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-1.5 text-12 text-secondary">
+                    <input
+                      type="checkbox"
+                      checked={!pageNumbers.skipFirst}
+                      onChange={() => setNumbers({ skipFirst: !pageNumbers.skipFirst })}
+                    />
+                    On first page
+                  </label>
+                </div>
+              )}
             </div>
             <div>
               <p className="mb-1 text-11 font-medium tracking-wide text-tertiary uppercase">Paper size</p>

@@ -91,34 +91,42 @@ const pageEnds = (view: EditorView): TPageEnd[] => {
   return ends;
 };
 
-const keyOf = (end: TPageEnd) =>
-  `${end.last ? "fill" : end.manualSize ? "break" : "gap"}-${end.pos}-${Math.round(end.rest)}`;
+// the page numbers are part of each key: a page added above renumbers the ones below
+const keyOf = (end: TPageEnd, index: number) =>
+  `${end.last ? "fill" : end.manualSize ? "break" : "gap"}-${end.pos}-${Math.round(end.rest)}-${index + 1}`;
 
-const gapWidget =
-  (rest: number, className = PAGE_GAP_CLASS) =>
-  () => {
-    const element = document.createElement("div");
-    element.className = className;
-    element.setAttribute("contenteditable", "false");
-    element.setAttribute("aria-hidden", "true");
-    element.style.setProperty("--page-rest", `${Math.round(rest)}px`);
-    return element;
-  };
+const gapWidget = (rest: number, className: string, pageBefore: number) => () => {
+  const element = document.createElement("div");
+  element.className = className;
+  element.setAttribute("contenteditable", "false");
+  element.setAttribute("aria-hidden", "true");
+  element.style.setProperty("--page-rest", `${Math.round(rest)}px`);
+  // the page that ends here and the one after it, for page numbers
+  element.dataset.pageBefore = `${pageBefore}`;
+  element.dataset.pageAfter = `${pageBefore + 1}`;
+  return element;
+};
 
 const decorationsFor = (view: EditorView, ends: TPageEnd[]) =>
   DecorationSet.create(
     view.state.doc,
-    ends.map((end) =>
+    // the page that ends here is number index + 1; its gap also holds the next page's top margin
+    ends.map((end, index) =>
       end.manualSize
         ? Decoration.node(
             end.pos,
             end.pos + end.manualSize,
-            { style: `--page-rest: ${Math.round(end.rest)}px` },
-            { key: keyOf(end) }
+            {
+              style: `--page-rest: ${Math.round(end.rest)}px`,
+              "data-page-before": `${index + 1}`,
+              "data-page-after": `${index + 2}`,
+            },
+            { key: keyOf(end, index) }
           )
-        : end.last
-          ? Decoration.widget(end.pos, gapWidget(end.rest, LAST_PAGE_CLASS), { side: 1, key: keyOf(end) })
-          : Decoration.widget(end.pos, gapWidget(end.rest), { side: -1, key: keyOf(end) })
+        : Decoration.widget(end.pos, gapWidget(end.rest, end.last ? LAST_PAGE_CLASS : PAGE_GAP_CLASS, index + 1), {
+            side: end.last ? 1 : -1,
+            key: keyOf(end, index),
+          })
     )
   );
 
@@ -152,7 +160,10 @@ export const PageViewExtension = Extension.create({
               .find()
               .map((decoration) => (decoration.spec as { key?: string }).key)
               .join(",");
-            if (current === ends.map(keyOf).join(",")) return;
+            // the sheet knows its page count (for the last page's number)
+            const sheet = (view.dom as HTMLElement).closest<HTMLElement>(SHEET_SELECTOR);
+            if (sheet) sheet.dataset.pages = `${ends.length}`;
+            if (current === ends.map((end, index) => keyOf(end, index)).join(",")) return;
             view.dispatch(
               view.state.tr.setMeta(pageViewKey, decorationsFor(view, ends)).setMeta("addToHistory", false)
             );

@@ -120,7 +120,7 @@ export function ExportPageModal(props: Props) {
   // params
   const { workspaceSlug, projectId } = useParams();
   // the PDF is laid out like the page: on its paper (A4 unless the page setup chose another), portrait or landscape
-  const { isPaged, orientation, pageSize } = usePageFilters();
+  const { isPaged, orientation, pageSize, pageNumbers } = usePageFilters();
   const pageDefaults: TFormValues = { ...defaultValues, page_format: isPaged ? pageSize : defaultValues.page_format };
   // form info
   const { control, reset, watch } = useForm<TFormValues>({
@@ -164,6 +164,7 @@ export function ExportPageModal(props: Props) {
           content={parsedPageContent}
           pageFormat={selectedPageFormat}
           orientation={isPaged ? orientation : "portrait"}
+          pageNumbers={isPaged ? pageNumbers : null}
         />
       ).toBlob();
       initiateDownload(blob, `${fileName}-${selectedPageFormat.toString().toLowerCase()}.pdf`);

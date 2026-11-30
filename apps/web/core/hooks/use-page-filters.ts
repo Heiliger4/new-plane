@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 // plane editor
-import type { TEditorFontSize, TEditorFontStyle, TEditorPageOrientation } from "@plane/editor";
+import type { TEditorFontSize, TEditorFontStyle, TEditorPageNumbers, TEditorPageOrientation } from "@plane/editor";
 // hooks
 import useLocalStorage from "@/hooks/use-local-storage";
 // local
@@ -17,6 +17,8 @@ export type TPagesPersonalizationConfig = {
   orientation: TEditorPageOrientation;
   /** the paper the pages are laid out on */
   page_size: TPageSize;
+  /** each page's number in its margin, as in Google Docs; null for none */
+  page_numbers: TEditorPageNumbers | null;
 };
 
 const DEFAULT_PERSONALIZATION_VALUES: TPagesPersonalizationConfig = {
@@ -27,6 +29,7 @@ const DEFAULT_PERSONALIZATION_VALUES: TPagesPersonalizationConfig = {
   page_layout: "pages",
   orientation: "portrait",
   page_size: DEFAULT_PAGE_SIZE,
+  page_numbers: null,
 };
 
 export const usePageFilters = () => {
@@ -126,6 +129,11 @@ export const usePageFilters = () => {
     (value: TPageSize) => handleUpdateConfig({ page_size: value }),
     [handleUpdateConfig]
   );
+  const pageNumbers = pagesConfig?.page_numbers ?? DEFAULT_PERSONALIZATION_VALUES.page_numbers;
+  const handlePageNumbers = useCallback(
+    (value: TEditorPageNumbers | null) => handleUpdateConfig({ page_numbers: value }),
+    [handleUpdateConfig]
+  );
   const handleOrientation = useCallback(
     (value: TEditorPageOrientation) => handleUpdateConfig({ orientation: value }),
     [handleUpdateConfig]
@@ -138,6 +146,8 @@ export const usePageFilters = () => {
     handleOrientation,
     pageSize,
     handlePageSize,
+    pageNumbers,
+    handlePageNumbers,
     fontSize,
     handleFontSize,
     fontStyle,

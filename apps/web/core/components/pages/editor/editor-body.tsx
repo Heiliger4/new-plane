@@ -118,7 +118,7 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
     workspaceSlug,
   });
   // page filters
-  const { fontSize, fontStyle, isFullWidth, isPaged, orientation, pageSize } = usePageFilters();
+  const { fontSize, fontStyle, isFullWidth, isPaged, orientation, pageSize, pageNumbers } = usePageFilters();
   // translation
   const { t } = useTranslation();
   // derived values
@@ -129,8 +129,9 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
       wideLayout: isFullWidth,
       pageLayout: isPaged ? orientation : undefined,
       pageSize: pageSizeOf(pageSize),
+      pageNumbers: pageNumbers ?? undefined,
     }),
-    [fontSize, fontStyle, isFullWidth, isPaged, orientation, pageSize]
+    [fontSize, fontStyle, isFullWidth, isPaged, orientation, pageSize, pageNumbers]
   );
 
   // Use the new hook to handle page events

@@ -1,5 +1,5 @@
 import type { PageProps, Styles } from "@react-pdf/renderer";
-import { Document, Font, Page, StyleSheet } from "@react-pdf/renderer";
+import { Document, Font, Page, StyleSheet, Text } from "@react-pdf/renderer";
 import { Html } from "react-pdf-html";
 // assets
 import interBold from "@/app/assets/fonts/inter/bold.ttf?url";
@@ -12,6 +12,7 @@ import interThin from "@/app/assets/fonts/inter/thin.ttf?url";
 import interUltraBold from "@/app/assets/fonts/inter/ultrabold.ttf?url";
 import interUltraLight from "@/app/assets/fonts/inter/ultralight.ttf?url";
 // plane imports
+import type { TEditorPageNumbers } from "@plane/editor";
 import { convertRemToPixel } from "@plane/utils";
 
 const EDITOR_PDF_FONT_FAMILY_STYLES: Styles = {
@@ -215,7 +216,29 @@ type Props = {
   pageFormat: PageProps["size"];
   /** as the page is laid out in the editor */
   orientation?: PageProps["orientation"];
+  /** each page's number in its top or bottom margin, as in the editor */
+  pageNumbers?: TEditorPageNumbers | null;
 };
+
+/** A page's number in its margin, on every PDF page (the first page without it when it is a cover). */
+function PageNumber(props: { numbers: TEditorPageNumbers }) {
+  const { position, align, skipFirst } = props.numbers;
+  return (
+    <Text
+      fixed
+      style={{
+        position: "absolute",
+        [position === "top" ? "top" : "bottom"]: 28,
+        left: 64,
+        right: 64,
+        textAlign: align,
+        fontSize: 9,
+        color: "#5f5f5f",
+      }}
+      render={({ pageNumber }) => (skipFirst && pageNumber === 1 ? "" : `${pageNumber}`)}
+    />
+  );
+}
 
 // a page break in the page (the editor's pageBreak block): what follows starts on a new PDF page
 const PAGE_BREAK = /<div\b[^>]*data-type=["']pageBreak["'][^>]*>\s*<\/div>/gi;
@@ -227,7 +250,7 @@ export const splitAtPageBreaks = (content: string) => {
 };
 
 export function PDFDocument(props: Props) {
-  const { content, pageFormat, orientation = "portrait" } = props;
+  const { content, pageFormat, orientation = "portrait", pageNumbers } = props;
 
   return (
     <Document>
@@ -242,6 +265,7 @@ export function PDFDocument(props: Props) {
           }}
         >
           <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET}>{piece.html}</Html>
+          {pageNumbers && <PageNumber numbers={pageNumbers} />}
         </Page>
       ))}
     </Document>
