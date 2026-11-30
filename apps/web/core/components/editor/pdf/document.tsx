@@ -213,6 +213,8 @@ Font.register({
 type Props = {
   content: string;
   pageFormat: PageProps["size"];
+  /** as the page is laid out in the editor */
+  orientation?: PageProps["orientation"];
 };
 
 // a page break in the page (the editor's pageBreak block): what follows starts on a new PDF page
@@ -225,7 +227,7 @@ export const splitAtPageBreaks = (content: string) => {
 };
 
 export function PDFDocument(props: Props) {
-  const { content, pageFormat } = props;
+  const { content, pageFormat, orientation = "portrait" } = props;
 
   return (
     <Document>
@@ -233,6 +235,7 @@ export function PDFDocument(props: Props) {
         <Page
           key={piece.id}
           size={pageFormat}
+          orientation={orientation}
           style={{
             backgroundColor: "#ffffff",
             padding: 64,

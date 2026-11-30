@@ -1,14 +1,22 @@
 import { useCallback, useMemo } from "react";
 // plane editor
-import type { TEditorFontSize, TEditorFontStyle } from "@plane/editor";
+import type { TEditorFontSize, TEditorFontStyle, TEditorPageOrientation } from "@plane/editor";
 // hooks
 import useLocalStorage from "@/hooks/use-local-storage";
+// local
+import type { TPageSize } from "@/components/pages/editor/page-setup";
+import { DEFAULT_PAGE_SIZE } from "@/components/pages/editor/page-setup";
 
 export type TPagesPersonalizationConfig = {
   full_width: boolean;
   font_size: TEditorFontSize;
   font_style: TEditorFontStyle;
   sticky_toolbar: boolean;
+  /** "pages": the page on A4 sheets, like Google Docs; "pageless": one long page */
+  page_layout: "pages" | "pageless";
+  orientation: TEditorPageOrientation;
+  /** the paper the pages are laid out on */
+  page_size: TPageSize;
 };
 
 const DEFAULT_PERSONALIZATION_VALUES: TPagesPersonalizationConfig = {
@@ -16,6 +24,9 @@ const DEFAULT_PERSONALIZATION_VALUES: TPagesPersonalizationConfig = {
   font_size: "large-font",
   font_style: "sans-serif",
   sticky_toolbar: true,
+  page_layout: "pages",
+  orientation: "portrait",
+  page_size: DEFAULT_PAGE_SIZE,
 };
 
 export const usePageFilters = () => {
@@ -103,7 +114,30 @@ export const usePageFilters = () => {
     [handleUpdateConfig]
   );
 
+  const isPaged = (pagesConfig?.page_layout ?? DEFAULT_PERSONALIZATION_VALUES.page_layout) === "pages";
+  const orientation = pagesConfig?.orientation ?? DEFAULT_PERSONALIZATION_VALUES.orientation;
+  /** pages on A4 sheets, or one long page */
+  const handlePaged = useCallback(
+    (value: boolean) => handleUpdateConfig({ page_layout: value ? "pages" : "pageless" }),
+    [handleUpdateConfig]
+  );
+  const pageSize = pagesConfig?.page_size ?? DEFAULT_PERSONALIZATION_VALUES.page_size;
+  const handlePageSize = useCallback(
+    (value: TPageSize) => handleUpdateConfig({ page_size: value }),
+    [handleUpdateConfig]
+  );
+  const handleOrientation = useCallback(
+    (value: TEditorPageOrientation) => handleUpdateConfig({ orientation: value }),
+    [handleUpdateConfig]
+  );
+
   return {
+    isPaged,
+    handlePaged,
+    orientation,
+    handleOrientation,
+    pageSize,
+    handlePageSize,
     fontSize,
     handleFontSize,
     fontStyle,

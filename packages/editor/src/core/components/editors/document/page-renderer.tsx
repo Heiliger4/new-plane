@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type { Editor } from "@tiptap/react";
 // plane imports
@@ -35,6 +36,17 @@ type Props = {
   state?: TCollabValue["state"];
 };
 
+/** The sheet's paper size (turned for landscape), when the page is laid out on paper of a chosen size. */
+const sheetStyle = (displayConfig: TDisplayConfig): CSSProperties | undefined => {
+  const { pageLayout, pageSize } = displayConfig;
+  if (!pageLayout || !pageSize) return undefined;
+  const [width, height] =
+    pageLayout === "landscape"
+      ? [Math.max(pageSize.width, pageSize.height), Math.min(pageSize.width, pageSize.height)]
+      : [Math.min(pageSize.width, pageSize.height), Math.max(pageSize.width, pageSize.height)];
+  return { "--sheet-width": `${width}px`, "--sheet-height": `${height}px` } as CSSProperties;
+};
+
 export function PageRenderer(props: Props) {
   const {
     bubbleMenuEnabled,
@@ -56,8 +68,12 @@ export function PageRenderer(props: Props) {
   return (
     <div
       className={cn("frame-renderer w-full flex-grow", {
-        "wide-layout": displayConfig.wideLayout,
+        "wide-layout": displayConfig.wideLayout && !displayConfig.pageLayout,
+        // an A4 sheet on the page's canvas, its pages drawn by the page view
+        "paged-layout": !!displayConfig.pageLayout,
+        landscape: displayConfig.pageLayout === "landscape",
       })}
+      style={sheetStyle(displayConfig)}
     >
       {isLoading ? (
         <DocumentContentLoader className={documentLoaderClassName} />

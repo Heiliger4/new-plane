@@ -6,6 +6,7 @@ import { Tooltip } from "@plane/propel/tooltip";
 import { cn } from "@plane/utils";
 // components
 import { PageToolbar } from "@/components/pages/editor/toolbar";
+import { PageSetupDropdown } from "@/components/pages/editor/toolbar/page-setup-dropdown";
 // hooks
 import { usePageFilters } from "@/hooks/use-page-filters";
 // store
@@ -48,8 +49,9 @@ export const PageEditorToolbarRoot = observer(function PageEditorToolbarRoot(pro
           )}
         >
           <div className="flex w-full max-w-full items-center justify-between">
-            <div className="flex-1">{editorRef && <PageToolbar editorRef={editorRef} />}</div>
-            <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">{editorRef && <PageToolbar editorRef={editorRef} />}</div>
+            <div className="flex shrink-0 items-center gap-2">
+              <PageSetupDropdown />
               {!isNavigationPaneOpen && (
                 <button
                   type="button"

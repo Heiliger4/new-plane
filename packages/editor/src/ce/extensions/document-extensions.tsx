@@ -1,7 +1,7 @@
 import { FileStack } from "lucide-react";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type { AnyExtension } from "@tiptap/core";
-import { SlashCommands } from "@/extensions";
+import { PageViewExtension, SlashCommands } from "@/extensions";
 import type { TSlashCommandAdditionalOption } from "@/extensions";
 // types
 import type { IEditorProps, TExtensions, TUserDetails } from "@/types";
@@ -34,6 +34,11 @@ const PAGE_BREAK_OPTION: TSlashCommandAdditionalOption = {
 };
 
 const extensionRegistry: TDocumentEditorAdditionalExtensionsRegistry[] = [
+  {
+    // pages are drawn as A4 sheets, with a gap where each one is full
+    isEnabled: () => true,
+    getExtension: () => PageViewExtension,
+  },
   {
     isEnabled: (disabledExtensions) => !disabledExtensions.includes("slash-commands"),
     getExtension: ({ disabledExtensions, flaggedExtensions }) =>

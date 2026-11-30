@@ -31,7 +31,13 @@ export type TDisplayConfig = {
   fontSize?: TEditorFontSize;
   lineSpacing?: TEditorLineSpacing;
   wideLayout?: boolean;
+  /** pages drawn as sheets of paper, like a word processor, in this orientation; pageless when not set */
+  pageLayout?: TEditorPageOrientation;
+  /** the paper, upright, in CSS pixels (96 per inch); A4 (794 x 1123) when not set */
+  pageSize?: { width: number; height: number };
 };
+
+export type TEditorPageOrientation = "portrait" | "landscape";
 
 export type TUserDetails = {
   color: string;

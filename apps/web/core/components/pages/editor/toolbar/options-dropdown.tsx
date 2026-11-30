@@ -36,13 +36,46 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
     editor: { editorRef },
   } = page;
   // page filters
-  const { isFullWidth, handleFullWidth, isStickyToolbarEnabled, handleStickyToolbar } = usePageFilters();
+  const {
+    isFullWidth,
+    handleFullWidth,
+    isStickyToolbarEnabled,
+    handleStickyToolbar,
+    isPaged,
+    handlePaged,
+    orientation,
+    handleOrientation,
+  } = usePageFilters();
   // query params
   const { updateQueryParams } = useQueryParams();
   // menu items list
   const EXTRA_MENU_OPTIONS = useMemo(
     function EXTRA_MENU_OPTIONS(): React.ComponentProps<typeof PageActions>["extraOptions"] {
       return [
+        {
+          // A4 sheets with their pages, like Google Docs, or one long page
+          key: "pages",
+          action: () => handlePaged(!isPaged),
+          customContent: (
+            <>
+              Pages (A4)
+              <ToggleSwitch value={isPaged} onChange={() => {}} />
+            </>
+          ),
+          className: "flex items-center justify-between gap-2",
+        },
+        {
+          key: "landscape",
+          action: () => handleOrientation(orientation === "landscape" ? "portrait" : "landscape"),
+          customContent: (
+            <>
+              Landscape
+              <ToggleSwitch value={orientation === "landscape"} onChange={() => {}} />
+            </>
+          ),
+          className: "flex items-center justify-between gap-2",
+          shouldRender: isPaged,
+        },
         {
           key: "full-screen",
           action: () => handleFullWidth(!isFullWidth),
@@ -53,6 +86,8 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
             </>
           ),
           className: "flex items-center justify-between gap-2",
+          // a sheet has the paper's width
+          shouldRender: !isPaged,
         },
         {
           key: "sticky-toolbar",
@@ -108,6 +143,10 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
     [
       handleFullWidth,
       isFullWidth,
+      handlePaged,
+      isPaged,
+      handleOrientation,
+      orientation,
       handleStickyToolbar,
       isStickyToolbarEnabled,
       isContentEditable,
@@ -129,6 +168,8 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
       <PageActions
         extraOptions={EXTRA_MENU_OPTIONS}
         optionsOrder={[
+          "pages",
+          "landscape",
           "full-screen",
           "sticky-toolbar",
           "copy-markdown",
