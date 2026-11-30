@@ -48,8 +48,24 @@ def holds_approver_role(workspace_id, user_id):
     )
 
 
+# a case whose work item or project is gone (deleted, or the project archived): it no longer waits on anyone, so the
+# Approvals lists leave it out (it stays in the database and the export, as history)
+GONE_WORK = (
+    Q(issue__isnull=True)
+    | Q(issue__deleted_at__isnull=False)
+    | Q(project__isnull=True)
+    | Q(project__deleted_at__isnull=False)
+    | Q(project__archived_at__isnull=False)
+)
+
+
+def on_live_work(cases):
+    """The cases whose work item and project still exist."""
+    return cases.exclude(GONE_WORK)
+
+
 def visible_cases(workspace_id, user_id):
-    cases = DelayCase.objects.filter(workspace_id=workspace_id)
+    cases = on_live_work(DelayCase.objects.filter(workspace_id=workspace_id))
     if oversees_everything(workspace_id, user_id):
         return cases
     return cases.filter(
@@ -61,11 +77,13 @@ def visible_cases(workspace_id, user_id):
 
 def waiting_on(workspace_id, user_id):
     """Cases at a step the person may decide now (not the developer's own step)."""
-    return DelayCase.objects.filter(
-        workspace_id=workspace_id,
-        status__in=("pending_lead", "pending_director", "pending_cto", "pending_admin"),
-        current_approver_ids__contains=[str(user_id)],
-    ).exclude(developer_id=user_id)
+    return on_live_work(
+        DelayCase.objects.filter(
+            workspace_id=workspace_id,
+            status__in=("pending_lead", "pending_director", "pending_cto", "pending_admin"),
+            current_approver_ids__contains=[str(user_id)],
+        ).exclude(developer_id=user_id)
+    )
 
 
 def decided_by(workspace_id, user_id):
@@ -74,7 +92,7 @@ def decided_by(workspace_id, user_id):
         actor_id=user_id,
         decision__in=(DelayDecisionKind.APPROVED, DelayDecisionKind.RETURNED, DelayDecisionKind.REJECTED),
     ).values("case_id")
-    return DelayCase.objects.filter(id__in=case_ids)
+    return on_live_work(DelayCase.objects.filter(id__in=case_ids))
 
 
 def pending_changes_for(workspace_id, user_id):

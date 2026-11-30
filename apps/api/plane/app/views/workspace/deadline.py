@@ -74,15 +74,15 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
     def get(self, request, slug):
         workspace = get_object_or_404(Workspace, slug=slug)
         user_id = request.user.id
-        has_cases = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).exists()
+        has_cases = access.on_live_work(DelayCase.objects.filter(workspace=workspace, developer_id=user_id)).exists()
         is_admin = roles.is_workspace_admin(workspace.id, user_id)
         approver = access.holds_approver_role(workspace.id, user_id)
         # the ids too: the app hides a tab's count once its person has seen those items
         waiting_ids = [str(pk) for pk in access.waiting_on(workspace.id, user_id).values_list("id", flat=True)]
         to_justify_ids = [
             str(pk)
-            for pk in DelayCase.objects.filter(
-                workspace=workspace, developer_id=user_id, status="awaiting_justification"
+            for pk in access.on_live_work(
+                DelayCase.objects.filter(workspace=workspace, developer_id=user_id, status="awaiting_justification")
             ).values_list("id", flat=True)
         ]
         # due date changes are part of the cases now (a date is proposed in the justification)
@@ -121,7 +121,9 @@ class DelayCaseListEndpoint(BaseAPIView):
         if tab == "waiting":
             queryset = access.waiting_on(workspace.id, user_id).order_by("step_started_at")
         elif tab == "mine":
-            queryset = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).order_by("-created_at")
+            queryset = access.on_live_work(
+                DelayCase.objects.filter(workspace=workspace, developer_id=user_id)
+            ).order_by("-created_at")
         elif tab == "decided":
             queryset = access.decided_by(workspace.id, user_id).filter(workspace=workspace).order_by("-updated_at")
         elif tab == "all":

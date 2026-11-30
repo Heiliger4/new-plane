@@ -369,6 +369,17 @@ def cancel(case, reason):
     case.save()
 
 
+def cancel_open_cases(cases, reason):
+    """Cancels the open ones among `cases` (their work item or project is gone). Returns how many."""
+    from plane.db.models import OPEN_CASE_STATUSES
+
+    count = 0
+    for case in cases.filter(status__in=OPEN_CASE_STATUSES):
+        cancel(case, reason)
+        count += 1
+    return count
+
+
 def _developer_is_active(case):
     return (
         case.developer_id is not None

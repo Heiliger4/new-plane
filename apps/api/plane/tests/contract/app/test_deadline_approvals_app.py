@@ -526,3 +526,44 @@ class TestAskingForANewDate:
         assert asked.status_code == 201
         # anyone who may see it then gets the case from the overdue banner
         assert client_for(org["lead"]).get(self.url(org, path)).data["open_case_id"] == asked.data["case_id"]
+
+
+@pytest.mark.contract
+class TestCasesOfDeletedWork:
+    def url(self, org, path):
+        return f"/api/workspaces/{org['project'].workspace.slug}/{path}"
+
+    def listed(self, org, user, tab):
+        response = client_for(user).get(self.url(org, f"delay-cases/?tab={tab}"))
+        return [row["id"] for row in response.data["cases"]]
+
+    @pytest.mark.django_db
+    def test_deleting_the_work_item_cancels_its_case_and_takes_it_out_of_approvals(self, org):
+        case = open_case(org)
+        assert str(case.id) in self.listed(org, org["admin"], "all")
+        Issue.objects.get(pk=case.issue_id).delete()
+        case.refresh_from_db()
+        assert case.status == "cancelled"
+        assert str(case.id) not in self.listed(org, org["admin"], "all")
+        assert str(case.id) not in self.listed(org, org["developer"], "mine")
+
+    @pytest.mark.django_db
+    def test_deleting_or_archiving_the_project_cancels_its_cases(self, org):
+        case = open_case(org)
+        project = org["project"]
+        project.archived_at = timezone.now()
+        project.save()
+        case.refresh_from_db()
+        assert case.status == "cancelled"
+        assert case.decisions.last().comment == "The project was archived"
+        assert str(case.id) not in self.listed(org, org["admin"], "all")
+
+    @pytest.mark.django_db
+    def test_work_deleted_without_signals_is_hidden_at_once_and_cancelled_by_the_daily_check(self, org):
+        case = open_case(org)
+        # a bulk delete saves no model, so no signal: the lists leave it out anyway
+        Issue.objects.filter(pk=case.issue_id).update(deleted_at=timezone.now())
+        assert str(case.id) not in self.listed(org, org["admin"], "all")
+        check_workspace(org["setting"])
+        case.refresh_from_db()
+        assert case.status == "cancelled"

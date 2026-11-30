@@ -96,9 +96,10 @@ def check_workspace(setting, on_day=None):
     now = timezone.now()
     for case in DelayCase.objects.filter(
         workspace_id=setting.workspace_id, status__in=OPEN_CASE_STATUSES
-    ).select_related("issue"):
-        if case.issue_id is None or case.issue.deleted_at is not None:
-            cases.cancel(case, "The work item was deleted")
+    ).select_related("issue", "project"):
+        reason = gone_reason(case)
+        if reason:
+            cases.cancel(case, reason)
             counts["cancelled"] += 1
             continue
         result = cases.refresh(case, now=now, setting=setting)
@@ -118,6 +119,17 @@ def check_workspace(setting, on_day=None):
 
         daily_summary(setting.workspace, stale)
     return counts
+
+
+def gone_reason(case):
+    """Why an open case can't go on (its work item or project is gone), or None."""
+    if case.issue_id is None or case.issue.deleted_at is not None:
+        return "The work item was deleted"
+    if case.project_id is None or case.project.deleted_at is not None:
+        return "The project was deleted"
+    if case.project.archived_at is not None:
+        return "The project was archived"
+    return None
 
 
 def daily_check(on_day=None):
