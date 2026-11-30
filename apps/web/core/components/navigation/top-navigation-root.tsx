@@ -61,7 +61,7 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
 
   return (
     <div
-      className={cn("z-[27] flex min-h-10 w-full items-center bg-canvas px-3.5 transition-all duration-300", {
+      className={cn("z-[27] flex min-h-10 w-full items-center gap-2 bg-canvas px-3.5 transition-all duration-300", {
         "px-2": !showLabel,
       })}
     >
@@ -75,7 +75,8 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
         <TopNavPowerK />
       </div>
       {/* Additional Actions */}
-      <div className="flex flex-1 shrink-0 items-center justify-end gap-1">
+      {/* on a phone it takes only its icons' room, so the workspace name keeps the rest */}
+      <div className="flex shrink-0 items-center justify-end gap-1 sm:flex-1">
         <Tooltip tooltipContent={isInboxOpen || isPanelOpen ? "Close inbox" : "Inbox"} position="bottom">
           {isInboxOpen ? (
             // on the full inbox page the icon goes back to where it was opened from
