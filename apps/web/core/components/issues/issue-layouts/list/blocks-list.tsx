@@ -22,6 +22,15 @@ interface Props {
   isEpic?: boolean;
 }
 
+/** The group's work items without the sub-work items whose parent is in the same group (they show under it). */
+export const topLevelIds = (issueIds: string[], issuesMap: TIssueMap) => {
+  const inGroup = new Set(issueIds);
+  return issueIds.filter((issueId) => {
+    const parentId = issuesMap[issueId]?.parent_id;
+    return !parentId || !inGroup.has(parentId);
+  });
+};
+
 export function IssueBlocksList(props: Props) {
   const {
     issueIds,
@@ -38,11 +47,14 @@ export function IssueBlocksList(props: Props) {
     isEpic = false,
   } = props;
 
+  // a sub-work item whose parent is in this group shows once, under its parent (expand the parent to see it), not
+  // also as a row of its own; one whose parent is elsewhere keeps its row
+  const rowIds: string[] = Array.isArray(issueIds) ? topLevelIds(issueIds as string[], issuesMap) : [];
+
   return (
     <div className="relative h-full w-full">
-      {issueIds &&
-        issueIds.length > 0 &&
-        issueIds.map((issueId: string, index: number) => (
+      {rowIds.length > 0 &&
+        rowIds.map((issueId: string, index: number) => (
           <IssueBlockRoot
             key={issueId}
             issueId={issueId}
@@ -56,7 +68,7 @@ export function IssueBlocksList(props: Props) {
             containerRef={containerRef}
             selectionHelpers={selectionHelpers}
             groupId={groupId}
-            isLastChild={index === issueIds.length - 1}
+            isLastChild={index === rowIds.length - 1}
             isDragAllowed={isDragAllowed}
             canDropOverIssue={canDropOverIssue}
             isEpic={isEpic}
