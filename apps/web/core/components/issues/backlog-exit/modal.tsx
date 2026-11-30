@@ -113,6 +113,7 @@ const BacklogExitForm = observer(function BacklogExitForm(props: { request: TBac
               <div className="min-w-0 flex-1">
                 {field === "assignees" ? (
                   <MemberDropdown
+                    anyoneInWorkspace
                     value={assigneeIds}
                     onChange={(value) => setAssigneeIds(value)}
                     projectId={projectId}

@@ -7,6 +7,7 @@ from django.db import IntegrityError
 from rest_framework import serializers
 
 # Module imports
+from plane.utils.assignees import assignable_ids
 from plane.utils.project_roles import default_assignee_ids
 from plane.db.models import (
     Issue,
@@ -19,7 +20,6 @@ from plane.db.models import (
     IssueLink,
     IssueRelation,
     Label,
-    ProjectMember,
     State,
     User,
     EstimatePoint,
@@ -101,14 +101,9 @@ class IssueSerializer(BaseSerializer):
             if not is_valid:
                 raise serializers.ValidationError({"description_binary": "Invalid binary data"})
 
-        # Validate assignees are from project
+        # Anyone in the workspace but guests can be assigned, management included; they join the project if needed
         if data.get("assignees", []):
-            data["assignees"] = ProjectMember.objects.filter(
-                project_id=self.context.get("project_id"),
-                is_active=True,
-                role__gte=15,
-                member_id__in=data["assignees"],
-            ).values_list("member_id", flat=True)
+            data["assignees"] = assignable_ids(self.context.get("project_id"), data["assignees"])
 
         # Validate labels are from project
         if data.get("labels", []):
