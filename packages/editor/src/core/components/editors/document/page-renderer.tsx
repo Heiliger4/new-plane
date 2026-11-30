@@ -77,6 +77,8 @@ export function PageRenderer(props: Props) {
           !!displayConfig.pageLayout && !!displayConfig.pageNumbers,
       })}
       style={sheetStyle(displayConfig)}
+      // the page view numbers the pages from here
+      data-number-start={displayConfig.pageNumbers?.startPage ?? 1}
     >
       {isLoading ? (
         <DocumentContentLoader className={documentLoaderClassName} />

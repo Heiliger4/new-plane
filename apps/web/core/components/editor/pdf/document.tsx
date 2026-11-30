@@ -222,7 +222,7 @@ type Props = {
 
 /** A page's number in its margin, on every PDF page. */
 function PageNumber(props: { numbers: TEditorPageNumbers }) {
-  const { position, align } = props.numbers;
+  const { position, align, startPage = 1 } = props.numbers;
   return (
     <Text
       fixed
@@ -235,7 +235,8 @@ function PageNumber(props: { numbers: TEditorPageNumbers }) {
         fontSize: 9,
         color: "#5f5f5f",
       }}
-      render={({ pageNumber }) => `${pageNumber}`}
+      // numbering starts on `startPage` with 1; the pages before it show none
+      render={({ pageNumber }) => (pageNumber >= startPage ? `${pageNumber - startPage + 1}` : "")}
     />
   );
 }

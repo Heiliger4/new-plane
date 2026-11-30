@@ -436,11 +436,11 @@ div[data-type="horizontalRule"] {
   .editor-container.document-editor
   .ProseMirror
   > :is(.editor-page-gap, .editor-page-break)::before {
-  content: attr(data-page-before);
+  content: attr(data-label-before);
   top: calc(var(--page-rest, 0px) + var(--sheet-margin) / 2);
 }
 #page-content-container .frame-renderer.paged-layout.page-numbers-bottom::after {
-  content: attr(data-pages);
+  content: attr(data-last-label);
   top: auto;
   bottom: calc(var(--sheet-margin) / 2);
   transform: translateY(50%);
@@ -448,7 +448,7 @@ div[data-type="horizontalRule"] {
 
 /* in the header: the sheet shows the first page's number, each gap the number of the page below it */
 #page-content-container .frame-renderer.paged-layout.page-numbers-top::before {
-  content: "1";
+  content: attr(data-first-label);
   top: calc(var(--sheet-margin) / 2);
 }
 #page-content-container
@@ -456,7 +456,7 @@ div[data-type="horizontalRule"] {
   .editor-container.document-editor
   .ProseMirror
   > :is(.editor-page-gap, .editor-page-break)::after {
-  content: attr(data-page-after);
+  content: attr(data-label-after);
   top: calc(var(--page-rest, 0px) + 2 * var(--sheet-margin) + var(--sheet-gap) - var(--sheet-margin) / 2);
 }
 

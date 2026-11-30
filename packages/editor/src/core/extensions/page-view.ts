@@ -92,22 +92,35 @@ const pageEnds = (view: EditorView): TPageEnd[] => {
 };
 
 // the page numbers are part of each key: a page added above renumbers the ones below
-const keyOf = (end: TPageEnd, index: number) =>
-  `${end.last ? "fill" : end.manualSize ? "break" : "gap"}-${end.pos}-${Math.round(end.rest)}-${index + 1}`;
+/**
+ * The number a page shows: numbering starts on page `start` (the sheet's `data-number-start`) with 1, and the pages
+ * before it (a cover, a table of contents) show none.
+ */
+const labelOf = (page: number, start: number) => (page >= start ? `${page - start + 1}` : "");
 
-const gapWidget = (rest: number, className: string, pageBefore: number) => () => {
+const numberStart = (view: EditorView) => {
+  const sheet = (view.dom as HTMLElement).closest<HTMLElement>(SHEET_SELECTOR);
+  const start = parseInt(sheet?.dataset.numberStart ?? "1", 10);
+  return Number.isFinite(start) && start > 0 ? start : 1;
+};
+
+// the numbers are part of each key: a page added above, or another start page, renumbers the ones below
+const keyOf = (end: TPageEnd, index: number, start: number) =>
+  `${end.last ? "fill" : end.manualSize ? "break" : "gap"}-${end.pos}-${Math.round(end.rest)}-${index + 1}-${start}`;
+
+const gapWidget = (rest: number, className: string, pageBefore: number, start: number) => () => {
   const element = document.createElement("div");
   element.className = className;
   element.setAttribute("contenteditable", "false");
   element.setAttribute("aria-hidden", "true");
   element.style.setProperty("--page-rest", `${Math.round(rest)}px`);
-  // the page that ends here and the one after it, for page numbers
-  element.dataset.pageBefore = `${pageBefore}`;
-  element.dataset.pageAfter = `${pageBefore + 1}`;
+  // the numbers of the page that ends here and of the one after it
+  element.dataset.labelBefore = labelOf(pageBefore, start);
+  element.dataset.labelAfter = labelOf(pageBefore + 1, start);
   return element;
 };
 
-const decorationsFor = (view: EditorView, ends: TPageEnd[]) =>
+const decorationsFor = (view: EditorView, ends: TPageEnd[], start: number) =>
   DecorationSet.create(
     view.state.doc,
     // the page that ends here is number index + 1; its gap also holds the next page's top margin
@@ -118,15 +131,16 @@ const decorationsFor = (view: EditorView, ends: TPageEnd[]) =>
             end.pos + end.manualSize,
             {
               style: `--page-rest: ${Math.round(end.rest)}px`,
-              "data-page-before": `${index + 1}`,
-              "data-page-after": `${index + 2}`,
+              "data-label-before": labelOf(index + 1, start),
+              "data-label-after": labelOf(index + 2, start),
             },
-            { key: keyOf(end, index) }
+            { key: keyOf(end, index, start) }
           )
-        : Decoration.widget(end.pos, gapWidget(end.rest, end.last ? LAST_PAGE_CLASS : PAGE_GAP_CLASS, index + 1), {
-            side: end.last ? 1 : -1,
-            key: keyOf(end, index),
-          })
+        : Decoration.widget(
+            end.pos,
+            gapWidget(end.rest, end.last ? LAST_PAGE_CLASS : PAGE_GAP_CLASS, index + 1, start),
+            { side: end.last ? 1 : -1, key: keyOf(end, index, start) }
+          )
     )
   );
 
@@ -160,12 +174,16 @@ export const PageViewExtension = Extension.create({
               .find()
               .map((decoration) => (decoration.spec as { key?: string }).key)
               .join(",");
-            // the sheet knows its page count (for the last page's number)
+            const start = numberStart(view);
+            // the sheet shows the first page's number at its top and the last page's at its bottom
             const sheet = (view.dom as HTMLElement).closest<HTMLElement>(SHEET_SELECTOR);
-            if (sheet) sheet.dataset.pages = `${ends.length}`;
-            if (current === ends.map((end, index) => keyOf(end, index)).join(",")) return;
+            if (sheet) {
+              sheet.dataset.firstLabel = labelOf(1, start);
+              sheet.dataset.lastLabel = labelOf(Math.max(1, ends.length), start);
+            }
+            if (current === ends.map((end, index) => keyOf(end, index, start)).join(",")) return;
             view.dispatch(
-              view.state.tr.setMeta(pageViewKey, decorationsFor(view, ends)).setMeta("addToHistory", false)
+              view.state.tr.setMeta(pageViewKey, decorationsFor(view, ends, start)).setMeta("addToHistory", false)
             );
           };
           const schedule = () => {
@@ -174,6 +192,14 @@ export const PageViewExtension = Extension.create({
           // the content's height changes when it is typed, when images load and when the window is resized
           const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
           observer?.observe(view.dom);
+          // another start page for the numbers renumbers the pages
+          const sheetElement = (view.dom as HTMLElement).closest<HTMLElement>(SHEET_SELECTOR);
+          const attributes =
+            typeof MutationObserver === "undefined" || !sheetElement ? null : new MutationObserver(schedule);
+          attributes?.observe(sheetElement as HTMLElement, {
+            attributes: true,
+            attributeFilter: ["data-number-start"],
+          });
           schedule();
           return {
             update: (updated, previous) => {
@@ -182,6 +208,7 @@ export const PageViewExtension = Extension.create({
             destroy: () => {
               if (frame) cancelAnimationFrame(frame);
               observer?.disconnect();
+              attributes?.disconnect();
             },
           };
         },
