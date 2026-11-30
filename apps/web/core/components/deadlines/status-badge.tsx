@@ -21,7 +21,8 @@ export const waitingOnIds = (delayCase: TDelayCase) => {
 export const CaseStatusBadge = observer(function CaseStatusBadge(props: { delayCase: TDelayCase; compact?: boolean }) {
   const { delayCase, compact = false } = props;
   const ids = waitingOnIds(delayCase);
-  const role = delayCase.step === "developer" ? "Developer" : delayCase.step_label;
+  // the developer shows with their teamspace, the approvers with their role
+  const role = delayCase.step_label || undefined;
   if (ids.length === 0) {
     return (
       <span
@@ -35,7 +36,7 @@ export const CaseStatusBadge = observer(function CaseStatusBadge(props: { delayC
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
       <span className="text-11 whitespace-nowrap text-tertiary">
-        {delayCase.step === "developer" ? "Waiting for" : `Waiting for the ${role.toLowerCase()}`}
+        {delayCase.step === "developer" || !role ? "Waiting for" : `Waiting for the ${role}`}
       </span>
       {shown.map((id) => (
         <PersonChip key={id} memberId={id} subtitle={role} />

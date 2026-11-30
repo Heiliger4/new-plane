@@ -170,7 +170,7 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
         Your decision
         {delayCase.acting_as && (
           <span className="font-normal ml-1 text-tertiary">
-            as {ACTING_AS_LABEL[delayCase.acting_as] ?? delayCase.acting_as}
+            as {delayCase.acting_as_label ?? ACTING_AS_LABEL[delayCase.acting_as] ?? delayCase.acting_as}
           </span>
         )}
       </p>

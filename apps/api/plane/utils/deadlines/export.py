@@ -10,7 +10,6 @@ from django.utils import timezone
 # Module imports
 from plane.db.models import DelayCaseStatus, DelayCategory, DelayDecision
 
-from . import roles
 
 STATUS_LABELS = dict(DelayCaseStatus.choices)
 CATEGORY_LABELS = dict(DelayCategory.choices)
@@ -19,6 +18,7 @@ HISTORY_HEADERS = [
     "Work item",
     "Title",
     "Developer",
+    "Teamspace",
     "Missed deadline",
     "Case status",
     "When",
@@ -34,6 +34,7 @@ CASE_HEADERS = [
     "Work item",
     "Title",
     "Developer",
+    "Teamspace",
     "Missed deadline",
     "Days late",
     "Status",
@@ -52,22 +53,29 @@ def _when(value):
 
 
 def history_rows(cases):
+    from .serialize import developer_teamspace, role_label
+
     decisions = (
         DelayDecision.objects.filter(case__in=cases).select_related("case").order_by("case__created_at", "created_at")
     )
+    teamspaces = {}
     for row in decisions.iterator(chunk_size=500):
         case = row.case
+        if case.id not in teamspaces:
+            teamspaces[case.id] = developer_teamspace(case)
+        teamspace = teamspaces[case.id]
         yield [
             case.issue_identifier,
             case.issue_name,
             case.developer_name,
+            teamspace,
             case.missed_date.isoformat(),
             STATUS_LABELS.get(case.status, case.status),
             _when(row.created_at),
-            roles.ROLE_LABELS.get(row.step, row.step),
+            role_label(case, row.step, teamspace),
             row.get_decision_display(),
             row.actor_name,
-            roles.ROLE_LABELS.get(row.acting_as, row.acting_as),
+            role_label(case, row.acting_as, teamspace),
             row.comment,
             row.justification,
             CATEGORY_LABELS.get(row.category, row.category),
@@ -76,17 +84,20 @@ def history_rows(cases):
 
 def case_rows(cases):
     from .cases import current_step
+    from .serialize import developer_teamspace, role_label
 
     for case in cases.order_by("-created_at"):
         step = current_step(case)
+        teamspace = developer_teamspace(case)
         yield [
             case.issue_identifier,
             case.issue_name,
             case.developer_name,
+            teamspace,
             case.missed_date.isoformat(),
             case.days_late,
             STATUS_LABELS.get(case.status, case.status),
-            roles.ROLE_LABELS.get(step, "") if case.is_open else "",
+            role_label(case, step, teamspace) if case.is_open and step else "",
             CATEGORY_LABELS.get(case.category, case.category),
             case.justification,
             case.return_count,
