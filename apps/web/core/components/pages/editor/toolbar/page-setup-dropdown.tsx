@@ -206,7 +206,7 @@ export function PageSetupDropdown() {
               )}
               {pageNumbers && isPaged && (
                 // numbering starts on this page with 1; the pages before it (a cover, contents) show none
-                <label className="mt-2 flex items-center gap-2 text-12 text-secondary">
+                <label className="mt-2 flex items-center justify-between gap-2 text-12 whitespace-nowrap text-secondary">
                   Start on page
                   <input
                     type="number"
@@ -220,11 +220,6 @@ export function PageSetupDropdown() {
                     className="w-16 rounded-md border border-subtle bg-surface-1 px-2 py-1 text-12 text-primary"
                     aria-label="Page numbering starts on page"
                   />
-                  <span className="text-11 text-tertiary">
-                    {(pageNumbers.startPage ?? 1) > 1
-                      ? `pages 1 to ${(pageNumbers.startPage ?? 1) - 1} have no number`
-                      : "numbered from the first page"}
-                  </span>
                 </label>
               )}
             </div>
