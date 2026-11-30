@@ -89,7 +89,8 @@ export function DeadlineTimeline(props: { decisions: TDelayDecision[]; changes: 
         }
         const { decision } = entry;
         const meta = DECISION_ICON[decision.decision];
-        const role = ACTING_AS_LABEL[decision.acting_as];
+        // the developer shows with their teamspace (from the server), the approvers with their role
+        const role = decision.acting_as_label || ACTING_AS_LABEL[decision.acting_as] || undefined;
         return (
           <li key={`decision-${decision.id}`} className="relative">
             {/* the icon sits on the middle of the first row, whose height the person chip sets */}

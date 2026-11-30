@@ -39,6 +39,40 @@ class WorkspaceDeadlineSetting(BaseModel):
         return f"{self.workspace_id} deadlines {'on' if self.enabled else 'off'}"
 
 
+class DeadlineReportRecipient(BaseModel):
+    """
+    One person's evening report of missed deadlines in a workspace, as admins set it (Settings, Notifications, the
+    "Daily report" chip on their row). A person without a row gets the usual report: their own work items and their
+    people's. Teamspaces whose members all get their report are set on the teamspace (`GlobalTeam.daily_report`).
+    """
+
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="deadline_report_recipients")
+    member = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="deadline_report_settings"
+    )
+    # the usual report: their own work items, and their people's when they lead, direct or are CTO
+    own = models.BooleanField(default=True)
+    # every missed work item in the workspace
+    all_teamspaces = models.BooleanField(default=False)
+    # the missed work items of these teamspaces' people
+    teamspaces = models.ManyToManyField("db.GlobalTeam", blank=True, related_name="deadline_report_recipients")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "member"],
+                condition=Q(deleted_at__isnull=True),
+                name="deadline_report_recipient_unique_member_when_deleted_at_null",
+            )
+        ]
+        verbose_name = "Deadline Report Recipient"
+        verbose_name_plural = "Deadline Report Recipients"
+        db_table = "deadline_report_recipients"
+
+    def __str__(self):
+        return f"{self.member_id} daily report in {self.workspace_id}"
+
+
 class DeadlineChangeStatus(models.TextChoices):
     APPROVED = "approved", "Approved"
     PENDING = "pending", "Pending"

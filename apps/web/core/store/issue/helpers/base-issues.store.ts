@@ -39,6 +39,7 @@ import {
   getSubGroupIssueKeyActions,
 } from "./base-issues-utils";
 import type { IBaseIssueFilterStore } from "./issue-filter-helper.store";
+import { askForBacklogExit, backlogExitMissing } from "@/components/issues/backlog-exit/store";
 
 export type TIssueDisplayFilterOptions = Exclude<TIssueGroupByOptions, null> | "target_date";
 
@@ -578,6 +579,13 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       // If errored out update store again to revert the change
       this.rootIssueStore.issues.updateIssue(issueId, issueBeforeUpdate ?? {});
       this.updateIssueList(issueBeforeUpdate, { ...issueBeforeUpdate, ...data } as TIssue);
+      // leaving Backlog unplanned: the item stays in Backlog and a window asks for its start and due dates and an
+      // assignee, then moves it with them; not an error for the caller (no "update failed" on top of the window)
+      const missing = backlogExitMissing(error);
+      if (missing) {
+        askForBacklogExit({ workspaceSlug, projectId, issueId, data, missing });
+        return;
+      }
       throw error;
     }
   }

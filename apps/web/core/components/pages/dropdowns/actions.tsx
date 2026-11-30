@@ -24,6 +24,8 @@ import type { TPageInstance } from "@/store/pages/base-page";
 export type TPageActions =
   | "full-screen"
   | "sticky-toolbar"
+  | "pages"
+  | "landscape"
   | "copy-markdown"
   | "toggle-lock"
   | "toggle-access"
@@ -49,7 +51,7 @@ export const PageActions = observer(function PageActions(props: Props) {
   const { extraOptions, optionsOrder, page, parentRef, storeType } = props;
   // states
   const [deletePageModal, setDeletePageModal] = useState(false);
-  const [movePageModal, setMovePageModal] = useState(false);
+  const [, setMovePageModal] = useState(false);
   const [shareModal, setShareModal] = useState(false);
   // params
   const { workspaceSlug, projectId } = useParams();

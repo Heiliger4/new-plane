@@ -204,9 +204,12 @@ export const TopNavPowerK = observer(() => {
     <div ref={containerRef} className="relative">
       <div
         // capped by the screen's width, so on a phone it leaves room for the workspace name and the inbox
-        className={cn("relative z-30 flex w-[min(364px,42vw)] items-center transition-all duration-300 ease-in-out", {
-          "w-[min(554px,calc(100vw-1.5rem))]": isOpen,
-        })}
+        className={cn(
+          "relative z-30 flex w-[min(364px,34vw)] items-center transition-all duration-300 ease-in-out sm:w-[min(364px,42vw)]",
+          {
+            "w-[min(554px,calc(100vw-1.5rem))]": isOpen,
+          }
+        )}
       >
         {/* a label: clicking anywhere on the box focuses the search field inside it */}
         <label

@@ -261,6 +261,241 @@ div[data-type="horizontalRule"] {
   }
 }
 
+/*
+ * Pages, like a word processor: a gap between pages, drawn across the whole width, where a page is full (drawn by
+ * the page view) or at a manual page break, named with the page that starts after it. Printing starts a new page at
+ * a manual break and leaves the drawn gaps out.
+ */
+.ProseMirror {
+  counter-reset: editor-page 1;
+}
+
+.editor-page-gap,
+.editor-page-break {
+  counter-increment: editor-page;
+  position: relative;
+  height: 3rem;
+  margin: 1.25rem 0;
+  cursor: default;
+  user-select: none;
+  /* a grey band across the whole width between two white pages, with their edges shadowed, as in Google Docs */
+  background-color: var(--neutral-500, #e8e8e8);
+  border-top: 1px solid var(--border-subtle, #ddd);
+  border-bottom: 1px solid var(--border-subtle, #ddd);
+  box-shadow:
+    0 0 0 100vmax var(--neutral-500, #e8e8e8),
+    inset 0 8px 8px -8px rgba(0, 0, 0, 0.28),
+    inset 0 -8px 8px -8px rgba(0, 0, 0, 0.28);
+  clip-path: inset(0 -100vmax);
+
+  &::after {
+    content: "Page " counter(editor-page);
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    font-weight: 500;
+    color: var(--txt-secondary, rgba(90, 90, 90, 0.95));
+  }
+}
+
+.editor-page-break {
+  &::before {
+    content: "Page break";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0.02em;
+    color: var(--txt-tertiary, rgba(127, 127, 127, 0.9));
+  }
+
+  &.ProseMirror-selectednode {
+    outline: 2px solid var(--txt-accent-primary, #3f76ff);
+    outline-offset: -2px;
+  }
+}
+
+/*
+ * On an A4 sheet (Pages layout) a page's end is drawn as in Google Docs: the rest of the page's bottom margin, a grey
+ * gap across the sheet, and the next page's top margin, with no labels.
+ */
+#page-content-container .frame-renderer.paged-layout .editor-container.document-editor .ProseMirror > .editor-page-gap,
+#page-content-container
+  .frame-renderer.paged-layout
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-break {
+  --sheet-gap: 1.25rem;
+  /* the page's unused height (set by the page view) and its bottom margin, then the next page's top margin */
+  --page-end: calc(var(--page-rest, 0px) + var(--sheet-margin));
+  width: calc(100% + 2 * var(--sheet-margin));
+  max-width: none;
+  height: calc(var(--page-end) + var(--sheet-gap) + var(--sheet-margin));
+  margin: 0 calc(-1 * var(--sheet-margin)) !important;
+  border: 0;
+  clip-path: none;
+  box-shadow: none;
+  background: linear-gradient(
+    to bottom,
+    var(--bg-surface-1) 0,
+    var(--bg-surface-1) var(--page-end),
+    var(--bg-canvas) var(--page-end),
+    var(--bg-canvas) calc(var(--page-end) + var(--sheet-gap)),
+    var(--bg-surface-1) calc(var(--page-end) + var(--sheet-gap))
+  );
+
+  &::before,
+  &::after {
+    content: none;
+  }
+
+  &.ProseMirror-selectednode {
+    outline: 2px solid var(--txt-accent-primary, #3f76ff);
+    outline-offset: -2px;
+  }
+}
+
+/*
+ * Page numbers, as in Google Docs: each page's number in the middle of its top or bottom margin, on the left, in the
+ * centre or on the right. The gaps between pages carry the numbers of the page above and below; the sheet carries
+ * the first page's top and the last page's bottom.
+ */
+#page-content-container .frame-renderer.paged-layout {
+  position: relative;
+}
+
+#page-content-container .frame-renderer.paged-layout.page-numbers::before,
+#page-content-container .frame-renderer.paged-layout.page-numbers::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-gap::before,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-gap::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-break::before,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-break::after {
+  position: absolute;
+  left: var(--sheet-margin);
+  right: var(--sheet-margin);
+  transform: translateY(-50%);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--txt-secondary, rgba(90, 90, 90, 0.95));
+  pointer-events: none;
+}
+
+#page-content-container .frame-renderer.paged-layout.page-numbers-left {
+  --page-number-align: left;
+}
+#page-content-container .frame-renderer.paged-layout.page-numbers-center {
+  --page-number-align: center;
+}
+#page-content-container .frame-renderer.paged-layout.page-numbers-right {
+  --page-number-align: right;
+}
+
+#page-content-container .frame-renderer.paged-layout.page-numbers::before,
+#page-content-container .frame-renderer.paged-layout.page-numbers::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::before,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::after {
+  text-align: var(--page-number-align, right);
+}
+
+/* in the footer: each gap shows the number of the page above it, the sheet the last page's */
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers-bottom
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::before {
+  content: attr(data-label-before);
+  top: calc(var(--page-rest, 0px) + var(--sheet-margin) / 2);
+}
+#page-content-container .frame-renderer.paged-layout.page-numbers-bottom::after {
+  content: attr(data-last-label);
+  top: auto;
+  bottom: calc(var(--sheet-margin) / 2);
+  transform: translateY(50%);
+}
+
+/* in the header: the sheet shows the first page's number, each gap the number of the page below it */
+#page-content-container .frame-renderer.paged-layout.page-numbers-top::before {
+  content: attr(data-first-label);
+  top: calc(var(--sheet-margin) / 2);
+}
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers-top
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::after {
+  content: attr(data-label-after);
+  top: calc(var(--page-rest, 0px) + 2 * var(--sheet-margin) + var(--sheet-gap) - var(--sheet-margin) / 2);
+}
+
+/* the last page filled to its whole height (only on an A4 sheet) */
+.editor-page-fill {
+  display: none;
+}
+
+#page-content-container
+  .frame-renderer.paged-layout
+  .editor-container.document-editor
+  .ProseMirror
+  > .editor-page-fill {
+  display: block;
+  height: var(--page-rest, 0px);
+  margin: 0 !important;
+  pointer-events: none;
+}
+
+@media print {
+  .editor-page-gap,
+  .editor-page-fill {
+    display: none !important;
+  }
+
+  .editor-page-break {
+    break-after: page;
+    height: 0;
+    margin: 0;
+    box-shadow: none;
+    background: none;
+
+    &::before,
+    &::after {
+      content: none;
+    }
+  }
+}
+
 /* Cursor styles for the inline code blocks */
 @keyframes blink {
   49% {

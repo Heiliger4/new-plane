@@ -264,7 +264,8 @@ class AdvanceAnalyticsChartEndpoint(AdvanceAnalyticsBaseView):
         # include the current date at the end
         end_date = timezone.now().date()
         last_month = end_date.replace(day=1)
-        current_month = start_date
+        # months are counted from their 1st (a start on the 29th-31st has no "next month" date in February)
+        current_month = start_date.replace(day=1)
 
         while current_month <= last_month:
             date_str = current_month.strftime("%Y-%m-%d")

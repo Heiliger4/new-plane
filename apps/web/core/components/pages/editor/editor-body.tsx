@@ -25,6 +25,8 @@ import { useMember } from "@/hooks/store/use-member";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUser } from "@/hooks/store/user";
 import { usePageFilters } from "@/hooks/use-page-filters";
+// local
+import { pageSizeOf } from "./page-setup";
 import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
 // plane web imports
 import type { TCustomEventHandlers } from "@/hooks/use-realtime-page-events";
@@ -116,7 +118,7 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
     workspaceSlug,
   });
   // page filters
-  const { fontSize, fontStyle, isFullWidth } = usePageFilters();
+  const { fontSize, fontStyle, isFullWidth, isPaged, orientation, pageSize, pageNumbers } = usePageFilters();
   // translation
   const { t } = useTranslation();
   // derived values
@@ -125,8 +127,11 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
       fontSize,
       fontStyle,
       wideLayout: isFullWidth,
+      pageLayout: isPaged ? orientation : undefined,
+      pageSize: pageSizeOf(pageSize),
+      pageNumbers: pageNumbers ?? undefined,
     }),
-    [fontSize, fontStyle, isFullWidth]
+    [fontSize, fontStyle, isFullWidth, isPaged, orientation, pageSize, pageNumbers]
   );
 
   // Use the new hook to handle page events

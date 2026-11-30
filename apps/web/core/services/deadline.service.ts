@@ -72,6 +72,10 @@ export type TDelayCase = {
   status: TDelayCaseStatus;
   step: TDelayStep | null;
   step_label: string;
+  /** the developer's teamspaces in the work item's project, shown instead of "Developer" */
+  developer_teamspace?: string;
+  /** the role the person decides with, labelled like the history ("Backend Team Lead") */
+  acting_as_label?: string;
   is_open: boolean;
   justification: string;
   category: string;

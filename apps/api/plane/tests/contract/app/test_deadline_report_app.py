@@ -10,6 +10,9 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from plane.db.models import (
+    DeadlineReportRecipient,
+    GlobalTeam,
+    GlobalTeamMember,
     Issue,
     IssueAssignee,
     Notification,
@@ -243,3 +246,121 @@ class TestReportMessages:
         send.assert_called_once()
         text = send.call_args.args[1]
         assert "WAL-1" in text and "WAL-2" in text and "Payment &lt;API&gt;" in text
+
+
+def teamspace(org, name, members, daily_report=False):
+    team = GlobalTeam.objects.create(workspace=org["workspace"], name=name, daily_report=daily_report)
+    for key in members:
+        GlobalTeamMember.objects.create(workspace=org["workspace"], team=team, member=org[key])
+    return team
+
+
+def keys(user):
+    return [row["name"] for row in reports(user).get().data["deadline_report"]["items"]]
+
+
+@pytest.mark.contract
+class TestReportRecipientsAdminsChoose:
+    @pytest.mark.django_db
+    def test_a_teamspace_with_the_report_on_sends_its_peoples_work_items_to_everyone_in_it(self, org):
+        backend = teamspace(org, "Backend", ["dev", "outsider"], daily_report=True)
+        teamspace(org, "Design", ["lead"])
+        item(org, "Payment API")
+        item(org, "Someone else's", assignee=None, creator=org["cto"])
+        send_due_reports(now=at(18))
+        # the outsider leads nobody, but is in Backend, whose developer missed one
+        assert keys(org["outsider"]) == ["Payment API"]
+        assert not reports(org["outsider"]).get().data["deadline_report"]["items"][0]["mine"]
+        # switched off: the outsider hears nothing
+        Notification.objects.all().delete()
+        backend.daily_report = False
+        backend.save()
+        from plane.db.models import WorkspaceDeadlineSetting
+
+        WorkspaceDeadlineSetting.objects.update(report_sent_on=None)
+        send_due_reports(now=at(18))
+        assert not reports(org["outsider"]).exists()
+
+    @pytest.mark.django_db
+    def test_a_person_can_get_chosen_teamspaces_or_every_one(self, org, channels):
+        backend = teamspace(org, "Backend", ["dev"])
+        item(org, "Payment API")
+        item(org, "Nobody's team", assignee=None, creator=org["cto"])
+        chosen = DeadlineReportRecipient.objects.create(workspace=org["workspace"], member=org["outsider"])
+        chosen.teamspaces.set([backend])
+        everything = person(org["workspace"], "ceo")
+        DeadlineReportRecipient.objects.create(workspace=org["workspace"], member=everything, all_teamspaces=True)
+        send_due_reports(now=at(18))
+        assert keys(org["outsider"]) == ["Payment API"]
+        assert sorted(keys(everything)) == ["Nobody's team", "Payment API"]
+        # still one email each
+        receivers = [call.args[0] for call in channels["email"].call_args_list]
+        assert receivers.count(str(everything.id)) == 1
+
+    @pytest.mark.django_db
+    def test_their_own_report_can_be_turned_off(self, org):
+        item(org, "Payment API")
+        DeadlineReportRecipient.objects.create(workspace=org["workspace"], member=org["lead"], own=False)
+        send_due_reports(now=at(18))
+        assert not reports(org["lead"]).exists()
+        assert reports(org["dev"]).exists()
+
+    @pytest.mark.django_db
+    def test_a_work_item_listed_twice_for_someone_appears_once(self, org):
+        teamspace(org, "Backend", ["dev", "lead"], daily_report=True)
+        item(org, "Payment API")
+        send_due_reports(now=at(18))
+        # the lead gets it as the dev's lead and as a Backend member: one row
+        assert keys(org["lead"]) == ["Payment API"]
+
+
+@pytest.mark.contract
+class TestDailyReportSettingsApi:
+    @pytest.mark.django_db
+    def test_admins_set_a_persons_daily_report_and_a_teamspaces_switch(self, session_client, org):
+        backend = teamspace(org, "Backend", ["dev"])
+        url = f"/api/workspaces/{org['workspace'].slug}/notification-settings/"
+        data = session_client.get(url).data
+        row = next(member for member in data["members"] if member["id"] == str(org["outsider"].id))
+        assert row["daily_report"] == {"own": True, "all_teamspaces": False, "teamspace_ids": []}
+        assert {"id": str(backend.id), "name": "Backend"} in data["teamspaces"]
+
+        response = session_client.patch(
+            url,
+            {"daily_report": {"member_id": str(org["outsider"].id), "own": False, "teamspace_ids": [str(backend.id)]}},
+            format="json",
+        )
+        assert response.status_code == 200
+        row = next(member for member in response.data["members"] if member["id"] == str(org["outsider"].id))
+        assert row["daily_report"] == {"own": False, "all_teamspaces": False, "teamspace_ids": [str(backend.id)]}
+
+        # back to the usual: no row kept
+        session_client.patch(
+            url,
+            {"daily_report": {"member_id": str(org["outsider"].id), "own": True, "teamspace_ids": []}},
+            format="json",
+        )
+        assert not DeadlineReportRecipient.objects.filter(member=org["outsider"]).exists()
+
+        bad = session_client.patch(
+            url,
+            {"daily_report": {"member_id": str(org["outsider"].id), "teamspace_ids": [str(uuid4())]}},
+            format="json",
+        )
+        assert bad.status_code == 400
+
+        teams_url = f"/api/workspaces/{org['workspace'].slug}/global-teams/{backend.id}/"
+        assert session_client.patch(teams_url, {"daily_report": True}, format="json").status_code == 200
+        backend.refresh_from_db()
+        assert backend.daily_report is True
+
+    @pytest.mark.django_db
+    def test_members_cant_change_it(self, org):
+        client = APIClient()
+        client.force_authenticate(user=org["dev"])
+        response = client.patch(
+            f"/api/workspaces/{org['workspace'].slug}/notification-settings/",
+            {"daily_report": {"member_id": str(org["dev"].id), "all_teamspaces": True}},
+            format="json",
+        )
+        assert response.status_code == 403

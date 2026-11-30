@@ -14,6 +14,8 @@ type TMemberDropdownProps = {
   optionsClassName?: string;
   projectId?: string;
   renderByDefault?: boolean;
+  /** an assignee picker: the project's members first, then everyone else in the workspace but guests */
+  anyoneInWorkspace?: boolean;
 } & MemberDropdownProps;
 
 export const MemberDropdown = observer(function MemberDropdown(props: TMemberDropdownProps) {
@@ -24,13 +26,21 @@ export const MemberDropdown = observer(function MemberDropdown(props: TMemberDro
   const {
     getUserDetails,
     project: { getProjectMemberIds, fetchProjectMembers },
-    workspace: { workspaceMemberIds },
+    workspace: { workspaceMemberIds, getWorkspaceMemberDetails },
   } = useMember();
 
+  const projectMemberIds = projectId ? getProjectMemberIds(projectId, false) : null;
+  const othersInWorkspace =
+    props.anyoneInWorkspace && projectId
+      ? (workspaceMemberIds ?? []).filter((id) => {
+          const member = getWorkspaceMemberDetails(id);
+          return !!member && member.role >= 15 && member.is_active !== false && !projectMemberIds?.includes(id);
+        })
+      : [];
   const memberIds = propsMemberIds
     ? propsMemberIds
     : projectId
-      ? getProjectMemberIds(projectId, false)
+      ? projectMemberIds && [...projectMemberIds, ...othersInWorkspace]
       : workspaceMemberIds;
 
   const onDropdownOpen = () => {

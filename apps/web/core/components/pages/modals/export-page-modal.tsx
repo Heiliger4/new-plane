@@ -13,6 +13,7 @@ import { CustomSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui"
 import { PDFDocument } from "@/components/editor/pdf";
 // hooks
 import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
+import { usePageFilters } from "@/hooks/use-page-filters";
 
 type Props = {
   editorRef: EditorRefApi | null;
@@ -60,6 +61,10 @@ const PAGE_FORMATS: {
   {
     key: "A2",
     label: "A2",
+  },
+  {
+    key: "A5",
+    label: "A5",
   },
   {
     key: "LETTER",
@@ -114,9 +119,14 @@ export function ExportPageModal(props: Props) {
   const [isExporting, setIsExporting] = useState(false);
   // params
   const { workspaceSlug, projectId } = useParams();
+  // the PDF is laid out like the page: on its paper (A4 unless the page setup chose another), portrait or landscape
+  const { isPaged, orientation, pageSize, pageNumbers } = usePageFilters();
+  const pageDefaults: TFormValues = { ...defaultValues, page_format: isPaged ? pageSize : defaultValues.page_format };
   // form info
   const { control, reset, watch } = useForm<TFormValues>({
-    defaultValues,
+    defaultValues: pageDefaults,
+    values: pageDefaults,
+    resetOptions: { keepDirtyValues: true },
   });
   // parse editor content
   const { replaceCustomComponentsFromHTMLContent, replaceCustomComponentsFromMarkdownContent, embedMarkdownImages } =
@@ -137,7 +147,7 @@ export function ExportPageModal(props: Props) {
   const handleClose = () => {
     onClose();
     setTimeout(() => {
-      reset();
+      reset(pageDefaults);
     }, 300);
   };
 
@@ -149,7 +159,14 @@ export function ExportPageModal(props: Props) {
         noAssets: selectedContentVariety === "no-assets",
       });
 
-      const blob = await pdf(<PDFDocument content={parsedPageContent} pageFormat={selectedPageFormat} />).toBlob();
+      const blob = await pdf(
+        <PDFDocument
+          content={parsedPageContent}
+          pageFormat={selectedPageFormat}
+          orientation={isPaged ? orientation : "portrait"}
+          pageNumbers={isPaged ? pageNumbers : null}
+        />
+      ).toBlob();
       initiateDownload(blob, `${fileName}-${selectedPageFormat.toString().toLowerCase()}.pdf`);
     } catch (error) {
       throw new Error(`Error in exporting as a PDF: ${error}`, { cause: error });

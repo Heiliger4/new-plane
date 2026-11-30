@@ -216,7 +216,7 @@ from .page.base import (
 )
 from .page.version import PageVersionEndpoint
 from .page.document import PageDocumentEndpoint
-from .page.share import ProjectPageShareEndpoint, PublicProjectPageEndpoint
+from .page.share import ProjectPageShareEndpoint, PublicProjectPageAssetEndpoint, PublicProjectPageEndpoint
 
 from .search.base import GlobalSearchEndpoint, SearchEndpoint
 from .search.issue import IssueSearchEndpoint

@@ -7775,6 +7775,34 @@
                 },
                 "description": "Read-only view of a project page published through a public link. No account required."
               }
+            },
+            {
+              "name": "GET /api/public/pages/:token/assets/:asset_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/public/pages/:token/assets/:asset_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "public", "pages", ":token", "assets", ":asset_id", ""],
+                  "variable": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}"
+                    },
+                    {
+                      "key": "asset_id",
+                      "value": "{{assetId}}"
+                    }
+                  ]
+                },
+                "description": "An image of a project page published through a public link (only the page's own images). No account required."
+              }
             }
           ]
         },
@@ -7832,6 +7860,34 @@
                   ]
                 },
                 "description": "Read-only view of a page published through a public link. No Eaglelion account required."
+              }
+            },
+            {
+              "name": "GET /api/public/team-pages/:token/assets/:asset_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/public/team-pages/:token/assets/:asset_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "public", "team-pages", ":token", "assets", ":asset_id", ""],
+                  "variable": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}"
+                    },
+                    {
+                      "key": "asset_id",
+                      "value": "{{assetId}}"
+                    }
+                  ]
+                },
+                "description": "An image of a teamspace page published through a public link (only the page's own images). No account needed."
               }
             }
           ]
@@ -13748,7 +13804,7 @@
                     }
                   ]
                 },
-                "description": "Deadline approvals for the workspace: everyone reads it (the app hides what's off); admins change it."
+                "description": "Deadline approvals for the workspace (always on): everyone reads it; admins set each step's time."
               }
             },
             {
@@ -13776,7 +13832,7 @@
                     }
                   ]
                 },
-                "description": "Deadline approvals for the workspace: everyone reads it (the app hides what's off); admins change it.",
+                "description": "Deadline approvals for the workspace (always on): everyone reads it; admins set each step's time.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",

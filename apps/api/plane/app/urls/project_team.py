@@ -16,6 +16,7 @@ from plane.app.views.project_team import (
     ProjectTeamPageEndpoint,
     ProjectTeamPageShareEndpoint,
     ProjectSharedTeamPagesEndpoint,
+    PublicTeamPageAssetEndpoint,
     PublicTeamPageEndpoint,
 )
 
@@ -61,4 +62,9 @@ urlpatterns = [
         name="project-shared-team-pages",
     ),
     path("public/team-pages/<str:token>/", PublicTeamPageEndpoint.as_view(), name="public-team-page"),
+    path(
+        "public/team-pages/<str:token>/assets/<uuid:asset_id>/",
+        PublicTeamPageAssetEndpoint.as_view(),
+        name="public-team-page-asset",
+    ),
 ]

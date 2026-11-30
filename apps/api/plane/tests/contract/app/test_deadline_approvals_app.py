@@ -408,6 +408,15 @@ class TestApprovalsApi:
             .data
         )
         assert panel["enabled"] and panel["cases"][0]["id"] == str(case.id)
+        # the developer shows with their teamspace, not "Developer"
+        assert panel["cases"][0]["step_label"] == "Backend"
+        assert panel["cases"][0]["developer_teamspace"] == "Backend"
+        # its leads and directors show with the teamspace's name, the CTO by role
+        from plane.utils.deadlines.serialize import role_label
+
+        assert role_label(case, "team_lead") == "Backend Team Lead"
+        assert role_label(case, "director") == "Backend Director"
+        assert role_label(case, "cto") == "CTO"
 
         assert (
             client_for(org["developer"])
@@ -438,6 +447,10 @@ class TestApprovalsApi:
 
         sheets = load_workbook(BytesIO(workbook.content))
         assert sheets.sheetnames == ["Cases", "History"]
+        cases_sheet = sheets["Cases"]
+        header = [cell.value for cell in cases_sheet[1]]
+        row = dict(zip(header, [cell.value for cell in cases_sheet[2]]))
+        assert row["Teamspace"] == "Backend" and row["Waiting on"] == "Backend"
         assert sheets["Cases"]["B2"].value == "Build the wallet"
 
     @pytest.mark.django_db

@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "@plane/constants";
 import useSWR from "swr";
 // components
 import { PublicPageView } from "@/components/pages/share/public-page-view";
@@ -20,6 +21,7 @@ export default function PublicProjectPage({ params }: Route.ComponentProps) {
 
   return (
     <PublicPageView
+      assetSrc={(assetId) => `${API_BASE_URL}/api/public/pages/${token}/assets/${assetId}/`}
       editorId={`public-project-page-${token}`}
       page={page}
       breadcrumbs={[page?.workspace_name, page?.project_name]}

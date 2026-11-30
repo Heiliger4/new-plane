@@ -1,6 +1,7 @@
 """Contract tests for project-scoped teamspaces (docs/features/teamspace)."""
 
 from datetime import timedelta
+import uuid
 from unittest import mock
 from uuid import uuid4
 
@@ -526,6 +527,26 @@ class TestTeamspacePagesSharing:
         public_url = f"/api/public/team-pages/{token}/"
         assert api_client.get(public_url).status_code == 200
         assert api_client.get(public_url).data["name"] == "Notes"
+
+        # its images too, and only its own
+        from plane.db.models import FileAsset, ProjectTeamPage
+
+        shown = FileAsset.objects.create(
+            attributes={"name": "a.png", "type": "image/png"},
+            asset="x/a.png",
+            workspace=workspace,
+            project=project,
+            is_uploaded=True,
+            entity_type=FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+        )
+        ProjectTeamPage.objects.filter(pk=page_id).update(
+            description_html=f'<image-component src="{shown.id}"></image-component>'
+        )
+        with mock.patch(
+            "plane.utils.public_page_assets.S3Storage.generate_presigned_url", return_value="https://files.test/a"
+        ):
+            assert api_client.get(f"{public_url}assets/{shown.id}/")["Location"] == "https://files.test/a"
+            assert api_client.get(f"{public_url}assets/{uuid.uuid4()}/").status_code == 404
 
         # moving off the public tier revokes the link
         client_for(alice).patch(share_url, {"access_level": "teamspace"}, format="json")

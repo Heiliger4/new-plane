@@ -13,6 +13,7 @@ from .user import UserLiteSerializer
 from .state import StateLiteSerializer
 from .project import ProjectLiteSerializer
 from .workspace import WorkspaceLiteSerializer
+from plane.utils.assignees import assignable_ids
 from plane.utils.project_roles import default_assignee_ids
 from plane.db.models import (
     User,
@@ -37,7 +38,6 @@ from plane.db.models import (
     State,
     IssueVersion,
     IssueDescriptionVersion,
-    ProjectMember,
     EstimatePoint,
 )
 from plane.utils.content_validator import (
@@ -147,14 +147,9 @@ class IssueCreateSerializer(BaseSerializer):
             if not is_valid:
                 raise serializers.ValidationError({"description_binary": "Invalid binary data"})
 
-        # Validate assignees are from project
+        # Anyone in the workspace but guests can be assigned, management included; they join the project if needed
         if attrs.get("assignee_ids", []):
-            attrs["assignee_ids"] = ProjectMember.objects.filter(
-                project_id=self.context["project_id"],
-                role__gte=15,
-                is_active=True,
-                member_id__in=attrs["assignee_ids"],
-            ).values_list("member_id", flat=True)
+            attrs["assignee_ids"] = assignable_ids(self.context["project_id"], attrs["assignee_ids"])
 
         # Validate labels are from project
         if attrs.get("label_ids"):

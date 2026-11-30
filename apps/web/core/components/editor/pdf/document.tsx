@@ -1,5 +1,5 @@
 import type { PageProps, Styles } from "@react-pdf/renderer";
-import { Document, Font, Page, StyleSheet } from "@react-pdf/renderer";
+import { Document, Font, Page, StyleSheet, Text } from "@react-pdf/renderer";
 import { Html } from "react-pdf-html";
 // assets
 import interBold from "@/app/assets/fonts/inter/bold.ttf?url";
@@ -12,6 +12,7 @@ import interThin from "@/app/assets/fonts/inter/thin.ttf?url";
 import interUltraBold from "@/app/assets/fonts/inter/ultrabold.ttf?url";
 import interUltraLight from "@/app/assets/fonts/inter/ultralight.ttf?url";
 // plane imports
+import type { TEditorPageNumbers } from "@plane/editor";
 import { convertRemToPixel } from "@plane/utils";
 
 const EDITOR_PDF_FONT_FAMILY_STYLES: Styles = {
@@ -213,22 +214,61 @@ Font.register({
 type Props = {
   content: string;
   pageFormat: PageProps["size"];
+  /** as the page is laid out in the editor */
+  orientation?: PageProps["orientation"];
+  /** each page's number in its top or bottom margin, as in the editor */
+  pageNumbers?: TEditorPageNumbers | null;
+};
+
+/** A page's number in its margin, on every PDF page. */
+function PageNumber(props: { numbers: TEditorPageNumbers }) {
+  const { position, align, startPage = 1 } = props.numbers;
+  return (
+    <Text
+      fixed
+      style={{
+        position: "absolute",
+        [position === "top" ? "top" : "bottom"]: 28,
+        left: 64,
+        right: 64,
+        textAlign: align,
+        fontSize: 9,
+        color: "#5f5f5f",
+      }}
+      // numbering starts on `startPage` with 1; the pages before it show none
+      render={({ pageNumber }) => (pageNumber >= startPage ? `${pageNumber - startPage + 1}` : "")}
+    />
+  );
+}
+
+// a page break in the page (the editor's pageBreak block): what follows starts on a new PDF page
+const PAGE_BREAK = /<div\b[^>]*data-type=["']pageBreak["'][^>]*>\s*<\/div>/gi;
+
+/** The page's HTML cut at its page breaks, one piece per PDF page (empty pieces, e.g. two breaks in a row, kept out). */
+export const splitAtPageBreaks = (content: string) => {
+  const pieces = content.split(PAGE_BREAK).filter((piece) => piece.replace(/<p>\s*<\/p>/g, "").trim() !== "");
+  return (pieces.length > 0 ? pieces : [content]).map((html, index) => ({ id: `page-${index + 1}`, html }));
 };
 
 export function PDFDocument(props: Props) {
-  const { content, pageFormat } = props;
+  const { content, pageFormat, orientation = "portrait", pageNumbers } = props;
 
   return (
     <Document>
-      <Page
-        size={pageFormat}
-        style={{
-          backgroundColor: "#ffffff",
-          padding: 64,
-        }}
-      >
-        <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET}>{content}</Html>
-      </Page>
+      {splitAtPageBreaks(content).map((piece) => (
+        <Page
+          key={piece.id}
+          size={pageFormat}
+          orientation={orientation}
+          style={{
+            backgroundColor: "#ffffff",
+            padding: 64,
+          }}
+        >
+          <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET}>{piece.html}</Html>
+          {pageNumbers && <PageNumber numbers={pageNumbers} />}
+        </Page>
+      ))}
     </Document>
   );
 }

@@ -297,6 +297,55 @@
   }
 }
 
+/*
+ * Pages layout, like Google Docs: the page on a white A4 sheet (794 x 1123 px at 96 dpi, or turned for landscape)
+ * with 1 inch margins, on the grey canvas. The page view draws where each page ends.
+ */
+#page-content-container:has(.frame-renderer.paged-layout) {
+  background-color: var(--bg-canvas);
+}
+
+#page-content-container .frame-renderer.paged-layout {
+  --sheet-width: 794px;
+  --sheet-height: 1123px;
+  --sheet-margin: 96px;
+  --editor-content-width: 100%;
+  box-sizing: border-box;
+  width: min(var(--sheet-width), calc(100% - 2rem));
+  /* the page view fills each page to its height */
+  min-height: 0;
+  margin: 1.5rem auto 3rem;
+  padding: var(--sheet-margin);
+  flex-grow: 0;
+  background-color: var(--bg-surface-1);
+  box-shadow:
+    0 0 0 1px var(--border-subtle),
+    0 1px 3px rgba(0, 0, 0, 0.12);
+
+  &.landscape {
+    --sheet-width: 1123px;
+    --sheet-height: 794px;
+  }
+
+  .editor-container,
+  .document-editor-loader {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  .editor-container.document-editor {
+    padding-bottom: 0;
+  }
+}
+
+/* a narrow window: the sheet keeps its shape with smaller margins */
+@container page-content-container (max-width: 860px) {
+  #page-content-container .frame-renderer.paged-layout {
+    --sheet-margin: 2.5rem;
+    min-height: 0;
+  }
+}
+
 @container page-content-container (max-width: 930px) {
   .page-summary-container {
     display: none;

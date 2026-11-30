@@ -21,6 +21,8 @@ type RichTextEditorWrapperProps = MakeOptional<
   workspaceId: string;
   projectId?: string;
   issueSequenceId?: number;
+  /** where an image's file is read from, when not the workspace's assets (e.g. a page shared by a public link) */
+  assetSrc?: (assetId: string) => string;
 } & (
     | {
         editable: false;
@@ -33,6 +35,13 @@ type RichTextEditorWrapperProps = MakeOptional<
       }
   );
 
+/** The file handler reading images from `assetSrc` instead of the workspace's assets, when it is given. */
+function withAssetSrc(handler: TFileHandler, assetSrc?: (assetId: string) => string): TFileHandler {
+  if (!assetSrc) return handler;
+  const resolve = async (path: string) => (!path ? "" : path.startsWith("http") ? path : assetSrc(path));
+  return { ...handler, getAssetSrc: resolve, getAssetDownloadSrc: resolve };
+}
+
 export const RichTextEditor = forwardRef(function RichTextEditor(
   props: RichTextEditorWrapperProps,
   ref: React.ForwardedRef<EditorRefApi>
@@ -43,6 +52,7 @@ export const RichTextEditor = forwardRef(function RichTextEditor(
     workspaceSlug,
     workspaceId,
     projectId,
+    assetSrc,
     disabledExtensions: additionalDisabledExtensions = [],
     ...rest
   } = props;
@@ -71,13 +81,16 @@ export const RichTextEditor = forwardRef(function RichTextEditor(
       disabledExtensions={[...richTextEditorExtensions.disabled, ...(additionalDisabledExtensions ?? [])]}
       editable={editable}
       flaggedExtensions={richTextEditorExtensions.flagged}
-      fileHandler={getEditorFileHandlers({
-        projectId,
-        uploadFile: editable ? props.uploadFile : async () => "",
-        duplicateFile: editable ? props.duplicateFile : async () => "",
-        workspaceId,
-        workspaceSlug,
-      })}
+      fileHandler={withAssetSrc(
+        getEditorFileHandlers({
+          projectId,
+          uploadFile: editable ? props.uploadFile : async () => "",
+          duplicateFile: editable ? props.duplicateFile : async () => "",
+          workspaceId,
+          workspaceSlug,
+        }),
+        assetSrc
+      )}
       getEditorMetaData={getEditorMetaData}
       mentionHandler={{
         searchCallback: async (query) => {

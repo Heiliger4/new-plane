@@ -7,7 +7,16 @@ import pytest
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from plane.db.models import Page, PageShareMember, Project, ProjectMember, ProjectPage, User, WorkspaceMember
+from plane.db.models import (
+    FileAsset,
+    Page,
+    PageShareMember,
+    Project,
+    ProjectMember,
+    ProjectPage,
+    User,
+    WorkspaceMember,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -119,6 +128,39 @@ class TestProjectPageSharing:
         response = owner.patch(url, {"access_level": "project"}, format="json")
         assert response.data["secret_token"] is None
         assert api_client.get(f"/api/public/pages/{token}/").status_code == status.HTTP_404_NOT_FOUND
+
+    def test_a_public_link_shows_the_pages_own_images_and_nothing_else(self, workspace, setup, api_client):
+        def image(name):
+            return FileAsset.objects.create(
+                attributes={"name": name, "type": "image/png"},
+                asset=f"x/{name}",
+                workspace=workspace,
+                project=setup["project"],
+                is_uploaded=True,
+                entity_type=FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            )
+
+        shown, other = image("shown.png"), image("other.png")
+        page = setup["page"]
+        page.description_html = f'<p>Plan</p><image-component src="{shown.id}"></image-component>'
+        page.save()
+        owner = client_for(setup["owner"])
+        token = owner.patch(
+            share_url(workspace, setup["project"], page), {"access_level": "public"}, format="json"
+        ).data["secret_token"]
+
+        with mock.patch(
+            "plane.utils.public_page_assets.S3Storage.generate_presigned_url", return_value="https://files.test/shown"
+        ):
+            response = api_client.get(f"/api/public/pages/{token}/assets/{shown.id}/")
+            assert response.status_code == status.HTTP_302_FOUND
+            assert response["Location"] == "https://files.test/shown"
+            # an image that isn't in this page, even in the same project, stays private
+            assert api_client.get(f"/api/public/pages/{token}/assets/{other.id}/").status_code == 404
+            # and a bad or turned-off link shows nothing
+            assert api_client.get(f"/api/public/pages/nope/assets/{shown.id}/").status_code == 404
+            owner.patch(share_url(workspace, setup["project"], page), {"access_level": "project"}, format="json")
+            assert api_client.get(f"/api/public/pages/{token}/assets/{shown.id}/").status_code == 404
 
     def test_legacy_access_toggle_clears_invitees_and_link(self, workspace, setup):
         url = share_url(workspace, setup["project"], setup["page"])

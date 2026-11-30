@@ -39,6 +39,7 @@ from drf_spectacular.utils import (
 # Module imports
 from plane.utils.permissions.project_visibility import visible_work_items_q
 from plane.utils.permissions.work_items import can_create_work_items, create_denied_response, is_workspace_admin
+from plane.utils.backlog_exit import backlog_exit_denied
 from plane.utils.work_item_completion import complete_finished_parents, completion_update_denied
 from plane.api.serializers import (
     IssueAttachmentSerializer,
@@ -655,6 +656,10 @@ class IssueDetailAPIEndpoint(BaseAPIView):
                 denied = completion_update_denied(issue, request.data)
                 if denied:
                     return denied
+                # nothing leaves Backlog without its start and due dates and an assignee
+                denied = backlog_exit_denied(issue, request.data)
+                if denied:
+                    return denied
 
                 # Get the current instance of the issue in order to track
                 # changes and dispatch the issue activity
@@ -795,6 +800,10 @@ class IssueDetailAPIEndpoint(BaseAPIView):
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
         # nothing is Done while work under it is open
         denied = completion_update_denied(issue, request.data)
+        if denied:
+            return denied
+        # nothing leaves Backlog without its start and due dates and an assignee
+        denied = backlog_exit_denied(issue, request.data)
         if denied:
             return denied
         project = Project.objects.get(pk=project_id)

@@ -36,6 +36,7 @@ import {
   StatTile,
   errorMessage,
   formatCompletion,
+  MemberPicture,
 } from "./common";
 import type { TDashboardStatFilter } from "./common";
 
@@ -195,7 +196,7 @@ function MemberLine(props: { member: IDashboardTeamspace["members"][number]; isL
           )}
         />
       )}
-      <ButtonAvatars showTooltip={false} userIds={member.member_id} />
+      <MemberPicture memberId={member.member_id} subtitle={member.is_lead ? "Team Lead" : undefined} />
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <span className="truncate text-13 text-primary">{user?.display_name ?? "Member"}</span>
         {member.is_lead && (
@@ -465,7 +466,7 @@ const WorkloadTable = observer(function WorkloadTable(props: {
                           isOpen && "rotate-90"
                         )}
                       />
-                      <ButtonAvatars showTooltip={false} userIds={row.member_id} />
+                      <MemberPicture memberId={row.member_id} subtitle={row.is_lead ? "Team Lead" : undefined} />
                       <span className="text-primary">{user?.display_name ?? "Member"}</span>
                       {row.is_lead && <Pill className="bg-warning-subtle text-warning-primary">Lead</Pill>}
                     </span>
@@ -584,7 +585,11 @@ export const DashboardTeamspaceDetail = observer(function DashboardTeamspaceDeta
             <Crown className="h-3.5 w-3.5 text-warning-primary" />
             {team.lead_ids.length > 0 ? (
               <>
-                <ButtonAvatars showTooltip={false} userIds={team.lead_ids} />
+                <span className="flex -space-x-1">
+                  {team.lead_ids.map((id) => (
+                    <MemberPicture key={id} memberId={id} subtitle="Team Lead" />
+                  ))}
+                </span>
                 {team.lead_ids.map((id) => getUserDetails(id)?.display_name ?? "Lead").join(", ")}
               </>
             ) : (

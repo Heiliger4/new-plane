@@ -28,7 +28,8 @@ function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }
       onClick={onOpen}
       className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-t border-subtle px-4 py-3 text-left first:border-t-0 hover:bg-layer-1"
     >
-      <span className="min-w-0 flex-1">
+      {/* on a phone the title takes the whole row and who it waits for goes under it */}
+      <span className="min-w-0 basis-full sm:flex-1 sm:basis-0">
         <span className="block truncate text-13 font-medium text-primary">
           {delayCase.issue_identifier} · {delayCase.issue_name}
         </span>
@@ -36,7 +37,7 @@ function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }
           {tab === "mine" ? "You" : delayCase.developer_name} missed {formatDate(delayCase.missed_date)} ·{" "}
           {delayCase.days_late} day{delayCase.days_late === 1 ? "" : "s"} late
           {tab === "waiting" && delayCase.acting_as
-            ? ` · you decide as ${ACTING_AS_LABEL[delayCase.acting_as] ?? delayCase.acting_as}`
+            ? ` · you decide as ${delayCase.acting_as_label ?? ACTING_AS_LABEL[delayCase.acting_as] ?? delayCase.acting_as}`
             : ""}
         </span>
       </span>

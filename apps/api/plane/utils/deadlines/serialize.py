@@ -12,16 +12,41 @@ from .cases import current_step
 from .history import serialize_change
 
 
-def serialize_decision(decision):
+def developer_teamspace(case):
+    """The developer's teamspaces in the work item's project, as one label ("Backend, QA"); empty when in none."""
+    if not case.project_id or not case.developer_id:
+        return ""
+    names = sorted({team.name for team in roles.developer_teams(case.project_id, case.developer_id)}, key=str.lower)
+    return ", ".join(names)
+
+
+# roles that belong to the developer's teamspace, so they show with its name ("Backend Team Lead")
+TEAM_ROLES = ("team_lead", "director")
+
+
+def role_label(case, role, teamspace=None):
+    """
+    How a step or a role shows next to a person: the developer by their teamspace ("Backend"), its leads and
+    directors with it ("Backend Team Lead"), everyone else by their role ("CTO").
+    """
+    if role in ("developer", *TEAM_ROLES):
+        teamspace = developer_teamspace(case) if teamspace is None else teamspace
+    if role == "developer":
+        return teamspace
+    label = roles.ROLE_LABELS.get(role, role)
+    return f"{teamspace} {label}" if role in TEAM_ROLES and teamspace else label
+
+
+def serialize_decision(decision, teamspace=None):
     return {
         "id": str(decision.id),
         "step": decision.step,
-        "step_label": roles.ROLE_LABELS.get(decision.step, decision.step),
+        "step_label": role_label(decision.case, decision.step, teamspace),
         "decision": decision.decision,
         "actor_id": str(decision.actor_id) if decision.actor_id else None,
         "actor_name": decision.actor_name,
         "acting_as": decision.acting_as,
-        "acting_as_label": roles.ROLE_LABELS.get(decision.acting_as, decision.acting_as),
+        "acting_as_label": role_label(decision.case, decision.acting_as, teamspace),
         "comment": decision.comment,
         "justification": decision.justification,
         "category": decision.category,
@@ -32,6 +57,7 @@ def serialize_decision(decision):
 
 def serialize_case(case, user=None, with_history=False):
     step = current_step(case)
+    teamspace = developer_teamspace(case)
     data = {
         "id": str(case.id),
         "project_id": str(case.project_id) if case.project_id else None,
@@ -40,10 +66,12 @@ def serialize_case(case, user=None, with_history=False):
         "issue_name": case.issue_name,
         "developer_id": str(case.developer_id) if case.developer_id else None,
         "developer_name": case.developer_name,
+        # shown next to the developer instead of "Developer"
+        "developer_teamspace": teamspace,
         "missed_date": case.missed_date,
         "status": case.status,
         "step": step,
-        "step_label": roles.ROLE_LABELS.get(step, "") if step else "",
+        "step_label": role_label(case, step, teamspace) if step else "",
         "is_open": case.is_open,
         "justification": case.justification,
         "category": case.category,
@@ -61,9 +89,12 @@ def serialize_case(case, user=None, with_history=False):
     }
     if user is not None:
         data.update(case_actions(case, user))
+        if data.get("acting_as"):
+            data["acting_as_label"] = role_label(case, data["acting_as"], teamspace)
     if with_history:
         data["decisions"] = [
-            serialize_decision(decision) for decision in DelayDecision.objects.filter(case=case).order_by("created_at")
+            serialize_decision(decision, teamspace)
+            for decision in DelayDecision.objects.filter(case=case).select_related("case").order_by("created_at")
         ]
         data["deadline_changes"] = (
             [

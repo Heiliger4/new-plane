@@ -1,5 +1,7 @@
 import { lazy, Suspense } from "react";
 import { observer } from "mobx-react";
+// components
+import { BacklogExitModal } from "@/components/issues/backlog-exit/modal";
 
 const ProfileSettingsModal = lazy(() =>
   import("@/components/settings/profile/modal").then((module) => ({
@@ -16,11 +18,13 @@ type TGlobalModalsProps = {
  *
  * This includes:
  * - Profile settings modal
+ * - Planning a work item that leaves Backlog without its dates or an assignee
  */
 export const GlobalModals = observer(function GlobalModals(_props: TGlobalModalsProps) {
   return (
     <Suspense fallback={null}>
       <ProfileSettingsModal />
+      <BacklogExitModal />
     </Suspense>
   );
 });
