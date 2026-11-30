@@ -28,6 +28,7 @@ from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.project_team import get_eligible_member_ids
 from plane.app.views.project_team.helpers import is_project_admin
 from plane.db.models import Page, PageShareMember, ProjectMember
+from plane.utils.public_page_assets import public_page_asset_response
 
 from ..base import BaseAPIView
 
@@ -210,6 +211,22 @@ class ProjectPageShareEndpoint(BaseAPIView):
         return Response(share_details(page), status=status.HTTP_200_OK)
 
 
+def public_project_page(token):
+    """The project page a public link opens, or None when the link was turned off or the page is gone."""
+    return (
+        Page.objects.filter(
+            share_token=token,
+            access=Page.PUBLIC_ACCESS,
+            archived_at__isnull=True,
+            project_pages__deleted_at__isnull=True,
+            project_pages__project__archived_at__isnull=True,
+            project_pages__project__deleted_at__isnull=True,
+        )
+        .select_related("workspace")
+        .first()
+    )
+
+
 class PublicProjectPageEndpoint(BaseAPIView):
     """Read-only view of a project page published through a public link. No account required."""
 
@@ -217,18 +234,7 @@ class PublicProjectPageEndpoint(BaseAPIView):
     authentication_classes = []
 
     def get(self, request, token):
-        page = (
-            Page.objects.filter(
-                share_token=token,
-                access=Page.PUBLIC_ACCESS,
-                archived_at__isnull=True,
-                project_pages__deleted_at__isnull=True,
-                project_pages__project__archived_at__isnull=True,
-                project_pages__project__deleted_at__isnull=True,
-            )
-            .select_related("workspace")
-            .first()
-        )
+        page = public_project_page(token)
         if page is None:
             return Response({"error": "Page not found."}, status=status.HTTP_404_NOT_FOUND)
         project = page.projects.filter(archived_at__isnull=True).first()
@@ -243,3 +249,16 @@ class PublicProjectPageEndpoint(BaseAPIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class PublicProjectPageAssetEndpoint(BaseAPIView):
+    """An image of a project page published through a public link (only the page's own images). No account required."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, token, asset_id):
+        page = public_project_page(token)
+        if page is None:
+            return Response({"error": "Page not found."}, status=status.HTTP_404_NOT_FOUND)
+        return public_page_asset_response(request, page.workspace_id, page.description_html, asset_id)

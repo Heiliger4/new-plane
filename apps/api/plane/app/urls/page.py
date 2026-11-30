@@ -8,6 +8,7 @@ from plane.app.views import (
     PageVersionEndpoint,
     PageDuplicateEndpoint,
     ProjectPageShareEndpoint,
+    PublicProjectPageAssetEndpoint,
     PublicProjectPageEndpoint,
     PageDocumentEndpoint,
 )
@@ -70,6 +71,11 @@ urlpatterns = [
         name="page-documents",
     ),
     path("public/pages/<str:token>/", PublicProjectPageEndpoint.as_view(), name="public-project-page"),
+    path(
+        "public/pages/<str:token>/assets/<uuid:asset_id>/",
+        PublicProjectPageAssetEndpoint.as_view(),
+        name="public-project-page-asset",
+    ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/description/",
         PagesDescriptionViewSet.as_view({"get": "retrieve", "patch": "partial_update"}),

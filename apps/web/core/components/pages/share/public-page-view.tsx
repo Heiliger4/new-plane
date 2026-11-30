@@ -20,11 +20,13 @@ type Props = {
   /** where the page lives, e.g. workspace, project and teamspace names */
   breadcrumbs: (string | null | undefined)[];
   hasError: boolean;
+  /** the address of one of the page's images, read through the share link */
+  assetSrc: (assetId: string) => string;
 };
 
 /** Read-only page opened through a public share link. */
 export function PublicPageView(props: Props) {
-  const { editorId, page, breadcrumbs, hasError } = props;
+  const { editorId, page, breadcrumbs, hasError, assetSrc } = props;
 
   if (hasError)
     return (
@@ -60,7 +62,7 @@ export function PublicPageView(props: Props) {
               initialValue={page.description_html || "<p></p>"}
               workspaceSlug=""
               workspaceId=""
-              disabledExtensions={["image"]}
+              assetSrc={assetSrc}
               containerClassName="pl-0"
             />
           </>

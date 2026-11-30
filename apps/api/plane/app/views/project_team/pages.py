@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.project_team import ProjectTeamPageSerializer, ProjectTeamPageShareSerializer
 from plane.db.models import ProjectTeamMember, ProjectTeamPage, ProjectTeamPageAccess, ProjectTeamPageMember
+from plane.utils.public_page_assets import public_page_asset_response
 
 from .. import BaseAPIView
 from .helpers import (
@@ -250,6 +251,18 @@ class ProjectSharedTeamPagesEndpoint(BaseAPIView):
         return Response(data, status=status.HTTP_200_OK)
 
 
+def public_team_page(token):
+    """The teamspace page a public link opens (404 when the link was turned off or the page is gone)."""
+    return get_object_or_404(
+        ProjectTeamPage.objects.select_related("team", "project", "workspace"),
+        secret_token=token,
+        access_level=Access.PUBLIC,
+        team__deleted_at__isnull=True,
+        project__archived_at__isnull=True,
+        project__deleted_at__isnull=True,
+    )
+
+
 class PublicTeamPageEndpoint(BaseAPIView):
     """Read-only view of a page published through a public link. No Eaglelion account required."""
 
@@ -257,14 +270,7 @@ class PublicTeamPageEndpoint(BaseAPIView):
     authentication_classes = []
 
     def get(self, request, token):
-        page = get_object_or_404(
-            ProjectTeamPage.objects.select_related("team", "project", "workspace"),
-            secret_token=token,
-            access_level=Access.PUBLIC,
-            team__deleted_at__isnull=True,
-            project__archived_at__isnull=True,
-            project__deleted_at__isnull=True,
-        )
+        page = public_team_page(token)
         return Response(
             {
                 "name": page.name,
@@ -277,3 +283,14 @@ class PublicTeamPageEndpoint(BaseAPIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class PublicTeamPageAssetEndpoint(BaseAPIView):
+    """An image of a teamspace page published through a public link (only the page's own images). No account needed."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, token, asset_id):
+        page = public_team_page(token)
+        return public_page_asset_response(request, page.workspace_id, page.description_html, asset_id)

@@ -13,5 +13,6 @@ from .pages import (
     ProjectTeamPageEndpoint,
     ProjectTeamPageShareEndpoint,
     ProjectSharedTeamPagesEndpoint,
+    PublicTeamPageAssetEndpoint,
     PublicTeamPageEndpoint,
 )

@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "@plane/constants";
 import { observer } from "mobx-react";
 import useSWR from "swr";
 // components
@@ -17,6 +18,7 @@ function PublicTeamPage({ params }: Route.ComponentProps) {
 
   return (
     <PublicPageView
+      assetSrc={(assetId) => `${API_BASE_URL}/api/public/team-pages/${token}/assets/${assetId}/`}
       editorId={`public-team-page-${token}`}
       page={page}
       breadcrumbs={[page?.workspace_name, page?.project_name, page?.team_name]}
