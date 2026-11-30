@@ -168,6 +168,10 @@ export type TDeadlineMetrics = {
     member_ids?: string[];
     levels: number;
     categories: { key: string; label: string; count: number; member_ids: string[] }[];
+    /** each person's teamspaces, shown instead of "Developer" */
+    teamspaces?: Record<string, string[]>;
+    /** the teamspaces each team lead leads ("Backend Team Lead") */
+    led_teamspaces?: Record<string, string[]>;
   };
 };
 

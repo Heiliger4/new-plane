@@ -15,6 +15,7 @@ from plane.db.models import (
     DelayCase,
     DelayDecision,
     DelayDecisionKind,
+    GlobalTeamMember,
     Issue,
     IssueAssignee,
     OPEN_CASE_STATUSES,
@@ -247,6 +248,18 @@ def organization_overview(workspace_id):
         if user_id
     } & members
     developers = plain_members - directors - ctos - leads
+    # what the lists show next to people instead of "Developer" and "Team Lead": the teamspaces they are in, and the
+    # teamspaces they lead ("Backend Team Lead")
+    teamspaces = defaultdict(set)
+    for member_id, name in GlobalTeamMember.objects.filter(
+        workspace_id=workspace_id, team__deleted_at__isnull=True
+    ).values_list("member_id", "team__name"):
+        teamspaces[str(member_id)].add(name)
+    led = defaultdict(set)
+    for lead_id, name, global_name in ProjectTeam.objects.filter(
+        workspace_id=workspace_id, deleted_at__isnull=True, leads__isnull=False
+    ).values_list("leads", "name", "global_team__name"):
+        led[str(lead_id)].add(global_name or name)
     levels = [
         {"key": "directors", "label": "Directors", "member_ids": sorted(directors)},
         {"key": "ctos", "label": "Chiefs / CTOs", "member_ids": sorted(ctos)},
@@ -258,4 +271,6 @@ def organization_overview(workspace_id):
         "member_ids": sorted(members),
         "levels": len(levels),
         "categories": [{**level, "count": len(level["member_ids"])} for level in levels],
+        "teamspaces": {member_id: sorted(names, key=str.lower) for member_id, names in teamspaces.items()},
+        "led_teamspaces": {member_id: sorted(names, key=str.lower) for member_id, names in led.items()},
     }

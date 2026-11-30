@@ -437,6 +437,8 @@ class TestApprovalsApi:
         metrics = admin.get(self.url(org, "deadline-metrics/")).data
         assert metrics["metrics"]["cases_by_step"] == {"awaiting_justification": 1}
         assert metrics["organization"]["levels"] == 4
+        # the lists show a team lead with the teamspace they lead, not just "Team Lead"
+        assert metrics["organization"]["led_teamspaces"][str(org["lead"].id)] == ["Backend"]
         export = admin.get(self.url(org, "delay-cases/export/"))
         assert export.status_code == 200 and b"Build the wallet" in export.content
         workbook = admin.get(self.url(org, "delay-cases/export/?file=xlsx"))
