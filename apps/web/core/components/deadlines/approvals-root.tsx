@@ -3,7 +3,17 @@ import { observer } from "mobx-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { sortBy } from "lodash-es";
 import useSWR from "swr";
-import { CalendarClock, ClipboardCheck, Download, FileSpreadsheet, Inbox, ListChecks, UserRound } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Download,
+  FileSpreadsheet,
+  Inbox,
+  ListChecks,
+  UserRound,
+} from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import { Logo } from "@plane/propel/emoji-icon-picker";
@@ -14,7 +24,7 @@ import { cn } from "@plane/utils";
 import { useAppRouter } from "@/hooks/use-app-router";
 import { useProject } from "@/hooks/store/use-project";
 // services
-import type { TApprovalsTab, TDelayCase } from "@/services/deadline.service";
+import type { TApprovalsTab, TDelayCase, TDelayCasePage } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
 // local
 import { DelayCaseModal } from "./case-view";
@@ -55,6 +65,9 @@ function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }
   );
 }
 
+// cases per page in each tab
+const CASES_PER_PAGE = 25;
+
 /**
  * Approvals: one page for everyone, showing what waits on you for every role you hold (team lead, director, CTO,
  * admin), your own delays to justify, your past decisions and all cases (admins, directors, CTOs).
@@ -75,6 +88,8 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const [dateRanges, setDateRanges] = useState<Record<string, { from: string; to: string }>>({});
   // one project's cases, per tab ("" for every project)
   const [projectFilters, setProjectFilters] = useState<Record<string, string>>({});
+  // the page shown, per tab and filters
+  const [pages, setPages] = useState<Record<string, number>>({});
   const { workspaceProjectIds, getProjectById } = useProject();
   const projectOptions = sortBy(
     (workspaceProjectIds ?? []).flatMap((id) => {
@@ -117,20 +132,26 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const dateRange = dateRanges[tab] ?? { from: "", to: "" };
   const projectFilter = projectFilters[tab] ?? "";
   const selectedProject = projectOptions.find((project) => project.id === projectFilter);
-  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${projectFilter}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
+  // the tab with its filters: each keeps its own page, so changing a filter starts again at page 1
+  const filterKey = `${tab}_${projectFilter}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
+  const page = pages[filterKey] ?? 1;
+  const listKey = `APPROVALS_LIST_${workspaceSlug}_${filterKey}_${page}`;
   const {
     data: list,
     isLoading,
     mutate,
-  } = useSWR(listKey, async (): Promise<{ cases: TDelayCase[] }> => {
-    const filters: Record<string, string> = {};
-    if (hasStatusFilter && statusFilter !== "any") filters.status = statusFilter;
-    if (hasStatusFilter && dateRange.from) filters.from = dateRange.from;
-    if (hasStatusFilter && dateRange.to) filters.to = dateRange.to;
-    if (projectFilter) filters.project_id = projectFilter;
-    const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
-    return { cases };
-  });
+  } = useSWR(
+    listKey,
+    async (): Promise<TDelayCasePage> => {
+      const filters: Record<string, string> = { page: String(page), per_page: String(CASES_PER_PAGE) };
+      if (hasStatusFilter && statusFilter !== "any") filters.status = statusFilter;
+      if (hasStatusFilter && dateRange.from) filters.from = dateRange.from;
+      if (hasStatusFilter && dateRange.to) filters.to = dateRange.to;
+      if (projectFilter) filters.project_id = projectFilter;
+      return deadlineService.listCases(workspaceSlug, tab, filters);
+    },
+    { keepPreviousData: true }
+  );
 
   if (!summaryLoading && summary && !summary.show) {
     return (
@@ -308,6 +329,37 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           ))
         )}
       </div>
+      {list && list.pages > 1 && (
+        <nav className="flex items-center justify-between text-12 text-tertiary" aria-label="Cases pages">
+          <span>
+            {(list.page - 1) * list.per_page + 1}–{Math.min(list.page * list.per_page, list.total)} of {list.total}{" "}
+            cases
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              prependIcon={<ChevronLeft className="size-3.5" />}
+              disabled={list.page <= 1}
+              onClick={() => setPages({ ...pages, [filterKey]: list.page - 1 })}
+            >
+              Previous
+            </Button>
+            <span>
+              Page {list.page} of {list.pages}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              appendIcon={<ChevronRight className="size-3.5" />}
+              disabled={list.page >= list.pages}
+              onClick={() => setPages({ ...pages, [filterKey]: list.page + 1 })}
+            >
+              Next
+            </Button>
+          </div>
+        </nav>
+      )}
       <DelayCaseModal
         workspaceSlug={workspaceSlug}
         caseId={caseId}

@@ -583,3 +583,19 @@ class TestCaseListByProject:
             mine = client.get(base, {"tab": tab, "project_id": str(org["project"].id)}).data["cases"]
             assert [row["id"] for row in mine] == [str(case.id)]
             assert client.get(base, {"tab": tab, "project_id": str(other.id)}).data["cases"] == []
+
+    @pytest.mark.django_db
+    def test_the_list_comes_a_page_at_a_time(self, org):
+        for _ in range(3):
+            open_case(org)
+        base = f"/api/workspaces/{org['project'].workspace.slug}/delay-cases/"
+        client = client_for(org["admin"])
+        first = client.get(base, {"tab": "all", "status": "any", "per_page": 2}).data
+        assert (first["total"], first["pages"], first["page"], len(first["cases"])) == (3, 2, 1, 2)
+        second = client.get(base, {"tab": "all", "status": "any", "per_page": 2, "page": 2}).data
+        assert len(second["cases"]) == 1
+        # no case shows on two pages
+        assert not {row["id"] for row in first["cases"]} & {row["id"] for row in second["cases"]}
+        # a page past the end shows the last one, and nonsense falls back to the defaults
+        assert client.get(base, {"tab": "all", "per_page": 2, "page": 9}).data["page"] == 2
+        assert client.get(base, {"tab": "all", "per_page": "x", "page": "-1"}).data["per_page"] == 25

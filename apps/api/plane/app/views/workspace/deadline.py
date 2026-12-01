@@ -34,6 +34,9 @@ from .. import BaseAPIView
 
 MEMBERS = [ROLE.ADMIN, ROLE.MEMBER]
 PAGE_SIZE = 200
+# the Approvals list comes a page at a time
+CASES_PER_PAGE = 25
+MAX_CASES_PER_PAGE = 100
 
 
 def _setting_data(setting):
@@ -146,8 +149,27 @@ class DelayCaseListEndpoint(BaseAPIView):
             value = history._as_date(params.get(field)) if params.get(field) else None
             if value is not None:
                 queryset = queryset.filter(**{lookup: value})
-        rows = [serialize_case(case, request.user) for case in queryset[:PAGE_SIZE]]
-        return Response({"cases": rows}, status=status.HTTP_200_OK)
+        per_page = _positive_int(params.get("per_page"), CASES_PER_PAGE, MAX_CASES_PER_PAGE)
+        total = queryset.count()
+        pages = max(1, -(-total // per_page))
+        # a page past the end (the list shrank since) shows the last one
+        page = min(_positive_int(params.get("page"), 1), pages)
+        start = (page - 1) * per_page
+        rows = [serialize_case(case, request.user) for case in queryset[start : start + per_page]]
+        return Response(
+            {"cases": rows, "total": total, "page": page, "per_page": per_page, "pages": pages},
+            status=status.HTTP_200_OK,
+        )
+
+
+def _positive_int(value, default, maximum=None):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    if number < 1:
+        return default
+    return min(number, maximum) if maximum else number
 
 
 def _visible_case(workspace, user, case_id):
