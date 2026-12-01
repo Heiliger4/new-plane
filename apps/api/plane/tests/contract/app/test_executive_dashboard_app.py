@@ -749,6 +749,22 @@ class TestPortfolioOverview:
         assert set(data["waiting"]) == {"approvals", "invites"}
 
     @pytest.mark.django_db
+    def test_teamspaces_list_their_people_and_leads(self, session_client, workspace, project, people):
+        from plane.db.models import GlobalTeamMember
+
+        backend = GlobalTeam.objects.create(workspace=workspace, name="Backend")
+        design = GlobalTeam.objects.create(workspace=workspace, name="Design")
+        for key in ("dev", "lead"):
+            GlobalTeamMember.objects.create(workspace=workspace, team=backend, member=people[key])
+        team = ProjectTeam.objects.create(project=project, name="Backend", global_team=backend)
+        team.leads.add(people["lead"])
+
+        rows = {row["name"]: row for row in session_client.get(url(workspace, "dashboard/overview/")).data["teamspaces"]}
+        assert (rows["Backend"]["people"], rows["Backend"]["leads"]) == (2, 1)
+        assert (rows["Design"]["people"], rows["Design"]["leads"]) == (0, 0)
+        assert rows["Backend"]["id"] == str(backend.id)
+
+    @pytest.mark.django_db
     def test_it_needs_the_dashboard_permission(self, workspace, project, people):
         grant(workspace, "member", [])
         response = client_for(people["dev"]).get(url(workspace, "dashboard/overview/"))

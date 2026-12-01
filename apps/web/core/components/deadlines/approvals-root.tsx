@@ -6,7 +6,9 @@ import useSWR from "swr";
 import { CalendarClock, ClipboardCheck, Download, FileSpreadsheet, Inbox, ListChecks, UserRound } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
-import { Loader } from "@plane/ui";
+import { Logo } from "@plane/propel/emoji-icon-picker";
+import { ChevronDownIcon, ProjectIcon } from "@plane/propel/icons";
+import { CustomSearchSelect, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
@@ -77,7 +79,9 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const projectOptions = sortBy(
     (workspaceProjectIds ?? []).flatMap((id) => {
       const project = getProjectById(id);
-      return project && !project.archived_at ? [{ id: project.id, name: project.name }] : [];
+      return project && !project.archived_at
+        ? [{ id: project.id, name: project.name, identifier: project.identifier, logo_props: project.logo_props }]
+        : [];
     }),
     (project) => project.name.toLowerCase()
   );
@@ -112,6 +116,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const statusFilter = statusFilters[tab] ?? "any";
   const dateRange = dateRanges[tab] ?? { from: "", to: "" };
   const projectFilter = projectFilters[tab] ?? "";
+  const selectedProject = projectOptions.find((project) => project.id === projectFilter);
   const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${projectFilter}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
   const {
     data: list,
@@ -205,22 +210,51 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
             </button>
           ))}
           <span className="mx-1 h-5 w-px bg-layer-3" />
-          <select
-            aria-label="Project"
+          <CustomSearchSelect
             value={projectFilter}
-            onChange={(event) => setProjectFilters({ ...projectFilters, [tab]: event.target.value })}
-            className={cn(
-              "max-w-48 rounded-md border bg-surface-1 px-2 py-1 text-12",
-              projectFilter ? "border-accent-strong text-accent-primary" : "border-subtle text-primary"
-            )}
-          >
-            <option value="">All projects</option>
-            {projectOptions.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
+            onChange={(value: string) => setProjectFilters({ ...projectFilters, [tab]: value })}
+            options={[
+              {
+                value: "",
+                query: "All projects",
+                content: <span className="text-secondary">All projects</span>,
+              },
+              ...projectOptions.map((project) => ({
+                value: project.id,
+                query: `${project.name} ${project.identifier}`,
+                content: (
+                  <span className="flex min-w-0 items-center gap-2">
+                    {project.logo_props ? (
+                      <Logo logo={project.logo_props} size={14} />
+                    ) : (
+                      <ProjectIcon className="size-3.5" />
+                    )}
+                    <span className="truncate">{project.name}</span>
+                  </span>
+                ),
+              })),
+            ]}
+            maxHeight="md"
+            optionsClassName="w-56"
+            customButtonClassName="border-none p-0 bg-transparent hover:bg-transparent w-auto h-auto"
+            customButton={
+              <span
+                aria-label="Project"
+                className={cn(
+                  "flex max-w-48 items-center gap-1.5 rounded-md border px-2 py-1 text-12",
+                  selectedProject ? "border-accent-strong text-accent-primary" : "border-subtle text-primary"
+                )}
+              >
+                {selectedProject?.logo_props ? (
+                  <Logo logo={selectedProject.logo_props} size={12} />
+                ) : (
+                  <ProjectIcon className="size-3 flex-shrink-0" />
+                )}
+                <span className="truncate">{selectedProject?.name ?? "All projects"}</span>
+                <ChevronDownIcon className="size-3 flex-shrink-0" aria-hidden="true" />
+              </span>
+            }
+          />
           <span className="mx-1 h-5 w-px bg-layer-3" />
           <span className="text-12 text-tertiary">Missed between</span>
           {(["from", "to"] as const).map((edge) => (

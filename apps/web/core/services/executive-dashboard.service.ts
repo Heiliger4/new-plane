@@ -65,6 +65,8 @@ export type TPortfolioOverview = {
     team_leads: number;
   };
   waiting: { approvals: number; invites: number };
+  /** each teamspace's people and how many of them lead, biggest first */
+  teamspaces?: { id: string; name: string; people: number; leads: number }[];
 };
 
 /** Executive Dashboard data; every call needs the "View Executive Dashboard" permission. */

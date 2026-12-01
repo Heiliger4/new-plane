@@ -116,6 +116,25 @@ def _people(workspace, project_ids):
     }
 
 
+def _teamspaces(workspace):
+    """Each teamspace's people and its leads (the leads of its project teamspaces), biggest first."""
+    from plane.db.models import GlobalTeam, GlobalTeamMember
+
+    members = defaultdict(set)
+    for team_id, member_id in GlobalTeamMember.objects.filter(workspace=workspace).values_list("team_id", "member_id"):
+        members[team_id].add(member_id)
+    leads = defaultdict(set)
+    for team_id, lead_id in ProjectTeam.objects.filter(
+        workspace=workspace, global_team__isnull=False, leads__isnull=False
+    ).values_list("global_team_id", "leads"):
+        leads[team_id].add(lead_id)
+    rows = [
+        {"id": str(team.id), "name": team.name, "people": len(members[team.id]), "leads": len(leads[team.id])}
+        for team in GlobalTeam.objects.filter(workspace=workspace)
+    ]
+    return sorted(rows, key=lambda row: (-row["people"], row["name"].lower()))
+
+
 def _waiting(user, workspace):
     """What waits on the person: delay cases to decide, and (for admins) workspace invites not answered yet."""
     from plane.utils.deadlines import access
@@ -169,5 +188,6 @@ def portfolio_overview(user, workspace):
         "overdue": {"total": overdue["total"], "buckets": overdue["buckets"]},
         "on_hold": {"total": on_hold["total"], "counts": on_hold["counts"]},
         "people": _people(workspace, project_ids),
+        "teamspaces": _teamspaces(workspace),
         "waiting": _waiting(user, workspace),
     }

@@ -54,11 +54,12 @@ export function Highlights(props: { data: TPortfolioOverview; actions: TPortfoli
   const staffedRank = staffed ? bySize.indexOf(staffed) : -1;
   const staffedDelivered = staffed ? percent(staffed.completed, staffed.total) : 0;
 
-  // 3. how many lead the developers
+  // 3. how many lead, teamspace by teamspace
   const leads = people.team_leads;
-  const developers = people.developers;
-  const perLead = leads > 0 ? Math.round(developers / leads) : 0;
-  const peopleMax = Math.max(developers, leads, 1);
+  const teams = data.teamspaces ?? [];
+  const shownTeams = teams.slice(0, 5);
+  const teamMax = Math.max(...shownTeams.map((team) => team.people), 1);
+  const leaderless = teams.filter((team) => team.leads === 0 && team.people > 0).length;
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -132,31 +133,40 @@ export function Highlights(props: { data: TPortfolioOverview; actions: TPortfoli
 
       <InsightCard
         icon={UserRound}
-        title={`${plural(leads, "team lead")} for ${plural(developers, "developer")}`}
+        title={`${plural(leads, "team lead")} across ${plural(teams.length, "teamspace")}`}
         action={{ label: "View people", onClick: actions.openPeople }}
       >
+        {/* each teamspace's people, with how many of them lead */}
         <div className="space-y-2 text-12">
-          {[
-            { label: `Developers ${developers}`, value: developers, color: "var(--pd-ink)" },
-            { label: `Team leads ${leads}`, value: leads, color: "var(--pd-brand)" },
-          ].map((row) => (
-            <div key={row.label} className="flex items-center gap-3">
-              <span className="pd-muted w-28 flex-shrink-0">{row.label}</span>
+          {shownTeams.map((team) => (
+            <div key={team.id} className="flex items-center gap-3">
+              <span className="pd-muted w-24 flex-shrink-0 truncate" title={team.name}>
+                {team.name}
+              </span>
               <span className="h-1.5 flex-1">
                 <span
                   className="block h-full rounded-full"
-                  style={{ width: `${Math.max(1, (row.value / peopleMax) * 100)}%`, backgroundColor: row.color }}
+                  style={{
+                    width: `${Math.max(2, (team.people / teamMax) * 100)}%`,
+                    backgroundColor: team.leads > 0 ? "var(--pd-ink)" : "var(--pd-brand)",
+                  }}
                 />
+              </span>
+              <span className="pd-faint w-20 flex-shrink-0 text-right whitespace-nowrap">
+                {team.people} · {plural(team.leads, "lead")}
               </span>
             </div>
           ))}
+          {teams.length > shownTeams.length && (
+            <p className="pd-faint">and {plural(teams.length - shownTeams.length, "more teamspace")}</p>
+          )}
         </div>
         <p className="pd-muted mt-4 text-14 leading-6">
-          {leads === 0
-            ? "No team has a lead yet. "
-            : developers >= leads
-              ? `One lead per ${plural(perLead, "developer")}. `
-              : `More leads than developers: ${(leads / Math.max(developers, 1)).toFixed(1)} leads per developer. `}
+          {teams.length === 0
+            ? "No teamspace yet. "
+            : leaderless > 0
+              ? `${plural(leaderless, "teamspace")} ${leaderless === 1 ? "has" : "have"} no lead. `
+              : "Every teamspace has a lead. "}
           Directors ({people.directors}) and chiefs ({people.ctos}) carry the rest.
         </p>
       </InsightCard>
