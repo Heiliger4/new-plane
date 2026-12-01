@@ -79,10 +79,11 @@ export function PortfolioDashboard(props: Props) {
 
   return (
     <div className="pd min-h-full">
-      <div className="pd-hero">
+      {/* the header's background keeps to the content's width, as in the design, not the whole window */}
+      <div className="pd-hero mx-auto mt-4 w-[calc(100%-2rem)] max-w-[1232px] rounded-[28px] sm:w-[calc(100%-4rem)]">
         <img src={waveLight} alt="" className="pd-hero-wave dark:hidden" />
         <img src={waveDark} alt="" className="pd-hero-wave hidden dark:block" />
-        <div className="mx-auto w-full max-w-[1232px] px-4 pt-6 sm:px-8">
+        <div className="w-full px-4 pt-6 pb-8 sm:px-8">
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
             <h1 className="text-24 font-semibold">Dashboard</h1>
             <nav className="flex items-center gap-1" aria-label="Dashboard sections">
