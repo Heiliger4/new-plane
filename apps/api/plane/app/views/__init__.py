@@ -77,6 +77,7 @@ from .workspace.assistant import (
 )
 from .workspace.executive_dashboard import (
     MyFeaturePermissionsEndpoint,
+    DashboardOverviewEndpoint,
     DashboardProjectsEndpoint,
     DashboardProjectItemsEndpoint,
     DashboardSprintEndpoint,

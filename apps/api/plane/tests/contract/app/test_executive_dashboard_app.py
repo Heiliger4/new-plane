@@ -717,3 +717,39 @@ class TestModuleTeamspaces:
         response = session_client.get(url(workspace, f"dashboard/projects/{project.id}/sprints/{cycle.id}/"))
         assert response.status_code == status.HTTP_200_OK
         assert "teamspaces" not in response.data
+
+
+@pytest.mark.contract
+class TestPortfolioOverview:
+    @pytest.mark.django_db
+    def test_projects_are_grouped_by_overdue_work_and_counted(
+        self, session_client, workspace, project, states, people, create_user
+    ):
+        today = timezone.localdate()
+        late = today - timedelta(days=3)
+        # Wallet: under way with 3 overdue items -> off track
+        make_item(project, states["started"], [people["dev"]])
+        for _ in range(3):
+            make_item(project, states["unstarted"], [people["dev"]], target_date=late)
+        make_item(project, states["completed"], [people["dev"]])
+        # Idle: nothing started -> not started
+        idle = Project.objects.create(name="Idle", identifier="IDL", workspace=workspace)
+        ProjectMember.objects.create(project=idle, member=create_user, role=20, is_active=True)
+        make_item(idle, State.objects.create(name="Todo", project=idle, workspace=workspace, group="unstarted"))
+
+        data = session_client.get(url(workspace, "dashboard/overview/")).data
+        groups = {row["name"]: row["group"] for row in data["projects"]}
+        assert groups["Wallet"] == "off_track" and groups["Idle"] == "not_started"
+        assert data["counts"]["not_started"] == 1
+        assert data["counts"]["off_track"] == 1 and data["counts"]["active"] >= 1
+        assert data["work"]["completed"] == 1 and data["work"]["in_progress"] == 1
+        assert data["overdue"]["total"] == 3 and data["overdue"]["buckets"]["under_week"] == 3
+        # the developer has started work, so they're contributing now
+        assert data["people"]["contributing"] >= 1
+        assert set(data["waiting"]) == {"approvals", "invites"}
+
+    @pytest.mark.django_db
+    def test_it_needs_the_dashboard_permission(self, workspace, project, people):
+        grant(workspace, "member", [])
+        response = client_for(people["dev"]).get(url(workspace, "dashboard/overview/"))
+        assert response.status_code == status.HTTP_403_FORBIDDEN

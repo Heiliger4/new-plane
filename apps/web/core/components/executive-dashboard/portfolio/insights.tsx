@@ -1,0 +1,165 @@
+import { orderBy } from "lodash-es";
+import type { ReactNode } from "react";
+import { BarChart3, UserRound, Users } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+// services
+import type { TPortfolioOverview } from "@/services/executive-dashboard.service";
+// local
+import type { TPortfolioActions } from "./types";
+import { activeProjects, percent, plural } from "./shared";
+
+function InsightCard(props: {
+  icon: LucideIcon;
+  title: string;
+  children: ReactNode;
+  action?: { label: string; onClick: () => void };
+}) {
+  const { icon: Icon, title, children, action } = props;
+  return (
+    <section className="pd-card flex h-full min-w-0 flex-col p-6">
+      <span className="pd-icon-tile">
+        <Icon className="pd-muted size-4" />
+      </span>
+      <h3 className="text-15 mt-6 leading-6 font-medium">{title}</h3>
+      <div className="mt-4 flex-1">{children}</div>
+      {action && (
+        <button
+          type="button"
+          onClick={action.onClick}
+          className="pd-link mt-6 w-fit text-14 font-medium hover:underline"
+        >
+          {action.label}
+        </button>
+      )}
+    </section>
+  );
+}
+
+const ORDINAL = ["largest", "second-largest", "third-largest"];
+
+/** Three findings worth a look: where the late work is, a big team that hasn't delivered, and how many lead. */
+export function Highlights(props: { data: TPortfolioOverview; actions: TPortfolioActions }) {
+  const { data, actions } = props;
+  const { projects, overdue, people } = data;
+
+  // 1. the project holding the most overdue work
+  const late = orderBy(projects, [(project) => project.overdue], ["desc"])[0];
+  const lateShare = late && overdue.total > 0 ? percent(late.overdue, overdue.total) : 0;
+  const squares = Math.min(20, overdue.total);
+  const lateSquares = overdue.total > 0 && late ? Math.round((late.overdue / overdue.total) * squares) : 0;
+
+  // 2. a big team with the least delivered: the biggest active project at the lowest delivery
+  const bySize = orderBy(activeProjects(projects), [(project) => project.people], ["desc"]);
+  const staffed = orderBy(bySize.slice(0, 3), [(project) => project.completion ?? 0], ["asc"])[0];
+  const staffedRank = staffed ? bySize.indexOf(staffed) : -1;
+  const staffedDelivered = staffed ? percent(staffed.completed, staffed.total) : 0;
+
+  // 3. how many lead the developers
+  const leads = people.team_leads;
+  const developers = people.developers;
+  const perLead = leads > 0 ? Math.round(developers / leads) : 0;
+  const peopleMax = Math.max(developers, leads, 1);
+
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <InsightCard
+        icon={BarChart3}
+        title={
+          late && late.overdue > 0
+            ? `${late.name} holds ${lateShare}% of all overdue work`
+            : "No project has overdue work"
+        }
+        action={
+          late && late.overdue > 0
+            ? { label: `Open ${late.name}`, onClick: () => actions.openProject(late.id) }
+            : undefined
+        }
+      >
+        {late && late.overdue > 0 ? (
+          <>
+            <div className="grid w-fit grid-cols-10 gap-1.5" aria-hidden="true">
+              {Array.from({ length: squares }, (_, index) => (
+                <span
+                  // oxlint-disable-next-line react/no-array-index-key
+                  key={index}
+                  className="h-4 w-4 rounded-[4px]"
+                  style={{ backgroundColor: index < lateSquares ? "var(--pd-off)" : "var(--pd-track)" }}
+                />
+              ))}
+            </div>
+            <p className="pd-muted mt-4 text-14 leading-6">
+              {late.overdue} of {plural(overdue.total, "overdue item")}, and {late.open} of its{" "}
+              {plural(late.total, "work item")} {late.open === 1 ? "is" : "are"} still open.
+            </p>
+          </>
+        ) : (
+          <p className="pd-muted text-14 leading-6">Every work item with a due date is on time.</p>
+        )}
+      </InsightCard>
+
+      <InsightCard
+        icon={Users}
+        title={
+          staffed
+            ? staffedDelivered === 0
+              ? `${staffed.name} is fully staffed but hasn't delivered yet`
+              : `${staffed.name} has a big team and ${staffedDelivered}% delivered`
+            : "No team is at work yet"
+        }
+        action={staffed ? { label: `Open ${staffed.name}`, onClick: () => actions.openProject(staffed.id) } : undefined}
+      >
+        {staffed ? (
+          <>
+            <div className="flex gap-8">
+              {[
+                { value: `${staffed.people}`, label: "people" },
+                { value: `${staffedDelivered}%`, label: "delivered" },
+                { value: `${staffed.overdue}`, label: "overdue" },
+              ].map((figure) => (
+                <div key={figure.label}>
+                  <p className="text-[28px] leading-8 font-semibold">{figure.value}</p>
+                  <p className="pd-faint text-12">{figure.label}</p>
+                </div>
+              ))}
+            </div>
+            <p className="pd-muted mt-4 text-14 leading-6">
+              The {ORDINAL[staffedRank] ?? "a large"} team in the portfolio
+              {staffedDelivered === 0 ? ", with nothing shipped so far." : "."}
+            </p>
+          </>
+        ) : null}
+      </InsightCard>
+
+      <InsightCard
+        icon={UserRound}
+        title={`${plural(leads, "team lead")} for ${plural(developers, "developer")}`}
+        action={{ label: "View people", onClick: actions.openPeople }}
+      >
+        <div className="space-y-2 text-12">
+          {[
+            { label: `Developers ${developers}`, value: developers, color: "var(--pd-ink)" },
+            { label: `Team leads ${leads}`, value: leads, color: "var(--pd-brand)" },
+          ].map((row) => (
+            <div key={row.label} className="flex items-center gap-3">
+              <span className="pd-muted w-28 flex-shrink-0">{row.label}</span>
+              <span className="h-1.5 flex-1">
+                <span
+                  className="block h-full rounded-full"
+                  style={{ width: `${Math.max(1, (row.value / peopleMax) * 100)}%`, backgroundColor: row.color }}
+                />
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="pd-muted mt-4 text-14 leading-6">
+          {leads === 0
+            ? "No team has a lead yet. "
+            : developers >= leads
+              ? `One lead per ${plural(perLead, "developer")}. `
+              : `More leads than developers: ${(leads / Math.max(developers, 1)).toFixed(1)} leads per developer. `}
+          Directors ({people.directors}) and chiefs ({people.ctos}) carry the rest.
+        </p>
+      </InsightCard>
+    </div>
+  );
+}
