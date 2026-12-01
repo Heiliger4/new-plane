@@ -189,9 +189,9 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           </button>
         ))}
       </div>
-      {hasStatusFilter && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
+      <div className="flex flex-wrap items-center gap-1.5">
+        {hasStatusFilter &&
+          [
             { key: "any", label: "Everything" },
             { key: "open", label: "In progress" },
             { key: "approved", label: "Approved" },
@@ -209,77 +209,80 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
               {option.label}
             </button>
           ))}
-          <span className="mx-1 h-5 w-px bg-layer-3" />
-          <CustomSearchSelect
-            value={projectFilter}
-            onChange={(value: string) => setProjectFilters({ ...projectFilters, [tab]: value })}
-            options={[
-              {
-                value: "",
-                query: "All projects",
-                content: <span className="text-secondary">All projects</span>,
-              },
-              ...projectOptions.map((project) => ({
-                value: project.id,
-                query: `${project.name} ${project.identifier}`,
-                content: (
-                  <span className="flex min-w-0 items-center gap-2">
-                    {project.logo_props ? (
-                      <Logo logo={project.logo_props} size={14} />
-                    ) : (
-                      <ProjectIcon className="size-3.5" />
-                    )}
-                    <span className="truncate">{project.name}</span>
-                  </span>
-                ),
-              })),
-            ]}
-            maxHeight="md"
-            optionsClassName="w-56"
-            customButtonClassName="border-none p-0 bg-transparent hover:bg-transparent w-auto h-auto"
-            customButton={
-              <span
-                aria-label="Project"
-                className={cn(
-                  "flex max-w-48 items-center gap-1.5 rounded-md border px-2 py-1 text-12",
-                  selectedProject ? "border-accent-strong text-accent-primary" : "border-subtle text-primary"
-                )}
-              >
-                {selectedProject?.logo_props ? (
-                  <Logo logo={selectedProject.logo_props} size={12} />
-                ) : (
-                  <ProjectIcon className="size-3 flex-shrink-0" />
-                )}
-                <span className="truncate">{selectedProject?.name ?? "All projects"}</span>
-                <ChevronDownIcon className="size-3 flex-shrink-0" aria-hidden="true" />
-              </span>
-            }
-          />
-          <span className="mx-1 h-5 w-px bg-layer-3" />
-          <span className="text-12 text-tertiary">Missed between</span>
-          {(["from", "to"] as const).map((edge) => (
-            <input
-              key={edge}
-              type="date"
-              aria-label={edge === "from" ? "Missed from" : "Missed until"}
-              value={dateRange[edge]}
-              onChange={(event) =>
-                setDateRanges({ ...dateRanges, [tab]: { ...dateRange, [edge]: event.target.value } })
-              }
-              className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-12 text-primary"
-            />
-          ))}
-          {(dateRange.from || dateRange.to) && (
-            <button
-              type="button"
-              onClick={() => setDateRanges({ ...dateRanges, [tab]: { from: "", to: "" } })}
-              className="text-12 text-accent-primary hover:underline"
+        {hasStatusFilter && <span className="mx-1 h-5 w-px bg-layer-3" />}
+        <CustomSearchSelect
+          value={projectFilter}
+          onChange={(value: string) => setProjectFilters({ ...projectFilters, [tab]: value })}
+          options={[
+            {
+              value: "",
+              query: "All projects",
+              content: <span className="text-secondary">All projects</span>,
+            },
+            ...projectOptions.map((project) => ({
+              value: project.id,
+              query: `${project.name} ${project.identifier}`,
+              content: (
+                <span className="flex min-w-0 items-center gap-2">
+                  {project.logo_props ? (
+                    <Logo logo={project.logo_props} size={14} />
+                  ) : (
+                    <ProjectIcon className="size-3.5" />
+                  )}
+                  <span className="truncate">{project.name}</span>
+                </span>
+              ),
+            })),
+          ]}
+          maxHeight="md"
+          optionsClassName="w-56"
+          customButtonClassName="border-none p-0 bg-transparent hover:bg-transparent w-auto h-auto"
+          customButton={
+            <span
+              aria-label="Project"
+              className={cn(
+                "flex max-w-48 items-center gap-1.5 rounded-md border px-2 py-1 text-12",
+                selectedProject ? "border-accent-strong text-accent-primary" : "border-subtle text-primary"
+              )}
             >
-              Clear dates
-            </button>
-          )}
-        </div>
-      )}
+              {selectedProject?.logo_props ? (
+                <Logo logo={selectedProject.logo_props} size={12} />
+              ) : (
+                <ProjectIcon className="size-3 flex-shrink-0" />
+              )}
+              <span className="truncate">{selectedProject?.name ?? "All projects"}</span>
+              <ChevronDownIcon className="size-3 flex-shrink-0" aria-hidden="true" />
+            </span>
+          }
+        />
+        {hasStatusFilter && (
+          <>
+            <span className="mx-1 h-5 w-px bg-layer-3" />
+            <span className="text-12 text-tertiary">Missed between</span>
+            {(["from", "to"] as const).map((edge) => (
+              <input
+                key={edge}
+                type="date"
+                aria-label={edge === "from" ? "Missed from" : "Missed until"}
+                value={dateRange[edge]}
+                onChange={(event) =>
+                  setDateRanges({ ...dateRanges, [tab]: { ...dateRange, [edge]: event.target.value } })
+                }
+                className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-12 text-primary"
+              />
+            ))}
+            {(dateRange.from || dateRange.to) && (
+              <button
+                type="button"
+                onClick={() => setDateRanges({ ...dateRanges, [tab]: { from: "", to: "" } })}
+                className="text-12 text-accent-primary hover:underline"
+              >
+                Clear dates
+              </button>
+            )}
+          </>
+        )}
+      </div>
       <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
         {isLoading || !list ? (
           <Loader className="space-y-2 p-4">
