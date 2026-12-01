@@ -130,13 +130,13 @@ class DelayCaseListEndpoint(BaseAPIView):
             if not access.can_see_all(workspace.id, user_id):
                 return Response({"error": "Only admins, directors and CTOs see all cases."}, status=403)
             queryset = access.visible_cases(workspace.id, user_id).order_by("-created_at")
-            if params.get("project_id"):
-                queryset = queryset.filter(project_id=params["project_id"])
             if params.get("developer_id"):
                 queryset = queryset.filter(developer_id=params["developer_id"])
         else:
             return Response({"error": "Unknown tab."}, status=status.HTTP_400_BAD_REQUEST)
-        # every tab: Everything / In progress / Approved / Rejected, and a range of missed due dates
+        # every tab: one project, Everything / In progress / Approved / Rejected, and a range of missed due dates
+        if params.get("project_id"):
+            queryset = queryset.filter(project_id=params["project_id"])
         wanted = params.get("status")
         if wanted == "open":
             queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)

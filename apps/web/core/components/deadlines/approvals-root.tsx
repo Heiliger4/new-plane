@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { sortBy } from "lodash-es";
 import useSWR from "swr";
 import { CalendarClock, ClipboardCheck, Download, FileSpreadsheet, Inbox, ListChecks, UserRound } from "lucide-react";
 // plane imports
@@ -9,6 +10,7 @@ import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useProject } from "@/hooks/store/use-project";
 // services
 import type { TApprovalsTab, TDelayCase } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
@@ -69,6 +71,16 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   });
   // a range of missed due dates, per tab
   const [dateRanges, setDateRanges] = useState<Record<string, { from: string; to: string }>>({});
+  // one project's cases, per tab ("" for every project)
+  const [projectFilters, setProjectFilters] = useState<Record<string, string>>({});
+  const { workspaceProjectIds, getProjectById } = useProject();
+  const projectOptions = sortBy(
+    (workspaceProjectIds ?? []).flatMap((id) => {
+      const project = getProjectById(id);
+      return project && !project.archived_at ? [{ id: project.id, name: project.name }] : [];
+    }),
+    (project) => project.name.toLowerCase()
+  );
 
   const tabs: { key: TTab; label: string; icon: typeof Inbox; count?: number; show: boolean }[] = [
     { key: "waiting", label: "Waiting on me", icon: Inbox, count: summary?.waiting_on_me, show: true },
@@ -99,7 +111,8 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const hasStatusFilter = tab === "all" || tab === "mine" || tab === "decided";
   const statusFilter = statusFilters[tab] ?? "any";
   const dateRange = dateRanges[tab] ?? { from: "", to: "" };
-  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
+  const projectFilter = projectFilters[tab] ?? "";
+  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${projectFilter}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
   const {
     data: list,
     isLoading,
@@ -109,6 +122,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     if (hasStatusFilter && statusFilter !== "any") filters.status = statusFilter;
     if (hasStatusFilter && dateRange.from) filters.from = dateRange.from;
     if (hasStatusFilter && dateRange.to) filters.to = dateRange.to;
+    if (projectFilter) filters.project_id = projectFilter;
     const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
     return { cases };
   });
@@ -190,6 +204,23 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
               {option.label}
             </button>
           ))}
+          <span className="mx-1 h-5 w-px bg-layer-3" />
+          <select
+            aria-label="Project"
+            value={projectFilter}
+            onChange={(event) => setProjectFilters({ ...projectFilters, [tab]: event.target.value })}
+            className={cn(
+              "max-w-48 rounded-md border bg-surface-1 px-2 py-1 text-12",
+              projectFilter ? "border-accent-strong text-accent-primary" : "border-subtle text-primary"
+            )}
+          >
+            <option value="">All projects</option>
+            {projectOptions.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
           <span className="mx-1 h-5 w-px bg-layer-3" />
           <span className="text-12 text-tertiary">Missed between</span>
           {(["from", "to"] as const).map((edge) => (

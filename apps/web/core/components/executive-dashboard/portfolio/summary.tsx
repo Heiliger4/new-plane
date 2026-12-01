@@ -141,6 +141,7 @@ export function SummaryCounters(props: { data: TPortfolioOverview; actions: TPor
         value={`${delivered}%`}
         bar={<SplitBar parts={[{ value: work.completed, color: "var(--pd-brand)" }]} total={work.total} />}
         caption={`${work.completed} of ${plural(work.total, "work item")}`}
+        onClick={actions.openProjects}
       />
       <Counter
         label="Overdue"

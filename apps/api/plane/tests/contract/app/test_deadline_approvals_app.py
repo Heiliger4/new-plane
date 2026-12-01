@@ -569,3 +569,17 @@ class TestCasesOfDeletedWork:
         check_workspace(org["setting"])
         case.refresh_from_db()
         assert case.status == "cancelled"
+
+
+@pytest.mark.contract
+class TestCaseListByProject:
+    @pytest.mark.django_db
+    def test_every_tab_filters_by_project(self, org):
+        case = open_case(org)
+        other = Project.objects.create(name="Other", identifier="OTR", workspace=org["project"].workspace)
+        base = f"/api/workspaces/{org['project'].workspace.slug}/delay-cases/"
+        for user, tab in ((org["admin"], "all"), (org["developer"], "mine")):
+            client = client_for(user)
+            mine = client.get(base, {"tab": tab, "project_id": str(org["project"].id)}).data["cases"]
+            assert [row["id"] for row in mine] == [str(case.id)]
+            assert client.get(base, {"tab": tab, "project_id": str(other.id)}).data["cases"] == []
