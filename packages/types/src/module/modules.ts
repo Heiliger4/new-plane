@@ -1,4 +1,4 @@
-import type { ILinkDetails } from "../issues";
+import type { ILinkDetails, TIssuePriorities } from "../issues";
 import type { TIssue } from "../issues/issue";
 import type { IIssueFilterOptions } from "../view-props";
 
@@ -71,6 +71,10 @@ export interface IModule {
   project_id: string;
   lead_id: string | null;
   member_ids: string[];
+  /** like a work item's: urgent, high, medium, low or none */
+  priority?: TIssuePriorities;
+  /** the project's labels */
+  label_ids?: string[];
   link_module?: ILinkDetails[];
   sub_issues?: number;
   is_favorite: boolean;

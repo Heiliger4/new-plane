@@ -285,6 +285,16 @@ class ModuleViewSet(BaseViewSet):
                     Value([], output_field=ArrayField(UUIDField())),
                 )
             )
+            .annotate(
+                label_ids=Coalesce(
+                    ArrayAgg(
+                        "labels__id",
+                        distinct=True,
+                        filter=Q(labels__id__isnull=False, labels__deleted_at__isnull=True),
+                    ),
+                    Value([], output_field=ArrayField(UUIDField())),
+                )
+            )
             .order_by("-is_favorite", "-created_at")
         )
 
@@ -313,6 +323,8 @@ class ModuleViewSet(BaseViewSet):
                     "status",
                     "lead_id",
                     "member_ids",
+                    "label_ids",
+                    "priority",
                     "view_props",
                     "sort_order",
                     "external_source",
@@ -367,6 +379,8 @@ class ModuleViewSet(BaseViewSet):
                 "status",
                 "lead_id",
                 "member_ids",
+                "label_ids",
+                "priority",
                 "view_props",
                 "sort_order",
                 "external_source",
@@ -681,6 +695,8 @@ class ModuleViewSet(BaseViewSet):
                 "status",
                 "lead_id",
                 "member_ids",
+                "label_ids",
+                "priority",
                 "view_props",
                 "sort_order",
                 "external_source",

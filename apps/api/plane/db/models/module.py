@@ -94,6 +94,14 @@ class Module(ProjectBaseModel):
     external_id = models.CharField(max_length=255, blank=True, null=True)
     archived_at = models.DateTimeField(null=True)
     logo_props = models.JSONField(default=dict)
+    # like a work item's: urgent, high, medium, low or none
+    priority = models.CharField(
+        max_length=30,
+        choices=(("urgent", "Urgent"), ("high", "High"), ("medium", "Medium"), ("low", "Low"), ("none", "None")),
+        default="none",
+    )
+    # the project's labels, as on work items
+    labels = models.ManyToManyField("db.Label", blank=True, related_name="modules")
 
     class Meta:
         unique_together = ["name", "project", "deleted_at"]
