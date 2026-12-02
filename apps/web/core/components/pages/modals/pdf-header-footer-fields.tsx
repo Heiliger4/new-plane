@@ -241,7 +241,14 @@ export function PdfHeaderFooterFields(props: {
             min={0}
             max={MAX_COVER_PAGES}
             value={String(settings.cover_pages)}
-            onChange={(e) => set({ cover_pages: Math.min(Math.max(0, Number(e.target.value) || 0), MAX_COVER_PAGES) })}
+            onChange={(e) => {
+              const coverPages = Math.min(Math.max(0, Number(e.target.value) || 0), MAX_COVER_PAGES);
+              // a cover is usually a blank page with its title: no header or footer, unless switched back on
+              set({
+                cover_pages: coverPages,
+                ...(settings.cover_pages === 0 && coverPages > 0 ? { hide_on_cover: true } : {}),
+              });
+            }}
             className="w-16 text-13"
           />
         </div>

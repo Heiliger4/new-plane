@@ -11,6 +11,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { CustomSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 // components
 import { PDFDocument } from "@/components/editor/pdf";
+import { withEditorPageBreaks } from "@/components/editor/pdf/document";
 import { useProject } from "@/hooks/store/use-project";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import type { THeaderFooterSettings } from "./pdf-header-footer-fields";
@@ -116,6 +117,28 @@ const defaultValues: TFormValues = {
   export_format: "pdf",
   page_format: "A4",
   content_variety: "everything",
+};
+
+/**
+ * Where the editor starts a new sheet on its own (the Pages layout draws a gap before the first block that no longer
+ * fits): the indexes of those top-level blocks, and how many blocks there are. Null when the page isn't on sheets.
+ */
+const editorSheetStarts = (): { starts: number[]; blockCount: number } | null => {
+  const sheet = document.querySelector(".frame-renderer.paged-layout");
+  if (!sheet) return null;
+  const roots = Array.from(sheet.querySelectorAll<HTMLElement>(".ProseMirror"));
+  const root = roots.reduce<HTMLElement | null>(
+    (largest, element) => (!largest || element.childElementCount > largest.childElementCount ? element : largest),
+    null
+  );
+  if (!root) return null;
+  const starts: number[] = [];
+  let blockCount = 0;
+  for (const child of Array.from(root.children)) {
+    if (child.classList.contains("editor-page-gap")) starts.push(blockCount);
+    else if (!child.classList.contains("editor-page-fill")) blockCount += 1;
+  }
+  return { starts, blockCount };
 };
 
 const initiateDownload = (blob: Blob, filename: string) => {
@@ -231,7 +254,13 @@ export function ExportPageModal(props: Props) {
     try {
       if (headerFooter) saveHeaderFooter(pageId, headerFooter);
       const layout = headerFooter ? toPdfHeaderFooter(headerFooter) : null;
-      const pageContent = `<h1 class="page-title">${pageTitle}</h1>${editorRef?.getDocument().html ?? "<p></p>"}`;
+      // the PDF's pages end where the editor's sheets do
+      const sheets = isPaged ? editorSheetStarts() : null;
+      const bodyHtml = editorRef?.getDocument().html ?? "<p></p>";
+      const pagedHtml = sheets ? withEditorPageBreaks(bodyHtml, sheets.starts, sheets.blockCount) : bodyHtml;
+      // with cover pages, the cover is the person's own: the page's title isn't printed above it
+      const withTitle = !layout || layout.coverPages === 0;
+      const pageContent = `${withTitle ? `<h1 class="page-title">${pageTitle}</h1>` : ""}${pagedHtml}`;
       const parsedPageContent = await replaceCustomComponentsFromHTMLContent({
         htmlContent: pageContent,
         noAssets: selectedContentVariety === "no-assets",

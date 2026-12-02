@@ -365,10 +365,44 @@ function PageNumber(props: { numbers: TEditorPageNumbers }) {
 // a page break in the page (the editor's pageBreak block): what follows starts on a new PDF page
 const PAGE_BREAK = /<div\b[^>]*data-type=["']pageBreak["'][^>]*>\s*<\/div>/gi;
 
-/** The page's HTML cut at its page breaks, one piece per PDF page (empty pieces, e.g. two breaks in a row, kept out). */
+// an empty paragraph (an empty line in the page), with or without a <br> or attributes
+const EMPTY_PARAGRAPH = /<p(\s[^>]*)?>\s*(?:<br\s*\/?>)?\s*<\/p>/gi;
+const TRAILING_EMPTY_PARAGRAPHS = /(?:\s*<p(?:\s[^>]*)?>\s*(?:<br\s*\/?>)?\s*<\/p>)+\s*$/i;
+
+/**
+ * The page's HTML cut at its page breaks, one piece per PDF page (empty pieces, e.g. two breaks in a row, kept out).
+ * Empty lines keep their height, as in the editor (someone may space a cover's title down the page with them), but
+ * the empty lines that end a page are dropped: they would only spill onto a blank next page.
+ */
 export const splitAtPageBreaks = (content: string) => {
-  const pieces = content.split(PAGE_BREAK).filter((piece) => piece.replace(/<p>\s*<\/p>/g, "").trim() !== "");
-  return (pieces.length > 0 ? pieces : [content]).map((html, index) => ({ id: `page-${index + 1}`, html }));
+  const pieces = content
+    .split(PAGE_BREAK)
+    .map((piece) => piece.replace(TRAILING_EMPTY_PARAGRAPHS, ""))
+    .filter((piece) => piece.replace(EMPTY_PARAGRAPH, "").trim() !== "");
+  return (pieces.length > 0 ? pieces : [content]).map((html, index) => ({
+    id: `page-${index + 1}`,
+    html: html.replace(EMPTY_PARAGRAPH, (_match, attributes = "") => `<p${attributes}>&nbsp;</p>`),
+  }));
+};
+
+/**
+ * The page's HTML with a page break wherever the editor starts a new sheet on its own (where a sheet is full), so the
+ * PDF's pages end where the editor's do. `starts` are the indexes of the top-level blocks that begin a new sheet;
+ * when the HTML's blocks don't line up with the editor's (`blockCount`), it is left as it is.
+ */
+export const withEditorPageBreaks = (html: string, starts: number[], blockCount: number) => {
+  if (starts.length === 0) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const blocks = Array.from(doc.body.children);
+  if (blocks.length !== blockCount) return html;
+  for (const start of starts) {
+    const block = blocks[start];
+    if (!block) continue;
+    const pageBreak = doc.createElement("div");
+    pageBreak.setAttribute("data-type", "pageBreak");
+    block.before(pageBreak);
+  }
+  return doc.body.innerHTML;
 };
 
 export function PDFDocument(props: Props) {
@@ -388,6 +422,8 @@ export function PDFDocument(props: Props) {
             paddingTop: withHeader ? 96 : GUIDE_MARGIN,
             paddingBottom: withFooter ? 72 : GUIDE_MARGIN,
             paddingHorizontal: GUIDE_MARGIN,
+            // the header and footer in the same font as the page
+            fontFamily: "Inter",
           }}
         >
           {headerFooter && withHeader && <PdfHeader layout={headerFooter} />}
