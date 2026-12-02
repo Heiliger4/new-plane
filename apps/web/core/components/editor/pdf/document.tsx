@@ -383,6 +383,55 @@ function PageNumber(props: { numbers: TEditorPageNumbers }) {
 // a page break in the page (the editor's pageBreak block): what follows starts on a new PDF page
 const PAGE_BREAK = /<div\b[^>]*data-type=["']pageBreak["'][^>]*>\s*<\/div>/gi;
 
+// the editor's named colors (packages/editor/src/styles/variables.css; the light theme's backgrounds, for paper)
+const EDITOR_TEXT_COLORS: Record<string, string> = {
+  gray: "#5c5e63",
+  peach: "#ff5b59",
+  pink: "#f65385",
+  orange: "#fd9038",
+  green: "#0fc27b",
+  "light-blue": "#17bee9",
+  "dark-blue": "#266df0",
+  purple: "#9162f9",
+};
+const EDITOR_BACKGROUND_COLORS: Record<string, string> = {
+  gray: "#d6d6d8",
+  peach: "#ffd5d7",
+  pink: "#fdd4e3",
+  orange: "#ffe3cd",
+  green: "#c3f0de",
+  "light-blue": "#c5eff9",
+  "dark-blue": "#c9dafb",
+  purple: "#e3d8fd",
+};
+const COLORED_TAG = /<([a-z][a-z0-9]*)(\s[^>]*?data-(?:text|background)-color=[^>]*?)(\/?)>/gi;
+
+/**
+ * Text and highlight colors as the PDF can draw them. The editor marks colored text (in headings, paragraphs, table
+ * cells...) with data-text-color / data-background-color and a color name that only its stylesheet knows; here each
+ * becomes an inline color. Custom colors already carry their own inline style and keep it.
+ */
+export const withPrintColors = (html: string) =>
+  html.replace(COLORED_TAG, (tag, name: string, attributes: string, selfClosing: string) => {
+    const text = /data-text-color=["']([^"']+)["']/i.exec(attributes)?.[1];
+    const background = /data-background-color=["']([^"']+)["']/i.exec(attributes)?.[1];
+    const added = [
+      text && EDITOR_TEXT_COLORS[text] ? `color: ${EDITOR_TEXT_COLORS[text]}` : null,
+      background && EDITOR_BACKGROUND_COLORS[background]
+        ? `background-color: ${EDITOR_BACKGROUND_COLORS[background]}`
+        : null,
+    ].filter(Boolean);
+    if (added.length === 0) return tag;
+    const style = /\sstyle=["']([^"']*)["']/i.exec(attributes);
+    const merged = style
+      ? attributes.replace(
+          style[0],
+          ` style="${[style[1].trim().replace(/;$/, ""), ...added].filter(Boolean).join("; ")}"`
+        )
+      : `${attributes} style="${added.join("; ")}"`;
+    return `<${name}${merged}${selfClosing}>`;
+  });
+
 // an empty paragraph (an empty line in the page), with or without a <br> or attributes
 const EMPTY_PARAGRAPH = /<p(\s[^>]*)?>\s*(?:<br\s*\/?>)?\s*<\/p>/gi;
 const TRAILING_EMPTY_PARAGRAPHS = /(?:\s*<p(?:\s[^>]*)?>\s*(?:<br\s*\/?>)?\s*<\/p>)+\s*$/i;
@@ -425,12 +474,13 @@ export const withEditorPageBreaks = (html: string, starts: number[], blockCount:
 
 export function PDFDocument(props: Props) {
   const { content, pageFormat, orientation = "portrait", pageNumbers, headerFooter } = props;
+  const printable = withPrintColors(content);
   const withHeader = !!headerFooter && hasHeader(headerFooter);
   const withFooter = !!headerFooter && hasFooter(headerFooter);
 
   return (
     <Document>
-      {splitAtPageBreaks(content).map((piece) => (
+      {splitAtPageBreaks(printable).map((piece) => (
         <Page
           key={piece.id}
           size={pageFormat}
