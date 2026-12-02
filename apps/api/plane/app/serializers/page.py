@@ -24,6 +24,8 @@ HEADER_IMAGE = re.compile(r"^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$")
 MAX_HEADER_IMAGE_LENGTH = 400_000
 HEADER_TEXT_FIELDS = ("left_text", "right_text", "footer_text")
 MAX_COVER_PAGES = 20
+# how high a header image is drawn, in points
+MIN_IMAGE_SIZE, MAX_IMAGE_SIZE = 12, 72
 
 
 def validate_page_view_props(value):
@@ -51,6 +53,14 @@ def validate_page_view_props(value):
     cover_pages = header_footer.get("cover_pages", 0)
     if not isinstance(cover_pages, int) or isinstance(cover_pages, bool) or not 0 <= cover_pages <= MAX_COVER_PAGES:
         raise serializers.ValidationError({"header_footer": f"Cover pages must be 0 to {MAX_COVER_PAGES}."})
+    for size_field in ("left_image_size", "right_image_size"):
+        size = header_footer.get(size_field)
+        if size is None:
+            continue
+        if not isinstance(size, int) or isinstance(size, bool) or not MIN_IMAGE_SIZE <= size <= MAX_IMAGE_SIZE:
+            raise serializers.ValidationError(
+                {"header_footer": f"Header image sizes must be {MIN_IMAGE_SIZE} to {MAX_IMAGE_SIZE}."}
+            )
     for flag in ("divider", "page_numbers", "hide_on_cover"):
         if not isinstance(header_footer.get(flag, False), bool):
             raise serializers.ValidationError({"header_footer": f"{flag} must be true or false."})

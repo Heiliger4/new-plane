@@ -41,6 +41,9 @@ export type TPageHeaderFooter = {
   left_text: string;
   right_image: string | null;
   right_text: string;
+  /** how high each header image is drawn, in points on the page (28 when not set) */
+  left_image_size?: number;
+  right_image_size?: number;
   divider: boolean;
   footer_text: string;
   page_numbers: boolean;

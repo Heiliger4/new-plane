@@ -5,8 +5,12 @@ import { getFileURL } from "@plane/utils";
 import type { TPdfHeaderFooter } from "@/components/editor/pdf/document";
 
 export const MAX_COVER_PAGES = 20;
-// header images are drawn 28pt high in the PDF; 4× that keeps them sharp and small enough to keep on the page
-const IMAGE_HEIGHT = 112;
+/** how high a header image is drawn, in points on the page */
+export const DEFAULT_IMAGE_SIZE = 28;
+export const MIN_IMAGE_SIZE = 12;
+export const MAX_IMAGE_SIZE = 72;
+// header images are drawn up to 72pt high; 3× that keeps them sharp and small enough to keep on the page
+const IMAGE_HEIGHT = 216;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export const EMPTY_HEADER_FOOTER: TPageHeaderFooter = {
@@ -32,8 +36,10 @@ export const hasFooterContent = (value: TPageHeaderFooter) => !!(value.footer_te
 export const toPdfHeaderFooter = (value: TPageHeaderFooter): TPdfHeaderFooter => ({
   leftImage: value.left_image,
   leftText: value.left_text,
+  leftImageSize: value.left_image_size ?? DEFAULT_IMAGE_SIZE,
   rightImage: value.right_image,
   rightText: value.right_text,
+  rightImageSize: value.right_image_size ?? DEFAULT_IMAGE_SIZE,
   divider: value.divider,
   footerText: value.footer_text,
   pageNumbers: value.page_numbers,

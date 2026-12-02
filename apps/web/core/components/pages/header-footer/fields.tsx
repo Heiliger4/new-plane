@@ -6,7 +6,14 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TPageHeaderFooter } from "@plane/types";
 import { Input, ToggleSwitch } from "@plane/ui";
 // local
-import { MAX_COVER_PAGES, MAX_IMAGE_BYTES, imageAsPng } from "./utils";
+import {
+  DEFAULT_IMAGE_SIZE,
+  MAX_COVER_PAGES,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_SIZE,
+  MIN_IMAGE_SIZE,
+  imageAsPng,
+} from "./utils";
 
 type TFieldsProps = {
   value: TPageHeaderFooter;
@@ -19,10 +26,13 @@ function HeaderSideField(props: {
   label: string;
   image: string | null;
   text: string;
+  /** how high the image is drawn, in points */
+  size: number;
   onImage: (image: string | null) => void;
   onText: (text: string) => void;
+  onSize: (size: number) => void;
 }) {
-  const { label, image, text, onImage, onText } = props;
+  const { label, image, text, size, onImage, onText, onSize } = props;
   const inputRef = useRef<HTMLInputElement>(null);
 
   const pick = async (file: File | undefined) => {
@@ -83,6 +93,22 @@ function HeaderSideField(props: {
           }}
         />
       </div>
+      {image && (
+        <label className="flex items-center gap-2 text-12 text-tertiary">
+          <span className="flex-shrink-0">Size</span>
+          <input
+            type="range"
+            min={MIN_IMAGE_SIZE}
+            max={MAX_IMAGE_SIZE}
+            step={2}
+            value={size}
+            onChange={(e) => onSize(Number(e.target.value))}
+            aria-label={`${label} image size`}
+            className="w-full accent-[var(--txt-accent-primary)]"
+          />
+          <span className="w-9 flex-shrink-0 text-right tabular-nums">{size}pt</span>
+        </label>
+      )}
     </div>
   );
 }
@@ -106,15 +132,19 @@ export function HeaderFields(props: TFieldsProps) {
           label="Left"
           image={value.left_image}
           text={value.left_text}
+          size={value.left_image_size ?? DEFAULT_IMAGE_SIZE}
           onImage={(image) => onChange({ left_image: image })}
           onText={(text) => onChange({ left_text: text })}
+          onSize={(left_image_size) => onChange({ left_image_size })}
         />
         <HeaderSideField
           label="Right"
           image={value.right_image}
           text={value.right_text}
+          size={value.right_image_size ?? DEFAULT_IMAGE_SIZE}
           onImage={(image) => onChange({ right_image: image })}
           onText={(text) => onChange({ right_text: text })}
+          onSize={(right_image_size) => onChange({ right_image_size })}
         />
       </div>
       <ToggleRow label="Line under the header" value={value.divider} onChange={(divider) => onChange({ divider })} />

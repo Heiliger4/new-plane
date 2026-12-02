@@ -9,9 +9,11 @@ import type { TPageInstance } from "@/store/pages/base-page";
 // local
 import type { THeaderFooterPart } from "./editor-modal";
 import { HeaderFooterEditorModal } from "./editor-modal";
+import { DEFAULT_IMAGE_SIZE } from "./utils";
 
 type TSheetPage = { top: number; bottom: number };
-type TGeometry = { sheet: HTMLElement; margin: number; pages: TSheetPage[] };
+/** `scale`: on-screen pixels per point of the page, so a header image is drawn as big as it will print */
+type TGeometry = { sheet: HTMLElement; margin: number; scale: number; pages: TSheetPage[] };
 
 const SHEET_SELECTOR = ".frame-renderer.paged-layout";
 const DOCUMENT_SELECTOR = ".editor-container.document-editor .ProseMirror";
@@ -26,7 +28,11 @@ const measure = (container: HTMLElement): TGeometry | null => {
   const sheet = container.querySelector<HTMLElement>(SHEET_SELECTOR);
   const root = sheet?.querySelector<HTMLElement>(DOCUMENT_SELECTOR);
   if (!sheet || !root) return null;
-  const margin = parseFloat(getComputedStyle(sheet).paddingTop) || 0;
+  const style = getComputedStyle(sheet);
+  const margin = parseFloat(style.paddingTop) || 0;
+  // the sheet's paper width in CSS pixels (96 per inch) is 4/3 of it in points
+  const paperWidth = parseFloat(style.getPropertyValue("--sheet-width")) || 794;
+  const scale = sheet.offsetWidth / (paperWidth * 0.75);
   const sheetTop = sheet.getBoundingClientRect().top;
   const pages: TSheetPage[] = [];
   let top = 0;
@@ -38,13 +44,20 @@ const measure = (container: HTMLElement): TGeometry | null => {
     top = gapTop + rect.height - margin;
   }
   pages.push({ top, bottom: sheet.offsetHeight });
-  return { sheet, margin, pages };
+  return { sheet, margin, scale, pages };
 };
 
-function HeaderSide(props: { image: string | null; text: string; align: "left" | "right" }) {
-  const { image, text, align } = props;
+function HeaderSide(props: { image: string | null; text: string; height: number; align: "left" | "right" }) {
+  const { image, text, height, align } = props;
   if (image)
-    return <img src={image} alt="" className={cn("h-7 max-w-48 object-contain", { "ml-auto": align === "right" })} />;
+    return (
+      <img
+        src={image}
+        alt=""
+        className={cn("object-contain", { "ml-auto": align === "right" })}
+        style={{ height, maxWidth: height * 8 }}
+      />
+    );
   return <span className="truncate text-12 font-medium text-primary">{text}</span>;
 }
 
@@ -101,6 +114,7 @@ export const PageHeaderFooterOverlay = observer(function PageHeaderFooterOverlay
       next &&
       current.sheet === next.sheet &&
       current.margin === next.margin &&
+      Math.abs(current.scale - next.scale) < 0.001 &&
       current.pages.length === next.pages.length &&
       current.pages.every(
         (sheetPage, index) =>
@@ -146,9 +160,15 @@ export const PageHeaderFooterOverlay = observer(function PageHeaderFooterOverlay
   }, [geometry?.sheet, ownNumbers]);
 
   if (!geometry) return null;
-  const { sheet, margin, pages } = geometry;
+  const { sheet, margin, scale, pages } = geometry;
   const covers = headerFooter?.cover_pages ?? 0;
+  // each header image as big as it prints, as far as the margin holds it
+  const imageHeight = (image: string | null, size: number | undefined) =>
+    image ? Math.min((size ?? DEFAULT_IMAGE_SIZE) * scale, margin - 8) : 0;
+  const leftHeight = imageHeight(headerFooter?.left_image ?? null, headerFooter?.left_image_size);
+  const rightHeight = imageHeight(headerFooter?.right_image ?? null, headerFooter?.right_image_size);
   const zoneHeight = Math.max(24, margin * 0.6);
+  const headerHeight = Math.min(margin, Math.max(zoneHeight, leftHeight + 8, rightHeight + 8));
 
   return (
     <>
@@ -161,8 +181,8 @@ export const PageHeaderFooterOverlay = observer(function PageHeaderFooterOverlay
               // oxlint-disable-next-line react/no-array-index-key
               <Fragment key={index}>
                 <MarginZone
-                  top={sheetPage.top + (margin - zoneHeight) / 2}
-                  height={zoneHeight}
+                  top={sheetPage.top + (margin - headerHeight) / 2}
+                  height={headerHeight}
                   margin={margin}
                   label="header"
                   editable={editable}
@@ -173,8 +193,18 @@ export const PageHeaderFooterOverlay = observer(function PageHeaderFooterOverlay
                 >
                   {!hidden && headerFooter && (
                     <>
-                      <HeaderSide image={headerFooter.left_image} text={headerFooter.left_text} align="left" />
-                      <HeaderSide image={headerFooter.right_image} text={headerFooter.right_text} align="right" />
+                      <HeaderSide
+                        image={headerFooter.left_image}
+                        text={headerFooter.left_text}
+                        height={leftHeight}
+                        align="left"
+                      />
+                      <HeaderSide
+                        image={headerFooter.right_image}
+                        text={headerFooter.right_text}
+                        height={rightHeight}
+                        align="right"
+                      />
                     </>
                   )}
                 </MarginZone>

@@ -221,6 +221,9 @@ export type TPdfHeaderFooter = {
   /** data: URLs (PNG), or null for none */
   leftImage?: string | null;
   leftText?: string;
+  /** how high each image is drawn, in points (28 when not set) */
+  leftImageSize?: number;
+  rightImageSize?: number;
   rightImage?: string | null;
   rightText?: string;
   divider: boolean;
@@ -238,10 +241,23 @@ const hasHeader = (layout: TPdfHeaderFooter) =>
 const hasFooter = (layout: TPdfHeaderFooter) => !!(layout.footerText?.trim() || layout.pageNumbers);
 
 /** One side of the header: its image, or its text. */
-function HeaderSide(props: { image?: string | null; text?: string; align: "left" | "right" }) {
-  const { image, text, align } = props;
+const DEFAULT_HEADER_IMAGE_SIZE = 28;
+const HEADER_TOP = 28;
+
+/** How tall the header is: its tallest image (or a line of text), and the space above its line. */
+const headerHeight = (layout: TPdfHeaderFooter) =>
+  Math.max(
+    16,
+    layout.leftImage ? (layout.leftImageSize ?? DEFAULT_HEADER_IMAGE_SIZE) : 0,
+    layout.rightImage ? (layout.rightImageSize ?? DEFAULT_HEADER_IMAGE_SIZE) : 0
+  ) + 8;
+
+function HeaderSide(props: { image?: string | null; text?: string; size?: number; align: "left" | "right" }) {
+  const { image, text, size = DEFAULT_HEADER_IMAGE_SIZE, align } = props;
   if (image)
-    return <Image src={image} style={{ height: 28, maxWidth: 180, objectFit: "contain", objectPosition: align }} />;
+    return (
+      <Image src={image} style={{ height: size, maxWidth: size * 8, objectFit: "contain", objectPosition: align }} />
+    );
   return (
     <Text style={{ fontSize: 10, fontWeight: "semibold", color: "#171717", textAlign: align, maxWidth: 220 }}>
       {text?.trim() ?? ""}
@@ -258,10 +274,10 @@ function PdfHeader(props: { layout: TPdfHeaderFooter }) {
       fixed
       style={{
         position: "absolute",
-        top: 28,
+        top: HEADER_TOP,
         left: GUIDE_MARGIN,
         right: GUIDE_MARGIN,
-        height: 40,
+        height: headerHeight(layout),
         paddingBottom: 8,
         flexDirection: "row",
         justifyContent: "space-between",
@@ -271,8 +287,8 @@ function PdfHeader(props: { layout: TPdfHeaderFooter }) {
           : {}),
       }}
     >
-      <HeaderSide image={layout.leftImage} text={layout.leftText} align="left" />
-      <HeaderSide image={layout.rightImage} text={layout.rightText} align="right" />
+      <HeaderSide image={layout.leftImage} text={layout.leftText} size={layout.leftImageSize} align="left" />
+      <HeaderSide image={layout.rightImage} text={layout.rightText} size={layout.rightImageSize} align="right" />
     </View>
   );
 }
@@ -281,15 +297,19 @@ function PdfHeader(props: { layout: TPdfHeaderFooter }) {
 function CoverMask(props: { layout: TPdfHeaderFooter }) {
   const { layout } = props;
   if (!layout.hideOnCover || layout.coverPages < 1) return null;
-  const blank = (top: boolean) => (
-    <View
-      fixed
-      style={{ position: "absolute", left: 0, right: 0, ...(top ? { top: 0 } : { bottom: 0 }), height: 80 }}
-      render={({ pageNumber }) =>
-        pageNumber <= layout.coverPages ? <View style={{ height: 80, backgroundColor: "#ffffff" }} /> : null
-      }
-    />
-  );
+  const blank = (top: boolean) => {
+    // over the whole header (its images may be tall) or the footer
+    const height = top ? HEADER_TOP + headerHeight(layout) + 4 : 80;
+    return (
+      <View
+        fixed
+        style={{ position: "absolute", left: 0, right: 0, ...(top ? { top: 0 } : { bottom: 0 }), height }}
+        render={({ pageNumber }) =>
+          pageNumber <= layout.coverPages ? <View style={{ height, backgroundColor: "#ffffff" }} /> : null
+        }
+      />
+    );
+  };
   return (
     <>
       {blank(true)}
@@ -487,7 +507,8 @@ export function PDFDocument(props: Props) {
           orientation={orientation}
           style={{
             backgroundColor: "#ffffff",
-            paddingTop: withHeader ? 96 : GUIDE_MARGIN,
+            // the page's text starts below the header, however big its images are
+            paddingTop: withHeader ? Math.max(96, HEADER_TOP + headerHeight(headerFooter) + 20) : GUIDE_MARGIN,
             paddingBottom: withFooter ? 72 : GUIDE_MARGIN,
             paddingHorizontal: GUIDE_MARGIN,
             // the header and footer in the same font as the page

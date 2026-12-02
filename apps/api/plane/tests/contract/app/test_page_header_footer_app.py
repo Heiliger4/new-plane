@@ -15,6 +15,7 @@ HEADER_FOOTER = {
     "left_text": "",
     "right_image": None,
     "right_text": "CBE Super App",
+    "left_image_size": 40,
     "divider": True,
     "footer_text": "CBE Super App User Guide",
     "page_numbers": True,
@@ -64,6 +65,9 @@ class TestPageHeaderFooter:
             {"cover_pages": 50},
             {"cover_pages": "2"},
             {"page_numbers": "yes"},
+            {"left_image_size": 200},
+            {"right_image_size": 4},
+            {"left_image_size": "40"},
         ],
     )
     def test_refused(self, session_client, page_url, change):
