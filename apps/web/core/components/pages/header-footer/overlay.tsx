@@ -163,12 +163,15 @@ export const PageHeaderFooterOverlay = observer(function PageHeaderFooterOverlay
   const { sheet, margin, scale, pages } = geometry;
   const covers = headerFooter?.cover_pages ?? 0;
   // each header image as big as it prints, as far as the margin holds it
+  // the header keeps clear of the sheet's edge and of the text below it
+  const inset = Math.max(8, margin * 0.15);
+  const room = margin - 2 * inset;
   const imageHeight = (image: string | null, size: number | undefined) =>
-    image ? Math.min((size ?? DEFAULT_IMAGE_SIZE) * scale, margin - 8) : 0;
+    image ? Math.min((size ?? DEFAULT_IMAGE_SIZE) * scale, room - 8) : 0;
   const leftHeight = imageHeight(headerFooter?.left_image ?? null, headerFooter?.left_image_size);
   const rightHeight = imageHeight(headerFooter?.right_image ?? null, headerFooter?.right_image_size);
   const zoneHeight = Math.max(24, margin * 0.6);
-  const headerHeight = Math.min(margin, Math.max(zoneHeight, leftHeight + 8, rightHeight + 8));
+  const headerHeight = Math.min(room, Math.max(Math.min(zoneHeight, room), leftHeight + 8, rightHeight + 8));
 
   return (
     <>
@@ -181,7 +184,7 @@ export const PageHeaderFooterOverlay = observer(function PageHeaderFooterOverlay
               // oxlint-disable-next-line react/no-array-index-key
               <Fragment key={index}>
                 <MarginZone
-                  top={sheetPage.top + (margin - headerHeight) / 2}
+                  top={sheetPage.top + inset + (room - headerHeight) / 2}
                   height={headerHeight}
                   margin={margin}
                   label="header"
