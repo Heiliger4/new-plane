@@ -1,4 +1,5 @@
 from django.db.models import Case, CharField, Min, Value, When
+from django.db.models.functions import Coalesce
 
 # Custom ordering for priority and state
 PRIORITY_ORDER = ["urgent", "high", "medium", "low", "none"]
@@ -179,6 +180,14 @@ def order_issue_queryset(issue_queryset, order_by_param="-created_at"):
             "-created_at",
         )
         order_by_param = "-min_values" if order_by_param.startswith("-") else "min_values"
+    # Newest/oldest first: by when the item entered its state (or was created), so an item moved to another state
+    # shows at the top of it, like a new one
+    elif order_by_param in ["created_at", "-created_at"]:
+        descending = order_by_param.startswith("-")
+        issue_queryset = issue_queryset.annotate(placed_at=Coalesce("state_changed_at", "created_at")).order_by(
+            "-placed_at" if descending else "placed_at", order_by_param
+        )
+        order_by_param = "-placed_at" if descending else "placed_at"
     else:
         # If the order_by_param is created_at, then don't add the -created_at
         if "created_at" in order_by_param:

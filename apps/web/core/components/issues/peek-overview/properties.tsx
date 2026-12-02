@@ -156,7 +156,11 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           </SidebarPropertyListItem>
         )}
 
-        <SidebarPropertyListItem icon={StartDatePropertyIcon} label={t("common.order_by.start_date")}>
+        <SidebarPropertyListItem
+          icon={StartDatePropertyIcon}
+          label={t("common.order_by.start_date")}
+          childrenClassName="min-w-0"
+        >
           <div className="flex w-full items-center gap-2">
             <DateDropdown
               value={issue.start_date}
@@ -170,7 +174,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               buttonVariant="transparent-with-text"
               maxDate={maxDate ?? undefined}
               disabled={!canChange("start_date")}
-              className="group w-full grow"
+              className="group w-full min-w-0 grow"
               buttonContainerClassName="w-full text-left h-7.5"
               buttonClassName={`text-body-xs-medium ${issue?.start_date ? "" : "text-placeholder"}`}
               hideIcon
@@ -187,7 +191,11 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           </div>
         </SidebarPropertyListItem>
 
-        <SidebarPropertyListItem icon={DueDatePropertyIcon} label={t("common.order_by.due_date")}>
+        <SidebarPropertyListItem
+          icon={DueDatePropertyIcon}
+          label={t("common.order_by.due_date")}
+          childrenClassName="min-w-0"
+        >
           <div className="flex w-full items-center gap-2">
             <DateDropdown
               value={issue.target_date}
@@ -201,7 +209,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               buttonVariant="transparent-with-text"
               minDate={minDate ?? undefined}
               disabled={!canChange("target_date")}
-              className="group w-full grow"
+              className="group w-full min-w-0 grow"
               buttonContainerClassName="w-full text-left h-7.5"
               buttonClassName={cn("text-body-xs-medium", {
                 "text-placeholder": !issue.target_date,
