@@ -8,7 +8,7 @@ scripts/
 │              --seed-demo: the demo workspaces (seed/run.sh demo; the other seeds are in seed/, see its README)
 │              --export:    this PC's database, uploads and settings into plane-backup/, to move to another PC
 ├── run.sh     the whole app (web, Super Admin, space, live, API, background jobs, Telegram bot, the containers,
-│              Vault, and Jenkins in the background; --no-jenkins leaves it off), then a table of every service's
+│              Vault; --with-jenkins adds Jenkins in the background, off by default), then a table of every service's
 │              address, port and where its login comes from (no passwords).
 │              --prod: the web app as a production build (built at start, served by lib/serve-static.mjs):
 │              use it on a server, where the development server makes every page load slowly

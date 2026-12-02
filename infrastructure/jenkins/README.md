@@ -28,8 +28,8 @@ Open http://127.0.0.1:18080. The login is in Vault: in the Vault UI, `secret/` â
 adds the username to an older secret that has only the password); `casc/` reads them at every start.
 `./docs/scripts/run.sh logins` shows them too.
 
-`./docs/scripts/run.sh` starts it in the background with everything else; the builds need most of this machine's
-memory, so `run.sh --no-jenkins` leaves it off. It checks for new commits every 2 minutes, and **Build Now** on the
+`./docs/scripts/run.sh --with-jenkins` starts it in the background with everything else; plain `run.sh` leaves it
+off (the builds need most of this machine's memory, and a server running the app doesn't need it). It checks for new commits every 2 minutes, and **Build Now** on the
 `eaglelion` job runs it at once.
 
 **Look**: dark when your system is dark (`theme-manager`, `dark-theme`); pick another theme under your name (top right)
