@@ -447,10 +447,6 @@ export function ExportPageModal(props: Props) {
             )}
             {isPDFSelected && isGuideLayout && (
               <div className="space-y-2 rounded-md border-[0.5px] border-subtle p-3">
-                <p className="text-11 text-tertiary">
-                  The workspace logo shows top-left and the project logo top-right of every page, with &quot;
-                  {watch("product_name") || "Product"} User Guide&quot; and &quot;Page X of Y&quot; at the bottom.
-                </p>
                 {(
                   [
                     { name: "product_name", label: "Product or service", placeholder: "e.g. Ethio Direct" },
