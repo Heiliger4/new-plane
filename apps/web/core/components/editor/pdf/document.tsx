@@ -215,7 +215,7 @@ Font.register({
 /**
  * A header and footer the person sets up for the PDF: an image or text on each side of the header (a line under it
  * if they like), a footer text and "Page X of Y". The first `coverPages` pages get no page number, and the numbering
- * starts after them; they can also go without the header and footer.
+ * still counts them (the page after one cover is page 2); they can also go without the header and footer.
  */
 export type TPdfHeaderFooter = {
   /** data: URLs (PNG), or null for none */
@@ -252,34 +252,53 @@ function HeaderSide(props: { image?: string | null; text?: string; align: "left"
 /** The header on every page (not on the cover pages when they go without). */
 function PdfHeader(props: { layout: TPdfHeaderFooter }) {
   const { layout } = props;
+  // drawn as it is on every page: react-pdf loads no image inside a per-page `render`, so the logos would be lost
   return (
     <View
       fixed
-      style={{ position: "absolute", top: 28, left: GUIDE_MARGIN, right: GUIDE_MARGIN }}
-      render={({ pageNumber }) =>
-        layout.hideOnCover && pageNumber <= layout.coverPages ? null : (
-          <View
-            style={{
-              height: 40,
-              paddingBottom: 8,
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              ...(layout.divider
-                ? { borderBottomWidth: 1, borderBottomColor: "#d4d4d4", borderBottomStyle: "solid" as const }
-                : {}),
-            }}
-          >
-            <HeaderSide image={layout.leftImage} text={layout.leftText} align="left" />
-            <HeaderSide image={layout.rightImage} text={layout.rightText} align="right" />
-          </View>
-        )
-      }
-    />
+      style={{
+        position: "absolute",
+        top: 28,
+        left: GUIDE_MARGIN,
+        right: GUIDE_MARGIN,
+        height: 40,
+        paddingBottom: 8,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        ...(layout.divider
+          ? { borderBottomWidth: 1, borderBottomColor: "#d4d4d4", borderBottomStyle: "solid" as const }
+          : {}),
+      }}
+    >
+      <HeaderSide image={layout.leftImage} text={layout.leftText} align="left" />
+      <HeaderSide image={layout.rightImage} text={layout.rightText} align="right" />
+    </View>
   );
 }
 
-/** The footer text and "Page X of Y" (counted after the cover pages, which show no number). */
+/** A white sheet over the header and footer on the cover pages, when they go without them (drawn after both). */
+function CoverMask(props: { layout: TPdfHeaderFooter }) {
+  const { layout } = props;
+  if (!layout.hideOnCover || layout.coverPages < 1) return null;
+  const blank = (top: boolean) => (
+    <View
+      fixed
+      style={{ position: "absolute", left: 0, right: 0, ...(top ? { top: 0 } : { bottom: 0 }), height: 80 }}
+      render={({ pageNumber }) =>
+        pageNumber <= layout.coverPages ? <View style={{ height: 80, backgroundColor: "#ffffff" }} /> : null
+      }
+    />
+  );
+  return (
+    <>
+      {blank(true)}
+      {blank(false)}
+    </>
+  );
+}
+
+/** The footer text and "Page X of Y" (the cover pages count but show no number). */
 function PdfFooter(props: { layout: TPdfHeaderFooter }) {
   const { layout } = props;
   const hidden = (pageNumber: number) => layout.hideOnCover && pageNumber <= layout.coverPages;
@@ -300,9 +319,8 @@ function PdfFooter(props: { layout: TPdfHeaderFooter }) {
       <Text render={({ pageNumber }) => (hidden(pageNumber) ? "" : (layout.footerText?.trim() ?? ""))} />
       <Text
         render={({ pageNumber, totalPages }) =>
-          layout.pageNumbers && pageNumber > layout.coverPages
-            ? `Page ${pageNumber - layout.coverPages} of ${Math.max(1, totalPages - layout.coverPages)}`
-            : ""
+          // the cover pages count (the page after one cover is page 2); they only show no number
+          layout.pageNumbers && pageNumber > layout.coverPages ? `Page ${pageNumber} of ${totalPages}` : ""
         }
       />
     </View>
@@ -433,6 +451,7 @@ export function PDFDocument(props: Props) {
           {headerFooter
             ? withFooter && <PdfFooter layout={headerFooter} />
             : pageNumbers && <PageNumber numbers={pageNumbers} />}
+          {headerFooter && <CoverMask layout={headerFooter} />}
         </Page>
       ))}
     </Document>
