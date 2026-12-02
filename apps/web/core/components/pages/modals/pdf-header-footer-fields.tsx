@@ -186,10 +186,11 @@ function ToggleRow(props: { label: string; value: boolean; onChange: (value: boo
 /** The header, footer and cover pages of a page's PDF. */
 export function PdfHeaderFooterFields(props: {
   settings: THeaderFooterSettings;
-  onChange: (settings: THeaderFooterSettings) => void;
+  /** merges the change into the latest settings (an image arrives after it is read, other changes may come first) */
+  onChange: (patch: Partial<THeaderFooterSettings>) => void;
 }) {
   const { settings, onChange } = props;
-  const set = (patch: Partial<THeaderFooterSettings>) => onChange({ ...settings, ...patch });
+  const set = onChange;
 
   return (
     <div className="space-y-4 rounded-md border-[0.5px] border-subtle p-3">

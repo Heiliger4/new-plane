@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PageProps } from "@react-pdf/renderer";
 import { pdf } from "@react-pdf/renderer";
 import { Controller, useForm } from "react-hook-form";
@@ -147,37 +147,57 @@ export function ExportPageModal(props: Props) {
   // the header and footer last used for this page; the first time, the workspace and project logos and
   // "<project> User Guide", which the person can change or remove
   const [headerFooter, setHeaderFooter] = useState<THeaderFooterSettings | null>(null);
+  // the workspace and project as they are when the dialog opens (the stores refresh them while it is open, and that
+  // must not put the default logos back over the person's own)
+  const brandRef = useRef({ project, currentWorkspace });
+  brandRef.current = { project, currentWorkspace };
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setHeaderFooter(null);
+      return;
+    }
     const remembered = readHeaderFooter(pageId);
     if (remembered) {
       setHeaderFooter(remembered);
       return;
     }
     let cancelled = false;
-    const productName = project?.name ?? currentWorkspace?.name ?? "";
-    const productLogo = project?.logo_props?.in_use === "image" ? project.logo_props.image?.url : null;
     const loadDefaults = async () => {
-      const [left, right] = await Promise.all([logoAsPng(currentWorkspace?.logo_url), logoAsPng(productLogo)]);
+      const { project: openProject, currentWorkspace: workspace } = brandRef.current;
+      const productName = openProject?.name ?? workspace?.name ?? "";
+      const productLogo = openProject?.logo_props?.in_use === "image" ? openProject.logo_props.image?.url : null;
+      const [left, right] = await Promise.all([logoAsPng(workspace?.logo_url), logoAsPng(productLogo)]);
       if (cancelled) return;
-      setHeaderFooter({
-        enabled: true,
-        left_image: left,
-        left_text: left ? "" : (currentWorkspace?.name ?? ""),
-        right_image: right,
-        right_text: right ? "" : productName,
-        divider: true,
-        footer_text: productName ? `${productName} User Guide` : "",
-        page_numbers: true,
-        cover_pages: 0,
-        hide_on_cover: false,
-      });
+      // only if nothing was set meanwhile
+      setHeaderFooter(
+        (current) =>
+          current ?? {
+            enabled: true,
+            left_image: left,
+            left_text: left ? "" : (workspace?.name ?? ""),
+            right_image: right,
+            right_text: right ? "" : productName,
+            divider: true,
+            footer_text: productName ? `${productName} User Guide` : "",
+            page_numbers: true,
+            cover_pages: 0,
+            hide_on_cover: false,
+          }
+      );
     };
     void loadDefaults();
     return () => {
       cancelled = true;
     };
-  }, [isOpen, pageId, project, currentWorkspace]);
+  }, [isOpen, pageId]);
+  /** a change to the header or footer, kept for this page right away (not only when exporting) */
+  const updateHeaderFooter = (patch: Partial<THeaderFooterSettings>) =>
+    setHeaderFooter((current) => {
+      if (!current) return current;
+      const next = { ...current, ...patch };
+      saveHeaderFooter(pageId, next);
+      return next;
+    });
   // form info
   const { control, reset, watch } = useForm<TFormValues>({
     defaultValues: pageDefaults,
@@ -365,7 +385,7 @@ export function ExportPageModal(props: Props) {
                   }
                   buttonClassName="border-none"
                   value={headerFooter.enabled ? "custom" : "plain"}
-                  onChange={(val: TPdfLayout) => setHeaderFooter({ ...headerFooter, enabled: val === "custom" })}
+                  onChange={(val: TPdfLayout) => updateHeaderFooter({ enabled: val === "custom" })}
                   className="flex-shrink-0"
                   placement="bottom-end"
                 >
@@ -378,7 +398,7 @@ export function ExportPageModal(props: Props) {
               </div>
             )}
             {isPDFSelected && headerFooter?.enabled && (
-              <PdfHeaderFooterFields settings={headerFooter} onChange={setHeaderFooter} />
+              <PdfHeaderFooterFields settings={headerFooter} onChange={updateHeaderFooter} />
             )}
           </div>
         </div>
