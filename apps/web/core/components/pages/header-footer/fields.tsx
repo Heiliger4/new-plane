@@ -122,6 +122,41 @@ function ToggleRow(props: { label: string; value: boolean; onChange: (value: boo
   );
 }
 
+/**
+ * The cover pages: how many pages at the start are a cover (the first page, by default), with no page number and,
+ * unless switched on, no header or footer. In both editors, as it decides where either shows.
+ */
+function CoverFields(props: TFieldsProps) {
+  const { value, onChange } = props;
+  return (
+    <div className="space-y-3 border-t-[0.5px] border-subtle pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor="page-cover-pages" className="text-13 text-secondary">
+          Cover pages
+        </label>
+        <Input
+          id="page-cover-pages"
+          type="number"
+          min={0}
+          max={MAX_COVER_PAGES}
+          value={String(value.cover_pages)}
+          onChange={(e) =>
+            onChange({ cover_pages: Math.min(Math.max(0, Number(e.target.value) || 0), MAX_COVER_PAGES) })
+          }
+          className="w-16 text-13"
+        />
+      </div>
+      {value.cover_pages > 0 && (
+        <ToggleRow
+          label="No header or footer on the cover pages"
+          value={value.hide_on_cover}
+          onChange={(hide_on_cover) => onChange({ hide_on_cover })}
+        />
+      )}
+    </div>
+  );
+}
+
 /** The header: an image or a text on each side, and a line under it. */
 export function HeaderFields(props: TFieldsProps) {
   const { value, onChange } = props;
@@ -148,11 +183,12 @@ export function HeaderFields(props: TFieldsProps) {
         />
       </div>
       <ToggleRow label="Line under the header" value={value.divider} onChange={(divider) => onChange({ divider })} />
+      <CoverFields value={value} onChange={onChange} />
     </div>
   );
 }
 
-/** The footer: a text, "Page X of Y", and the cover pages that show no number. */
+/** The footer: a text, "Page X of Y" (the cover pages show no number), and the cover pages. */
 export function FooterFields(props: TFieldsProps) {
   const { value, onChange } = props;
   return (
@@ -170,29 +206,7 @@ export function FooterFields(props: TFieldsProps) {
         value={value.page_numbers}
         onChange={(page_numbers) => onChange({ page_numbers })}
       />
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor="page-cover-pages" className="text-13 text-secondary">
-          Cover pages without a page number
-        </label>
-        <Input
-          id="page-cover-pages"
-          type="number"
-          min={0}
-          max={MAX_COVER_PAGES}
-          value={String(value.cover_pages)}
-          onChange={(e) =>
-            onChange({ cover_pages: Math.min(Math.max(0, Number(e.target.value) || 0), MAX_COVER_PAGES) })
-          }
-          className="w-16 text-13"
-        />
-      </div>
-      {value.cover_pages > 0 && (
-        <ToggleRow
-          label="No header or footer on the cover pages"
-          value={value.hide_on_cover}
-          onChange={(hide_on_cover) => onChange({ hide_on_cover })}
-        />
-      )}
+      <CoverFields value={value} onChange={onChange} />
     </div>
   );
 }

@@ -21,7 +21,8 @@ export const EMPTY_HEADER_FOOTER: TPageHeaderFooter = {
   divider: true,
   footer_text: "",
   page_numbers: true,
-  cover_pages: 0,
+  // the first page is a cover: no header, footer or page number there
+  cover_pages: 1,
   hide_on_cover: true,
 };
 
