@@ -212,60 +212,77 @@ Font.register({
   ],
 });
 
-/** The branded "user guide" layout: logos and a divider at the top, a title block on page 1, a footer below. */
-export type TPdfGuide = {
-  title: string;
-  description?: string;
-  version?: string;
-  /** already formatted, e.g. "Dec 2, 2026" */
-  updatedAt?: string;
-  companyName: string;
-  /** a data: URL (PNG) or nothing, when the name shows instead */
-  companyLogo?: string | null;
-  productName: string;
-  productLogo?: string | null;
+/**
+ * A header and footer the person sets up for the PDF: an image or text on each side of the header (a line under it
+ * if they like), a footer text and "Page X of Y". The first `coverPages` pages get no page number, and the numbering
+ * starts after them; they can also go without the header and footer.
+ */
+export type TPdfHeaderFooter = {
+  /** data: URLs (PNG), or null for none */
+  leftImage?: string | null;
+  leftText?: string;
+  rightImage?: string | null;
+  rightText?: string;
+  divider: boolean;
+  footerText?: string;
+  pageNumbers: boolean;
+  coverPages: number;
+  hideOnCover: boolean;
 };
 
 const GUIDE_MARGIN = 64;
 const GUIDE_TEXT = "#5f5f5f";
 
-/** A logo, or its name when there is no logo to draw. */
-function Brand(props: { logo?: string | null; name: string; align: "left" | "right" }) {
-  const { logo, name, align } = props;
-  if (logo)
-    return <Image src={logo} style={{ height: 28, maxWidth: 160, objectFit: "contain", objectPosition: align }} />;
-  return <Text style={{ fontSize: 11, fontWeight: "semibold", color: "#171717", textAlign: align }}>{name}</Text>;
-}
+const hasHeader = (layout: TPdfHeaderFooter) =>
+  !!(layout.leftImage || layout.leftText?.trim() || layout.rightImage || layout.rightText?.trim());
+const hasFooter = (layout: TPdfHeaderFooter) => !!(layout.footerText?.trim() || layout.pageNumbers);
 
-/** The company logo top-left, the product logo top-right, and a line under them, on every page. */
-function GuideHeader(props: { guide: TPdfGuide }) {
-  const { guide } = props;
+/** One side of the header: its image, or its text. */
+function HeaderSide(props: { image?: string | null; text?: string; align: "left" | "right" }) {
+  const { image, text, align } = props;
+  if (image)
+    return <Image src={image} style={{ height: 28, maxWidth: 180, objectFit: "contain", objectPosition: align }} />;
   return (
-    <View
-      fixed
-      style={{
-        position: "absolute",
-        top: 28,
-        left: GUIDE_MARGIN,
-        right: GUIDE_MARGIN,
-        height: 40,
-        paddingBottom: 8,
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-        borderBottomWidth: 1,
-        borderBottomColor: "#d4d4d4",
-        borderBottomStyle: "solid",
-      }}
-    >
-      <Brand logo={guide.companyLogo} name={guide.companyName} align="left" />
-      <Brand logo={guide.productLogo} name={guide.productName} align="right" />
-    </View>
+    <Text style={{ fontSize: 10, fontWeight: "semibold", color: "#171717", textAlign: align, maxWidth: 220 }}>
+      {text?.trim() ?? ""}
+    </Text>
   );
 }
 
-/** "<Product> User Guide" and "Page X of Y" at the bottom of every page. */
-function GuideFooter(props: { guide: TPdfGuide }) {
+/** The header on every page (not on the cover pages when they go without). */
+function PdfHeader(props: { layout: TPdfHeaderFooter }) {
+  const { layout } = props;
+  return (
+    <View
+      fixed
+      style={{ position: "absolute", top: 28, left: GUIDE_MARGIN, right: GUIDE_MARGIN }}
+      render={({ pageNumber }) =>
+        layout.hideOnCover && pageNumber <= layout.coverPages ? null : (
+          <View
+            style={{
+              height: 40,
+              paddingBottom: 8,
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              ...(layout.divider
+                ? { borderBottomWidth: 1, borderBottomColor: "#d4d4d4", borderBottomStyle: "solid" as const }
+                : {}),
+            }}
+          >
+            <HeaderSide image={layout.leftImage} text={layout.leftText} align="left" />
+            <HeaderSide image={layout.rightImage} text={layout.rightText} align="right" />
+          </View>
+        )
+      }
+    />
+  );
+}
+
+/** The footer text and "Page X of Y" (counted after the cover pages, which show no number). */
+function PdfFooter(props: { layout: TPdfHeaderFooter }) {
+  const { layout } = props;
+  const hidden = (pageNumber: number) => layout.hideOnCover && pageNumber <= layout.coverPages;
   return (
     <View
       fixed
@@ -280,27 +297,14 @@ function GuideFooter(props: { guide: TPdfGuide }) {
         color: GUIDE_TEXT,
       }}
     >
-      <Text>{`${props.guide.productName} User Guide`}</Text>
-      <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
-    </View>
-  );
-}
-
-/** Page 1: the guide's title, a short description, its version and when it was last updated. */
-function GuideTitleBlock(props: { guide: TPdfGuide }) {
-  const { title, description, version, updatedAt } = props.guide;
-  const meta = [version ? `Version ${version}` : null, updatedAt ? `Last updated ${updatedAt}` : null]
-    .filter(Boolean)
-    .join("  ·  ");
-  return (
-    <View style={{ marginBottom: 20 }}>
-      <Text style={{ fontSize: convertRemToPixel(1.6), fontWeight: "bold", color: "#171717" }}>{title}</Text>
-      {description ? (
-        <Text style={{ marginTop: 6, fontSize: convertRemToPixel(0.85), color: "#404040", lineHeight: 1.4 }}>
-          {description}
-        </Text>
-      ) : null}
-      {meta ? <Text style={{ marginTop: 8, fontSize: 9, color: GUIDE_TEXT }}>{meta}</Text> : null}
+      <Text render={({ pageNumber }) => (hidden(pageNumber) ? "" : (layout.footerText?.trim() ?? ""))} />
+      <Text
+        render={({ pageNumber, totalPages }) =>
+          layout.pageNumbers && pageNumber > layout.coverPages
+            ? `Page ${pageNumber - layout.coverPages} of ${Math.max(1, totalPages - layout.coverPages)}`
+            : ""
+        }
+      />
     </View>
   );
 }
@@ -328,8 +332,8 @@ const HEADING_RENDERERS = {
 
 type Props = {
   content: string;
-  /** the branded user guide layout (header, title block, footer with "Page X of Y"); a plain page without it */
-  guide?: TPdfGuide | null;
+  /** the person's own header and footer (images, texts, "Page X of Y", cover pages); a plain page without it */
+  headerFooter?: TPdfHeaderFooter | null;
   pageFormat: PageProps["size"];
   /** as the page is laid out in the editor */
   orientation?: PageProps["orientation"];
@@ -368,33 +372,31 @@ export const splitAtPageBreaks = (content: string) => {
 };
 
 export function PDFDocument(props: Props) {
-  const { content, pageFormat, orientation = "portrait", pageNumbers, guide } = props;
+  const { content, pageFormat, orientation = "portrait", pageNumbers, headerFooter } = props;
+  const withHeader = !!headerFooter && hasHeader(headerFooter);
+  const withFooter = !!headerFooter && hasFooter(headerFooter);
 
   return (
-    <Document title={guide?.title}>
-      {splitAtPageBreaks(content).map((piece, index) => (
+    <Document>
+      {splitAtPageBreaks(content).map((piece) => (
         <Page
           key={piece.id}
           size={pageFormat}
           orientation={orientation}
-          style={
-            guide
-              ? {
-                  backgroundColor: "#ffffff",
-                  paddingTop: 96,
-                  paddingBottom: 72,
-                  paddingHorizontal: GUIDE_MARGIN,
-                  fontFamily: "Inter",
-                }
-              : { backgroundColor: "#ffffff", padding: 64 }
-          }
+          style={{
+            backgroundColor: "#ffffff",
+            paddingTop: withHeader ? 96 : GUIDE_MARGIN,
+            paddingBottom: withFooter ? 72 : GUIDE_MARGIN,
+            paddingHorizontal: GUIDE_MARGIN,
+          }}
         >
-          {guide && <GuideHeader guide={guide} />}
-          {guide && index === 0 && <GuideTitleBlock guide={guide} />}
+          {headerFooter && withHeader && <PdfHeader layout={headerFooter} />}
           <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET} renderers={HEADING_RENDERERS}>
             {piece.html}
           </Html>
-          {guide ? <GuideFooter guide={guide} /> : pageNumbers && <PageNumber numbers={pageNumbers} />}
+          {headerFooter
+            ? withFooter && <PdfFooter layout={headerFooter} />
+            : pageNumbers && <PageNumber numbers={pageNumbers} />}
         </Page>
       ))}
     </Document>

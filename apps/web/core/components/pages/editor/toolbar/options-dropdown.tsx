@@ -165,7 +165,6 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
         onClose={() => setIsExportModalOpen(false)}
         pageTitle={name ?? ""}
         pageId={page.id}
-        updatedAt={page.updated_at}
       />
       <PageActions
         extraOptions={EXTRA_MENU_OPTIONS}

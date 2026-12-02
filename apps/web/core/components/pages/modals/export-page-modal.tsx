@@ -8,13 +8,19 @@ import type { EditorRefApi } from "@plane/editor";
 // plane ui
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { CustomSelect, EModalPosition, EModalWidth, Input, ModalCore } from "@plane/ui";
-import { getFileURL, renderFormattedDate } from "@plane/utils";
+import { CustomSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 // components
 import { PDFDocument } from "@/components/editor/pdf";
-import type { TPdfGuide } from "@/components/editor/pdf/document";
 import { useProject } from "@/hooks/store/use-project";
 import { useWorkspace } from "@/hooks/store/use-workspace";
+import type { THeaderFooterSettings } from "./pdf-header-footer-fields";
+import {
+  PdfHeaderFooterFields,
+  logoAsPng,
+  readHeaderFooter,
+  saveHeaderFooter,
+  toPdfHeaderFooter,
+} from "./pdf-header-footer-fields";
 // hooks
 import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
 import { usePageFilters } from "@/hooks/use-page-filters";
@@ -24,88 +30,25 @@ type Props = {
   isOpen: boolean;
   onClose: () => void;
   pageTitle: string;
-  /** the page's id, to remember its guide details (version, description) for the next export */
+  /** the page's id, to remember its PDF header and footer for the next export */
   pageId?: string;
-  /** when the page was last changed, shown on the PDF's first page */
-  updatedAt?: Date | string;
 };
 
 type TExportFormats = "pdf" | "markdown";
 type TPageFormats = Exclude<PageProps["size"], undefined>;
 type TContentVariety = "everything" | "no-assets";
-type TPdfLayout = "guide" | "plain";
+type TPdfLayout = "custom" | "plain";
 
 type TFormValues = {
   export_format: TExportFormats;
   page_format: TPageFormats;
   content_variety: TContentVariety;
-  pdf_layout: TPdfLayout;
-  product_name: string;
-  description: string;
-  version: string;
 };
-
-type TGuideDetails = Pick<TFormValues, "product_name" | "description" | "version">;
 
 const PDF_LAYOUTS: { key: TPdfLayout; label: string }[] = [
-  { key: "guide", label: "User guide" },
+  { key: "custom", label: "Custom header & footer" },
   { key: "plain", label: "Plain page" },
 ];
-
-const guideStorageKey = (pageId: string) => `page-pdf-guide:${pageId}`;
-
-/** The guide details last used for this page (kept in this browser), so the next export starts from them. */
-const readGuideDetails = (pageId: string | undefined): Partial<TGuideDetails> => {
-  if (!pageId) return {};
-  try {
-    const stored = window.localStorage.getItem(guideStorageKey(pageId));
-    return stored ? (JSON.parse(stored) as Partial<TGuideDetails>) : {};
-  } catch {
-    return {};
-  }
-};
-
-const saveGuideDetails = (pageId: string | undefined, details: TGuideDetails) => {
-  if (!pageId) return;
-  try {
-    window.localStorage.setItem(guideStorageKey(pageId), JSON.stringify(details));
-  } catch {
-    // private mode or full storage: the details are just not remembered
-  }
-};
-
-/**
- * A logo as a PNG data: URL the PDF can draw (it takes PNG or JPEG only; logos may be .ico, SVG or WebP), or null when
- * it can't be read, so the name shows instead.
- */
-const logoAsPng = async (src: string | null | undefined): Promise<string | null> => {
-  const url = src ? getFileURL(src) : undefined;
-  if (!url) return null;
-  try {
-    // our own logos come as their bytes from the API (the file store's redirect can't be read from here)
-    const response = await fetch(url.includes("/api/assets/v2/static/") ? `${url}?content=1` : url, {
-      credentials: "include",
-    });
-    if (!response.ok) return null;
-    const objectUrl = URL.createObjectURL(await response.blob());
-    try {
-      const image = new window.Image();
-      image.src = objectUrl;
-      await image.decode();
-      const height = 112;
-      const width = Math.max(1, Math.round((image.naturalWidth / Math.max(1, image.naturalHeight)) * height));
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      canvas.getContext("2d")?.drawImage(image, 0, 0, width, height);
-      return canvas.toDataURL("image/png");
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  } catch {
-    return null;
-  }
-};
 
 const EXPORT_FORMATS: {
   key: TExportFormats;
@@ -173,10 +116,6 @@ const defaultValues: TFormValues = {
   export_format: "pdf",
   page_format: "A4",
   content_variety: "everything",
-  pdf_layout: "guide",
-  product_name: "",
-  description: "",
-  version: "1.0",
 };
 
 const initiateDownload = (blob: Blob, filename: string) => {
@@ -193,7 +132,7 @@ const initiateDownload = (blob: Blob, filename: string) => {
 // handle export as a PDF
 
 export function ExportPageModal(props: Props) {
-  const { editorRef, isOpen, onClose, pageTitle, pageId, updatedAt } = props;
+  const { editorRef, isOpen, onClose, pageTitle, pageId } = props;
   // states
   const [isExporting, setIsExporting] = useState(false);
   // params
@@ -204,17 +143,41 @@ export function ExportPageModal(props: Props) {
   const project = projectId ? getProjectById(projectId) : undefined;
   // the PDF is laid out like the page: on its paper (A4 unless the page setup chose another), portrait or landscape
   const { isPaged, orientation, pageSize, pageNumbers } = usePageFilters();
-  const [rememberedGuide, setRememberedGuide] = useState<Partial<TGuideDetails>>({});
+  const pageDefaults: TFormValues = { ...defaultValues, page_format: isPaged ? pageSize : defaultValues.page_format };
+  // the header and footer last used for this page; the first time, the workspace and project logos and
+  // "<project> User Guide", which the person can change or remove
+  const [headerFooter, setHeaderFooter] = useState<THeaderFooterSettings | null>(null);
   useEffect(() => {
-    if (isOpen) setRememberedGuide(readGuideDetails(pageId));
-  }, [isOpen, pageId]);
-  const pageDefaults: TFormValues = {
-    ...defaultValues,
-    page_format: isPaged ? pageSize : defaultValues.page_format,
-    // the product is the project (or the workspace for a workspace page) unless named otherwise before
-    product_name: project?.name ?? currentWorkspace?.name ?? "",
-    ...rememberedGuide,
-  };
+    if (!isOpen) return;
+    const remembered = readHeaderFooter(pageId);
+    if (remembered) {
+      setHeaderFooter(remembered);
+      return;
+    }
+    let cancelled = false;
+    const productName = project?.name ?? currentWorkspace?.name ?? "";
+    const productLogo = project?.logo_props?.in_use === "image" ? project.logo_props.image?.url : null;
+    const loadDefaults = async () => {
+      const [left, right] = await Promise.all([logoAsPng(currentWorkspace?.logo_url), logoAsPng(productLogo)]);
+      if (cancelled) return;
+      setHeaderFooter({
+        enabled: true,
+        left_image: left,
+        left_text: left ? "" : (currentWorkspace?.name ?? ""),
+        right_image: right,
+        right_text: right ? "" : productName,
+        divider: true,
+        footer_text: productName ? `${productName} User Guide` : "",
+        page_numbers: true,
+        cover_pages: 0,
+        hide_on_cover: false,
+      });
+    };
+    void loadDefaults();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, pageId, project, currentWorkspace]);
   // form info
   const { control, reset, watch } = useForm<TFormValues>({
     defaultValues: pageDefaults,
@@ -231,7 +194,6 @@ export function ExportPageModal(props: Props) {
   const selectedExportFormat = watch("export_format");
   const selectedPageFormat = watch("page_format");
   const selectedContentVariety = watch("content_variety");
-  const isGuideLayout = watch("pdf_layout") === "guide";
   const isPDFSelected = selectedExportFormat === "pdf";
   const fileName = pageTitle
     ?.toLowerCase()
@@ -245,37 +207,11 @@ export function ExportPageModal(props: Props) {
     }, 300);
   };
 
-  const buildGuide = async (): Promise<TPdfGuide | null> => {
-    if (!isGuideLayout) return null;
-    const details: TGuideDetails = {
-      product_name: watch("product_name").trim(),
-      description: watch("description").trim(),
-      version: watch("version").trim(),
-    };
-    saveGuideDetails(pageId, details);
-    const productLogoSrc = project?.logo_props?.in_use === "image" ? project.logo_props.image?.url : null;
-    const [companyLogo, productLogo] = await Promise.all([
-      logoAsPng(currentWorkspace?.logo_url),
-      logoAsPng(productLogoSrc),
-    ]);
-    const productName = details.product_name || project?.name || currentWorkspace?.name || pageTitle;
-    return {
-      title: pageTitle,
-      description: details.description,
-      version: details.version,
-      updatedAt: updatedAt ? renderFormattedDate(updatedAt) : undefined,
-      companyName: currentWorkspace?.name ?? "",
-      companyLogo,
-      productName,
-      productLogo,
-    };
-  };
-
   const handleExportAsPDF = async () => {
     try {
-      const guide = await buildGuide();
-      // the guide layout shows the title in its own block on page 1
-      const pageContent = `${guide ? "" : `<h1 class="page-title">${pageTitle}</h1>`}${editorRef?.getDocument().html ?? "<p></p>"}`;
+      if (headerFooter) saveHeaderFooter(pageId, headerFooter);
+      const layout = headerFooter ? toPdfHeaderFooter(headerFooter) : null;
+      const pageContent = `<h1 class="page-title">${pageTitle}</h1>${editorRef?.getDocument().html ?? "<p></p>"}`;
       const parsedPageContent = await replaceCustomComponentsFromHTMLContent({
         htmlContent: pageContent,
         noAssets: selectedContentVariety === "no-assets",
@@ -287,7 +223,7 @@ export function ExportPageModal(props: Props) {
           pageFormat={selectedPageFormat}
           orientation={isPaged ? orientation : "portrait"}
           pageNumbers={isPaged ? pageNumbers : null}
-          guide={guide}
+          headerFooter={layout}
         />
       ).toBlob();
       initiateDownload(blob, `${fileName}-${selectedPageFormat.toString().toLowerCase()}.pdf`);
@@ -420,61 +356,29 @@ export function ExportPageModal(props: Props) {
                 />
               </div>
             )}
-            {isPDFSelected && (
+            {isPDFSelected && headerFooter && (
               <div className="flex items-center justify-between gap-2">
                 <h6 className="flex-shrink-0 text-13 text-secondary">Layout</h6>
-                <Controller
-                  control={control}
-                  name="pdf_layout"
-                  render={({ field: { onChange, value } }) => (
-                    <CustomSelect
-                      label={PDF_LAYOUTS.find((layout) => layout.key === value)?.label}
-                      buttonClassName="border-none"
-                      value={value}
-                      onChange={(val: TPdfLayout) => onChange(val)}
-                      className="flex-shrink-0"
-                      placement="bottom-end"
-                    >
-                      {PDF_LAYOUTS.map((layout) => (
-                        <CustomSelect.Option key={layout.key} value={layout.key}>
-                          {layout.label}
-                        </CustomSelect.Option>
-                      ))}
-                    </CustomSelect>
-                  )}
-                />
+                <CustomSelect
+                  label={
+                    PDF_LAYOUTS.find((layout) => layout.key === (headerFooter.enabled ? "custom" : "plain"))?.label
+                  }
+                  buttonClassName="border-none"
+                  value={headerFooter.enabled ? "custom" : "plain"}
+                  onChange={(val: TPdfLayout) => setHeaderFooter({ ...headerFooter, enabled: val === "custom" })}
+                  className="flex-shrink-0"
+                  placement="bottom-end"
+                >
+                  {PDF_LAYOUTS.map((layout) => (
+                    <CustomSelect.Option key={layout.key} value={layout.key}>
+                      {layout.label}
+                    </CustomSelect.Option>
+                  ))}
+                </CustomSelect>
               </div>
             )}
-            {isPDFSelected && isGuideLayout && (
-              <div className="space-y-2 rounded-md border-[0.5px] border-subtle p-3">
-                {(
-                  [
-                    { name: "product_name", label: "Product or service", placeholder: "e.g. Ethio Direct" },
-                    { name: "description", label: "Short description", placeholder: "What this guide covers" },
-                    { name: "version", label: "Version", placeholder: "e.g. 1.0" },
-                  ] as const
-                ).map((field) => (
-                  <div key={field.name} className="flex items-center justify-between gap-3">
-                    <label htmlFor={`pdf-${field.name}`} className="flex-shrink-0 text-13 text-secondary">
-                      {field.label}
-                    </label>
-                    <Controller
-                      control={control}
-                      name={field.name}
-                      render={({ field: { onChange, value } }) => (
-                        <Input
-                          id={`pdf-${field.name}`}
-                          value={value}
-                          onChange={(e) => onChange(e.target.value)}
-                          placeholder={field.placeholder}
-                          className="w-52 text-13"
-                          maxLength={field.name === "description" ? 300 : 80}
-                        />
-                      )}
-                    />
-                  </div>
-                ))}
-              </div>
+            {isPDFSelected && headerFooter?.enabled && (
+              <PdfHeaderFooterFields settings={headerFooter} onChange={setHeaderFooter} />
             )}
           </div>
         </div>
