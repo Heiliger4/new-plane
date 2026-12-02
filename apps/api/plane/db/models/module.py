@@ -68,6 +68,9 @@ class Module(ProjectBaseModel):
     description_html = models.JSONField(verbose_name="Module Description HTML", blank=True, null=True)
     start_date = models.DateField(null=True)
     target_date = models.DateField(null=True)
+    # optional time of day for the dates above (wall-clock, like the dates); cleared when its date is cleared
+    start_time = models.TimeField(null=True, blank=True)
+    target_time = models.TimeField(null=True, blank=True)
     status = models.CharField(
         choices=(
             ("backlog", "Backlog"),

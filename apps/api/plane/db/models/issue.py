@@ -142,6 +142,9 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
     )
     start_date = models.DateField(null=True, blank=True)
     target_date = models.DateField(null=True, blank=True)
+    # optional time of day for the dates above (wall-clock, like the dates); cleared when its date is cleared
+    start_time = models.TimeField(null=True, blank=True)
+    target_time = models.TimeField(null=True, blank=True)
     assignees = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         blank=True,

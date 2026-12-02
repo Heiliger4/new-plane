@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
-import { Info, SquareUser } from "lucide-react";
+import { Clock, Info, SquareUser } from "lucide-react";
 import { Disclosure, Transition } from "@headlessui/react";
 import { MODULE_STATUS, EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 // plane types
@@ -24,6 +24,7 @@ import { Loader, CustomSelect, TextArea } from "@plane/ui";
 // helpers
 import { getDate, renderFormattedPayloadDate } from "@plane/utils";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
+import { TimeInput } from "@/components/dropdowns/time-input";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { CreateUpdateModuleLinkModal, ModuleAnalyticsProgress, ModuleLinksList } from "@/components/modules";
 // hooks
@@ -107,10 +108,28 @@ export const ModuleAnalyticsSidebar = observer(function ModuleAnalyticsSidebar(p
     }
   };
 
+  const handleTimeChange = async (field: "start_time" | "target_time", value: string | null) => {
+    try {
+      await submitChanges({ [field]: value });
+    } catch (error) {
+      const data = error as { error?: string; non_field_errors?: string[] } | string[] | undefined;
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Time not saved",
+        message:
+          (Array.isArray(data) ? data[0] : (data?.non_field_errors?.[0] ?? data?.error)) ??
+          "The time could not be saved.",
+      });
+    }
+  };
+
   const handleDateChange = async (startDate: Date | undefined, targetDate: Date | undefined) => {
     submitChanges({
       start_date: startDate ? renderFormattedPayloadDate(startDate) : null,
       target_date: targetDate ? renderFormattedPayloadDate(targetDate) : null,
+      // clearing a date clears its time
+      ...(startDate ? {} : { start_time: null }),
+      ...(targetDate ? {} : { target_time: null }),
     });
     setToast({
       type: TOAST_TYPE.SUCCESS,
@@ -210,8 +229,8 @@ export const ModuleAnalyticsSidebar = observer(function ModuleAnalyticsSidebar(p
                     </span>
                   }
                   value={value}
-                  onChange={(value: any) => {
-                    submitChanges({ status: value });
+                  onChange={(nextStatus: IModule["status"]) => {
+                    submitChanges({ status: nextStatus });
                   }}
                   disabled={!isEditingAllowed || isArchived}
                 >
@@ -281,6 +300,33 @@ export const ModuleAnalyticsSidebar = observer(function ModuleAnalyticsSidebar(p
               />
             </div>
           </div>
+          {(moduleDetails.start_date || moduleDetails.target_date) && (
+            <div className="flex items-center justify-start gap-1">
+              <div className="flex w-2/5 items-center justify-start gap-2 text-tertiary">
+                <Clock className="h-4 w-4" />
+                <span className="text-14">Times</span>
+              </div>
+              <div className="flex w-3/5 items-center gap-2 text-13">
+                {moduleDetails.start_date && (
+                  <TimeInput
+                    label="Start time"
+                    value={moduleDetails.start_time}
+                    onChange={(val) => void handleTimeChange("start_time", val)}
+                    disabled={!isEditingAllowed || isArchived}
+                  />
+                )}
+                {moduleDetails.start_date && moduleDetails.target_date && <span className="text-tertiary">–</span>}
+                {moduleDetails.target_date && (
+                  <TimeInput
+                    label="End time"
+                    value={moduleDetails.target_time}
+                    onChange={(val) => void handleTimeChange("target_time", val)}
+                    disabled={!isEditingAllowed || isArchived}
+                  />
+                )}
+              </div>
+            </div>
+          )}
           <div className="flex items-center justify-start gap-1">
             <div className="flex w-2/5 items-center justify-start gap-2 text-tertiary">
               <SquareUser className="h-4 w-4" />

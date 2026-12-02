@@ -27,6 +27,7 @@ from plane.utils.content_validator import (
     validate_binary_data,
 )
 from plane.app.permissions import ROLE
+from plane.utils.schedule import apply_schedule_rules
 
 
 class DraftIssueCreateSerializer(BaseSerializer):
@@ -74,6 +75,7 @@ class DraftIssueCreateSerializer(BaseSerializer):
             and attrs.get("start_date", None) > attrs.get("target_date", None)
         ):
             raise serializers.ValidationError("Start date cannot exceed target date")
+        attrs = apply_schedule_rules(attrs, self.instance)
 
         # Validate description content for security
         if "description_html" in attrs and attrs["description_html"]:
@@ -332,6 +334,8 @@ class DraftIssueSerializer(BaseSerializer):
             "priority",
             "start_date",
             "target_date",
+            "start_time",
+            "target_time",
             "project_id",
             "parent_id",
             "cycle_id",

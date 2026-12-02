@@ -36,6 +36,8 @@ type Props = TDropdownProps & {
   formatToken?: string;
   renderByDefault?: boolean;
   labelClassName?: string;
+  /** a time of day ("HH:MM[:SS]") shown after the date */
+  time?: string | null;
 };
 
 export const DateDropdown = observer(function DateDropdown(props: Props) {
@@ -64,7 +66,9 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
     formatToken,
     renderByDefault = true,
     labelClassName = "",
+    time,
   } = props;
+  const dateText = value ? `${renderFormattedDate(value, formatToken)}${time ? ` ${time.slice(0, 5)}` : ""}` : null;
   // states
   const [isOpen, setIsOpen] = useState(defaultOpen);
   // refs
@@ -133,7 +137,7 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
         className={buttonClassName}
         isActive={isOpen}
         tooltipHeading={placeholder}
-        tooltipContent={value ? renderFormattedDate(value, formatToken) : "None"}
+        tooltipContent={dateText ?? "None"}
         showTooltip={showTooltip}
         variant={buttonVariant}
         renderToolTipByDefault={renderByDefault}
@@ -141,7 +145,7 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
         {!hideIcon && icon}
         {BUTTON_VARIANTS_WITH_TEXT.includes(buttonVariant) && (
           <span className={cn("flex-grow truncate text-left text-body-xs-medium", labelClassName)}>
-            {value ? renderFormattedDate(value, formatToken) : placeholder}
+            {dateText ?? placeholder}
           </span>
         )}
         {isClearable && !disabled && isDateSelected && (

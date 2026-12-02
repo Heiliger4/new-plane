@@ -86,6 +86,9 @@ export interface IModule {
   archived_at: string | null;
   start_date: string | null;
   target_date: string | null;
+  /** optional time of day ("HH:MM:SS") for start_date / target_date */
+  start_time?: string | null;
+  target_time?: string | null;
   created_at: string;
   updated_at: string;
   created_by?: string;

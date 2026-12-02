@@ -44,8 +44,8 @@ PROPERTIES = {
     "state": ("move", {"state", "state_id"}),
     "assignees": ("move", {"assignee_ids", "assignees"}),
     "priority": ("edit", {"priority"}),
-    "start_date": ("edit", {"start_date"}),
-    "target_date": ("edit", {"target_date"}),
+    "start_date": ("edit", {"start_date", "start_time"}),
+    "target_date": ("edit", {"target_date", "target_time"}),
     "estimate": ("edit", {"estimate_point"}),
     "parent": ("edit", {"parent_id", "parent"}),
     "labels": ("edit", {"label_ids", "labels"}),
@@ -97,7 +97,7 @@ ALL_ALLOWED["fields"] = resolve_fields(ALL_ALLOWED)
 # What "moving" a work item may change: its state (a column on the board), its position and who it is assigned to
 MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids"}
 # What a project admin may change in their project whatever their teamspace allows: the dates, estimate and priority
-PROJECT_ADMIN_FIELDS = {"start_date", "target_date", "estimate_point", "priority"}
+PROJECT_ADMIN_FIELDS = {"start_date", "start_time", "target_date", "target_time", "estimate_point", "priority"}
 # Identity the board sends along with a move (dragging a card); read-only, so they change nothing
 IDENTITY_FIELDS = {"id", "project_id"}
 

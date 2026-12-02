@@ -39,6 +39,7 @@ from .user import UserLiteSerializer
 # Django imports
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
+from plane.utils.schedule import apply_schedule_rules
 
 
 class IssueSerializer(BaseSerializer):
@@ -77,6 +78,7 @@ class IssueSerializer(BaseSerializer):
             and data.get("start_date", None) > data.get("target_date", None)
         ):
             raise serializers.ValidationError("Start date cannot exceed target date")
+        data = apply_schedule_rules(data, self.instance)
 
         try:
             if data.get("description_html", None) is not None:

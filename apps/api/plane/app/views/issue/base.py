@@ -190,6 +190,8 @@ class IssueListEndpoint(BaseAPIView):
                 "priority",
                 "start_date",
                 "target_date",
+                "start_time",
+                "target_time",
                 "sequence_id",
                 "project_id",
                 "parent_id",
@@ -457,6 +459,8 @@ class IssueViewSet(BaseViewSet):
                     "priority",
                     "start_date",
                     "target_date",
+                    "start_time",
+                    "target_time",
                     "sequence_id",
                     "project_id",
                     "parent_id",
@@ -645,8 +649,8 @@ class IssueViewSet(BaseViewSet):
         denied = work_item_update_denied(request.user, slug, project_id, request.data, issue_id=pk)
         if denied:
             return denied
-        if "target_date" in request.data:
-            # a due date set by a higher rank (e.g. an approved delay case) is theirs to change
+        if "target_date" in request.data or "target_time" in request.data:
+            # a due date (and its time) set by a higher rank (e.g. an approved delay case) is theirs to change
             from plane.utils.deadlines.history import deadline_edit_denied
 
             locked_issue = Issue.objects.filter(pk=pk, project_id=project_id).first()
@@ -911,6 +915,8 @@ class IssuePaginatedViewSet(BaseViewSet):
             "priority",
             "start_date",
             "target_date",
+            "start_time",
+            "target_time",
             "sequence_id",
             "project_id",
             "parent_id",

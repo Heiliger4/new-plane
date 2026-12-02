@@ -45,6 +45,7 @@ from plane.utils.content_validator import (
     validate_binary_data,
 )
 from plane.utils.estimate_scale import check_estimate_point
+from plane.utils.schedule import apply_schedule_rules
 
 
 class IssueFlatSerializer(BaseSerializer):
@@ -132,6 +133,7 @@ class IssueCreateSerializer(BaseSerializer):
             and attrs.get("start_date", None) > attrs.get("target_date", None)
         ):
             raise serializers.ValidationError("Start date cannot exceed target date")
+        attrs = apply_schedule_rules(attrs, self.instance)
 
         # Validate description content for security
         if "description_html" in attrs and attrs["description_html"]:
@@ -792,6 +794,8 @@ class IssueSerializer(DynamicBaseSerializer):
             "priority",
             "start_date",
             "target_date",
+            "start_time",
+            "target_time",
             "sequence_id",
             "project_id",
             "parent_id",
@@ -849,6 +853,8 @@ class IssueListDetailSerializer(serializers.Serializer):
             "priority": instance.priority,
             "start_date": instance.start_date,
             "target_date": instance.target_date,
+            "start_time": instance.start_time,
+            "target_time": instance.target_time,
             "sequence_id": instance.sequence_id,
             "project_id": instance.project_id,
             "parent_id": instance.parent_id,

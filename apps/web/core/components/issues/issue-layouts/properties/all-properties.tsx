@@ -15,6 +15,7 @@ import { CircularProgressIndicator } from "@plane/ui";
 import {
   cn,
   getDate,
+  renderFormattedDate,
   renderFormattedPayloadDate,
   generateWorkItemLink,
   shouldHighlightIssueDueDate,
@@ -163,12 +164,18 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
 
   const handleStartDate = async (date: Date | null) => {
     if (updateIssue)
-      await updateIssue(issue.project_id, issue.id, { start_date: date ? renderFormattedPayloadDate(date) : null });
+      await updateIssue(issue.project_id, issue.id, {
+        start_date: date ? renderFormattedPayloadDate(date) : null,
+        ...(date ? {} : { start_time: null }),
+      });
   };
 
   const handleTargetDate = async (date: Date | null) => {
     if (updateIssue)
-      await updateIssue(issue.project_id, issue.id, { target_date: date ? renderFormattedPayloadDate(date) : null });
+      await updateIssue(issue.project_id, issue.id, {
+        target_date: date ? renderFormattedPayloadDate(date) : null,
+        ...(date ? {} : { target_time: null }),
+      });
   };
 
   const handleEstimate = async (value: string | undefined) => {
@@ -335,6 +342,18 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             showTooltip
             renderPlaceholder={false}
             customTooltipHeading="Date Range"
+            customTooltipContent={
+              issue.start_time || issue.target_time
+                ? [
+                    issue.start_date &&
+                      `${renderFormattedDate(issue.start_date)}${issue.start_time ? ` ${issue.start_time.slice(0, 5)}` : ""}`,
+                    issue.target_date &&
+                      `${renderFormattedDate(issue.target_date)}${issue.target_time ? ` ${issue.target_time.slice(0, 5)}` : ""}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" → ")
+                : undefined
+            }
           />
         </div>
       </WithDisplayPropertiesHOC>
@@ -349,6 +368,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
           <DateDropdown
             value={issue.start_date ?? null}
+            time={issue.start_time}
             onChange={handleStartDate}
             maxDate={maxDate}
             placeholder={t("common.order_by.start_date")}
@@ -373,6 +393,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
           <DateDropdown
             value={issue?.target_date ?? null}
+            time={issue?.target_time}
             onChange={handleTargetDate}
             minDate={minDate}
             placeholder={t("common.order_by.due_date")}

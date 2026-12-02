@@ -19,6 +19,7 @@ from plane.db.models import (
     ModuleLink,
     ModuleUserProperties,
 )
+from plane.utils.schedule import apply_schedule_rules
 
 
 class ModuleWriteSerializer(BaseSerializer):
@@ -65,6 +66,7 @@ class ModuleWriteSerializer(BaseSerializer):
             and data.get("start_date", None) > data.get("target_date", None)
         ):
             raise serializers.ValidationError("Start date cannot exceed target date")
+        data = apply_schedule_rules(data, self.instance)
 
         # The lead and members come from the project (an unchanged lead who has since left may stay)
         project_id = self.instance.project_id if self.instance is not None else self.context["project"].id
@@ -256,6 +258,8 @@ class ModuleSerializer(DynamicBaseSerializer):
             "description_html",
             "start_date",
             "target_date",
+            "start_time",
+            "target_time",
             "status",
             "lead_id",
             "member_ids",

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
 import type { Control } from "react-hook-form";
-import { Controller } from "react-hook-form";
+import { Controller, useFormContext } from "react-hook-form";
 import { ETabIndices, EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { ParentPropertyIcon } from "@plane/propel/icons";
@@ -13,6 +13,7 @@ import { getDate, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
 // components
 import { CycleDropdown } from "@/components/dropdowns/cycle";
 import { DateDropdown } from "@/components/dropdowns/date";
+import { TimeInput } from "@/components/dropdowns/time-input";
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ModuleDropdown } from "@/components/dropdowns/module/dropdown";
@@ -57,6 +58,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
   } = props;
   // states
   const [parentIssueListModalOpen, setParentIssueListModalOpen] = useState(false);
+  const { setValue } = useFormContext<TIssue>();
   // store hooks
   const { t } = useTranslation();
   const { areEstimateEnabledByProjectId } = useProjectEstimates();
@@ -164,6 +166,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
               value={value}
               onChange={(date) => {
                 onChange(date ? renderFormattedPayloadDate(date) : null);
+                if (!date) setValue("start_time", null);
                 handleFormChange();
               }}
               buttonVariant="border-with-text"
@@ -174,6 +177,24 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
           </div>
         )}
       />
+      {startDate && (
+        <Controller
+          control={control}
+          name="start_time"
+          render={({ field: { value, onChange } }) => (
+            <div className="flex h-7 items-center rounded-sm border-[0.5px] border-strong px-1">
+              <TimeInput
+                label="Start time"
+                value={value}
+                onChange={(time) => {
+                  onChange(time);
+                  handleFormChange();
+                }}
+              />
+            </div>
+          )}
+        />
+      )}
       <Controller
         control={control}
         name="target_date"
@@ -183,6 +204,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
               value={value}
               onChange={(date) => {
                 onChange(date ? renderFormattedPayloadDate(date) : null);
+                if (!date) setValue("target_time", null);
                 handleFormChange();
               }}
               buttonVariant="border-with-text"
@@ -193,6 +215,24 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
           </div>
         )}
       />
+      {targetDate && (
+        <Controller
+          control={control}
+          name="target_time"
+          render={({ field: { value, onChange } }) => (
+            <div className="flex h-7 items-center rounded-sm border-[0.5px] border-strong px-1">
+              <TimeInput
+                label="Due time"
+                value={value}
+                onChange={(time) => {
+                  onChange(time);
+                  handleFormChange();
+                }}
+              />
+            </div>
+          )}
+        />
+      )}
       {projectDetails?.cycle_view && (
         <Controller
           control={control}
