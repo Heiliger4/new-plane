@@ -46,6 +46,9 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
   const open = data.cases.find((item) => item.is_open);
   const decisions = data.cases.flatMap((item) => item.decisions ?? []);
   const openCase = (caseId: string) => router.push(`/${workspaceSlug}/approvals?case=${caseId}`);
+  // the deadline that counts: the approved one, moved on by the days the work item was on hold
+  const deadline = data.deadline_after_holds ?? data.approved_deadline;
+  const movedByHold = !!data.deadline_after_holds && data.deadline_after_holds !== data.approved_deadline;
 
   const askForNewDate = async () => {
     setAsking(true);
@@ -68,8 +71,7 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
           <span className="flex items-start gap-2 text-13 text-danger-primary">
             <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
             <span>
-              <span className="font-medium">Overdue.</span> Past its approved deadline (
-              {formatDate(data.approved_deadline)}).
+              <span className="font-medium">Overdue.</span> Past its approved deadline ({formatDate(deadline)}).
             </span>
           </span>
           <Button
@@ -89,8 +91,7 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
           <span className="flex items-start gap-2 text-13 text-danger-primary">
             <AlertTriangle className="mt-0.5 size-4 flex-shrink-0" />
             <span>
-              <span className="font-medium">Overdue.</span> Past its approved deadline (
-              {formatDate(data.approved_deadline)}).{" "}
+              <span className="font-medium">Overdue.</span> Past its approved deadline ({formatDate(deadline)}).{" "}
               {data.open_case_id
                 ? "A new date has been asked for."
                 : "Its assignee (or its creator, when nobody is assigned) asks for a new date."}
@@ -185,6 +186,8 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
               <span className="block text-13 font-medium text-primary">Deadline & approvals</span>
               <span className="block text-12 text-tertiary">
                 Approved deadline {formatDate(data.approved_deadline)}
+                {movedByHold && `, moved to ${formatDate(deadline)} for the time on hold`}
+                {data.is_on_hold && " · On hold: the time isn't counted"}
               </span>
             </span>
           </span>

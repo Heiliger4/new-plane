@@ -133,6 +133,10 @@ export type TWorkItemDeadline = {
   /** the viewer can ask for a new date now (an overdue work item of theirs without an open case) */
   can_request: boolean;
   approved_deadline: string | null;
+  /** the approved deadline moved on by the days the work item was on hold (time on hold doesn't count) */
+  deadline_after_holds?: string | null;
+  /** on hold now: not late while it waits */
+  is_on_hold?: boolean;
   target_date: string | null;
   can_approve_deadlines: boolean;
   changes: TDeadlineChange[];

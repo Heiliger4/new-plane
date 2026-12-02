@@ -24,12 +24,11 @@ from plane.db.models import (
 
 from . import cases
 from .history import approved_deadline
+from .on_hold import ON_HOLD_KEYS, deadline_after_holds
 from .settings import setting_for, today
 
 logger = logging.getLogger("plane.worker")
 
-# work items in these states aren't late while they wait (the dashboard's "On hold")
-ON_HOLD_KEYS = ("internal_on_hold", "third_party_on_hold", "parked")
 CLOSED_GROUPS = ("completed", "cancelled")
 # completed work items looked at again for a late finish (the check runs daily; a few days covers missed runs)
 COMPLETED_LOOKBACK_DAYS = 3
@@ -76,19 +75,20 @@ def check_workspace(setting, on_day=None):
     ).values("issue_id")
     open_items = (
         work_items.exclude(state__group__in=CLOSED_GROUPS)
-        .exclude(state__system_key__in=ON_HOLD_KEYS)
+        # on hold: not late while it waits (and the days it waits move its deadline on)
+        .exclude(Q(state__system_key__in=ON_HOLD_KEYS) | Q(state__group="on_hold"))
         .filter(Q(target_date__lt=cutoff) | Q(id__in=pending_ids) | Q(deadline_changes__isnull=False))
         .distinct()
     )
     for issue in open_items.iterator(chunk_size=200):
-        deadline = approved_deadline(issue)
+        deadline = deadline_after_holds(issue, approved_deadline(issue))
         if _late(deadline, setting, on_day):
             counts["opened"] += _open_for(issue, deadline, setting)
 
     # finished late: completed after the approved deadline (and its grace)
     since = timezone.now() - timedelta(days=COMPLETED_LOOKBACK_DAYS)
     for issue in work_items.filter(state__group="completed", completed_at__gte=since).iterator(chunk_size=200):
-        deadline = approved_deadline(issue)
+        deadline = deadline_after_holds(issue, approved_deadline(issue))
         finished = timezone.localtime(issue.completed_at).date()
         if _late(deadline, setting, finished):
             counts["opened"] += _open_for(issue, deadline, setting)
