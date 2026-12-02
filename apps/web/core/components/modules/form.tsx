@@ -11,7 +11,9 @@ import { getDate, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
 // components
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { ProjectDropdown } from "@/components/dropdowns/project/dropdown";
+import { IssueLabelSelect } from "@/components/issues/select/dropdown";
 import { ModuleStatusSelect } from "@/components/modules";
 // hooks
 import { useUser } from "@/hooks/store/user/user-user";
@@ -32,6 +34,8 @@ const defaultValues: Partial<IModule> = {
   status: "backlog",
   lead_id: null,
   member_ids: [],
+  priority: "none",
+  label_ids: [],
 };
 
 export function ModuleForm(props: Props) {
@@ -52,6 +56,8 @@ export function ModuleForm(props: Props) {
       status: data?.status || "backlog",
       lead_id: data?.lead_id || null,
       member_ids: data?.member_ids || [],
+      priority: data?.priority || "none",
+      label_ids: data?.label_ids || [],
     },
   });
 
@@ -94,7 +100,7 @@ export function ModuleForm(props: Props) {
                     }}
                     multiple={false}
                     buttonVariant="border-with-text"
-                    renderCondition={(projectId) => !!projectsWithCreatePermissions?.[projectId]}
+                    renderCondition={(id) => !!projectsWithCreatePermissions?.[id]}
                     tabIndex={getIndex("cover_image")}
                   />
                 </div>
@@ -128,6 +134,8 @@ export function ModuleForm(props: Props) {
                   placeholder={t("title")}
                   className="w-full text-14"
                   tabIndex={getIndex("name")}
+                  // the name is what a new module needs first
+                  // oxlint-disable-next-line jsx_a11y/no-autofocus
                   autoFocus
                 />
               )}
@@ -188,6 +196,36 @@ export function ModuleForm(props: Props) {
             <div className="h-7">
               <ModuleStatusSelect control={control} error={errors.status} tabIndex={getIndex("status")} />
             </div>
+            <Controller
+              control={control}
+              name="priority"
+              render={({ field: { value, onChange } }) => (
+                <div className="h-7">
+                  <PriorityDropdown
+                    value={value ?? "none"}
+                    onChange={onChange}
+                    buttonVariant="border-with-text"
+                    tabIndex={getIndex("priority")}
+                  />
+                </div>
+              )}
+            />
+            {projectId && (
+              <Controller
+                control={control}
+                name="label_ids"
+                render={({ field: { value, onChange } }) => (
+                  <div className="h-7">
+                    <IssueLabelSelect
+                      value={value ?? []}
+                      onChange={onChange}
+                      projectId={projectId}
+                      tabIndex={getIndex("label_ids")}
+                    />
+                  </div>
+                )}
+              />
+            )}
             <Controller
               control={control}
               name="lead_id"

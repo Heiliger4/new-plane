@@ -1,16 +1,30 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { sortBy } from "lodash-es";
 import useSWR from "swr";
-import { CalendarClock, ClipboardCheck, Download, FileSpreadsheet, Inbox, ListChecks, UserRound } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Download,
+  FileSpreadsheet,
+  Inbox,
+  ListChecks,
+  UserRound,
+} from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
-import { Loader } from "@plane/ui";
+import { Logo } from "@plane/propel/emoji-icon-picker";
+import { ChevronDownIcon, ProjectIcon } from "@plane/propel/icons";
+import { CustomSearchSelect, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useProject } from "@/hooks/store/use-project";
 // services
-import type { TApprovalsTab, TDelayCase } from "@/services/deadline.service";
+import type { TApprovalsTab, TDelayCase, TDelayCasePage } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
 // local
 import { DelayCaseModal } from "./case-view";
@@ -51,6 +65,9 @@ function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }
   );
 }
 
+// cases per page in each tab
+const CASES_PER_PAGE = 25;
+
 /**
  * Approvals: one page for everyone, showing what waits on you for every role you hold (team lead, director, CTO,
  * admin), your own delays to justify, your past decisions and all cases (admins, directors, CTOs).
@@ -69,6 +86,20 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   });
   // a range of missed due dates, per tab
   const [dateRanges, setDateRanges] = useState<Record<string, { from: string; to: string }>>({});
+  // one project's cases, per tab ("" for every project)
+  const [projectFilters, setProjectFilters] = useState<Record<string, string>>({});
+  // the page shown, per tab and filters
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const { workspaceProjectIds, getProjectById } = useProject();
+  const projectOptions = sortBy(
+    (workspaceProjectIds ?? []).flatMap((id) => {
+      const project = getProjectById(id);
+      return project && !project.archived_at
+        ? [{ id: project.id, name: project.name, identifier: project.identifier, logo_props: project.logo_props }]
+        : [];
+    }),
+    (project) => project.name.toLowerCase()
+  );
 
   const tabs: { key: TTab; label: string; icon: typeof Inbox; count?: number; show: boolean }[] = [
     { key: "waiting", label: "Waiting on me", icon: Inbox, count: summary?.waiting_on_me, show: true },
@@ -99,19 +130,28 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const hasStatusFilter = tab === "all" || tab === "mine" || tab === "decided";
   const statusFilter = statusFilters[tab] ?? "any";
   const dateRange = dateRanges[tab] ?? { from: "", to: "" };
-  const listKey = `APPROVALS_LIST_${workspaceSlug}_${tab}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
+  const projectFilter = projectFilters[tab] ?? "";
+  const selectedProject = projectOptions.find((project) => project.id === projectFilter);
+  // the tab with its filters: each keeps its own page, so changing a filter starts again at page 1
+  const filterKey = `${tab}_${projectFilter}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
+  const page = pages[filterKey] ?? 1;
+  const listKey = `APPROVALS_LIST_${workspaceSlug}_${filterKey}_${page}`;
   const {
     data: list,
     isLoading,
     mutate,
-  } = useSWR(listKey, async (): Promise<{ cases: TDelayCase[] }> => {
-    const filters: Record<string, string> = {};
-    if (hasStatusFilter && statusFilter !== "any") filters.status = statusFilter;
-    if (hasStatusFilter && dateRange.from) filters.from = dateRange.from;
-    if (hasStatusFilter && dateRange.to) filters.to = dateRange.to;
-    const { cases } = await deadlineService.listCases(workspaceSlug, tab, filters);
-    return { cases };
-  });
+  } = useSWR(
+    listKey,
+    async (): Promise<TDelayCasePage> => {
+      const filters: Record<string, string> = { page: String(page), per_page: String(CASES_PER_PAGE) };
+      if (hasStatusFilter && statusFilter !== "any") filters.status = statusFilter;
+      if (hasStatusFilter && dateRange.from) filters.from = dateRange.from;
+      if (hasStatusFilter && dateRange.to) filters.to = dateRange.to;
+      if (projectFilter) filters.project_id = projectFilter;
+      return deadlineService.listCases(workspaceSlug, tab, filters);
+    },
+    { keepPreviousData: true }
+  );
 
   if (!summaryLoading && summary && !summary.show) {
     return (
@@ -170,9 +210,9 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           </button>
         ))}
       </div>
-      {hasStatusFilter && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
+      <div className="flex flex-wrap items-center gap-1.5">
+        {hasStatusFilter &&
+          [
             { key: "any", label: "Everything" },
             { key: "open", label: "In progress" },
             { key: "approved", label: "Approved" },
@@ -190,31 +230,80 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
               {option.label}
             </button>
           ))}
-          <span className="mx-1 h-5 w-px bg-layer-3" />
-          <span className="text-12 text-tertiary">Missed between</span>
-          {(["from", "to"] as const).map((edge) => (
-            <input
-              key={edge}
-              type="date"
-              aria-label={edge === "from" ? "Missed from" : "Missed until"}
-              value={dateRange[edge]}
-              onChange={(event) =>
-                setDateRanges({ ...dateRanges, [tab]: { ...dateRange, [edge]: event.target.value } })
-              }
-              className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-12 text-primary"
-            />
-          ))}
-          {(dateRange.from || dateRange.to) && (
-            <button
-              type="button"
-              onClick={() => setDateRanges({ ...dateRanges, [tab]: { from: "", to: "" } })}
-              className="text-12 text-accent-primary hover:underline"
+        {hasStatusFilter && <span className="mx-1 h-5 w-px bg-layer-3" />}
+        <CustomSearchSelect
+          value={projectFilter}
+          onChange={(value: string) => setProjectFilters({ ...projectFilters, [tab]: value })}
+          options={[
+            {
+              value: "",
+              query: "All projects",
+              content: <span className="text-secondary">All projects</span>,
+            },
+            ...projectOptions.map((project) => ({
+              value: project.id,
+              query: `${project.name} ${project.identifier}`,
+              content: (
+                <span className="flex min-w-0 items-center gap-2">
+                  {project.logo_props ? (
+                    <Logo logo={project.logo_props} size={14} />
+                  ) : (
+                    <ProjectIcon className="size-3.5" />
+                  )}
+                  <span className="truncate">{project.name}</span>
+                </span>
+              ),
+            })),
+          ]}
+          maxHeight="md"
+          optionsClassName="w-56"
+          customButtonClassName="border-none p-0 bg-transparent hover:bg-transparent w-auto h-auto"
+          customButton={
+            <span
+              aria-label="Project"
+              className={cn(
+                "flex max-w-48 items-center gap-1.5 rounded-md border px-2 py-1 text-12",
+                selectedProject ? "border-accent-strong text-accent-primary" : "border-subtle text-primary"
+              )}
             >
-              Clear dates
-            </button>
-          )}
-        </div>
-      )}
+              {selectedProject?.logo_props ? (
+                <Logo logo={selectedProject.logo_props} size={12} />
+              ) : (
+                <ProjectIcon className="size-3 flex-shrink-0" />
+              )}
+              <span className="truncate">{selectedProject?.name ?? "All projects"}</span>
+              <ChevronDownIcon className="size-3 flex-shrink-0" aria-hidden="true" />
+            </span>
+          }
+        />
+        {hasStatusFilter && (
+          <>
+            <span className="mx-1 h-5 w-px bg-layer-3" />
+            <span className="text-12 text-tertiary">Missed between</span>
+            {(["from", "to"] as const).map((edge) => (
+              <input
+                key={edge}
+                type="date"
+                aria-label={edge === "from" ? "Missed from" : "Missed until"}
+                value={dateRange[edge]}
+                onChange={(event) =>
+                  setDateRanges({ ...dateRanges, [tab]: { ...dateRange, [edge]: event.target.value } })
+                }
+                className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-12 text-primary"
+              />
+            ))}
+            {(dateRange.from || dateRange.to) && (
+              <button
+                type="button"
+                onClick={() => setDateRanges({ ...dateRanges, [tab]: { from: "", to: "" } })}
+                className="text-12 text-accent-primary hover:underline"
+              >
+                Clear dates
+              </button>
+            )}
+          </>
+        )}
+      </div>
       <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
         {isLoading || !list ? (
           <Loader className="space-y-2 p-4">
@@ -240,6 +329,37 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           ))
         )}
       </div>
+      {list && list.pages > 1 && (
+        <nav className="flex items-center justify-between text-12 text-tertiary" aria-label="Cases pages">
+          <span>
+            {(list.page - 1) * list.per_page + 1}–{Math.min(list.page * list.per_page, list.total)} of {list.total}{" "}
+            cases
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              prependIcon={<ChevronLeft className="size-3.5" />}
+              disabled={list.page <= 1}
+              onClick={() => setPages({ ...pages, [filterKey]: list.page - 1 })}
+            >
+              Previous
+            </Button>
+            <span>
+              Page {list.page} of {list.pages}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              appendIcon={<ChevronRight className="size-3.5" />}
+              disabled={list.page >= list.pages}
+              onClick={() => setPages({ ...pages, [filterKey]: list.page + 1 })}
+            >
+              Next
+            </Button>
+          </div>
+        </nav>
+      )}
       <DelayCaseModal
         workspaceSlug={workspaceSlug}
         caseId={caseId}

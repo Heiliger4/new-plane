@@ -168,7 +168,20 @@ export type TDeadlineMetrics = {
     member_ids?: string[];
     levels: number;
     categories: { key: string; label: string; count: number; member_ids: string[] }[];
+    /** each person's teamspaces, shown instead of "Developer" */
+    teamspaces?: Record<string, string[]>;
+    /** the teamspaces each team lead leads ("Backend Team Lead") */
+    led_teamspaces?: Record<string, string[]>;
   };
+};
+
+/** one page of an Approvals tab */
+export type TDelayCasePage = {
+  cases: TDelayCase[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
 };
 
 export type TApprovalsTab = "waiting" | "mine" | "decided" | "all";
@@ -191,11 +204,7 @@ export class DeadlineService extends APIService {
     return this.unwrap(this.get(`/api/workspaces/${workspaceSlug}/approvals/summary/`));
   }
 
-  listCases(
-    workspaceSlug: string,
-    tab: TApprovalsTab,
-    filters: Record<string, string> = {}
-  ): Promise<{ cases: TDelayCase[] }> {
+  listCases(workspaceSlug: string, tab: TApprovalsTab, filters: Record<string, string> = {}): Promise<TDelayCasePage> {
     return this.unwrap(this.get(`/api/workspaces/${workspaceSlug}/delay-cases/`, { params: { tab, ...filters } }));
   }
 

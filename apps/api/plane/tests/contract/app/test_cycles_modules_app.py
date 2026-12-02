@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from plane.db.models import Cycle, CycleIssue, Issue, Module, ModuleIssue, Project, ProjectMember, State, User
+from plane.db.models import Cycle, CycleIssue, Issue, Label, Module, ModuleIssue, Project, ProjectMember, State, User
 from plane.db.models import WorkspaceMember
 
 
@@ -200,6 +200,27 @@ class TestCycles:
 
 @pytest.mark.contract
 class TestModules:
+    @pytest.mark.django_db
+    def test_priority_and_labels(self, setup, workspace):
+        admin, base, project = setup["admin"], setup["base"], setup["project"]
+        mine = Label.objects.create(name="Backend", project=project, workspace=workspace)
+        other_project = Project.objects.create(name="Other", identifier="OTH", workspace=workspace)
+        theirs = Label.objects.create(name="Elsewhere", project=other_project, workspace=workspace)
+        created = admin.post(
+            f"{base}/modules/",
+            {"name": "Payments", "priority": "high", "label_ids": [str(mine.id), str(theirs.id)]},
+            format="json",
+        )
+        assert created.status_code == status.HTTP_201_CREATED, created.data
+        # another project's label is left out
+        assert created.data["priority"] == "high" and [str(i) for i in created.data["label_ids"]] == [str(mine.id)]
+        module_id = created.data["id"]
+        updated = admin.patch(f"{base}/modules/{module_id}/", {"priority": "urgent", "label_ids": []}, format="json")
+        assert updated.status_code == status.HTTP_200_OK
+        listed = next(row for row in admin.get(f"{base}/modules/").data if row["id"] == module_id)
+        assert listed["priority"] == "urgent" and list(listed["label_ids"]) == []
+        assert admin.patch(f"{base}/modules/{module_id}/", {"priority": "nope"}, format="json").status_code == 400
+
     @pytest.mark.django_db
     def test_life_cycle(self, setup):
         admin, base = setup["admin"], setup["base"]

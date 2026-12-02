@@ -25,6 +25,50 @@ export type TDashboardMemberSprintItem = IDashboardWorkItem & {
   is_blocked: boolean;
 };
 
+/** A project's health on the Overview: active projects are off track (3+ overdue), at risk (1-2) or on track. */
+export type TPortfolioGroup = "off_track" | "at_risk" | "on_track" | "completed" | "not_started";
+
+export type TPortfolioProject = {
+  id: string;
+  name: string;
+  identifier: string;
+  logo_props: Record<string, unknown>;
+  group: TPortfolioGroup;
+  total: number;
+  completed: number;
+  in_progress: number;
+  open: number;
+  overdue: number;
+  /** % delivered, or null when it has no work items */
+  completion: number | null;
+  people: number;
+  teamspaces: number;
+};
+
+/** The dashboard's Overview figures (GET dashboard/overview/). */
+export type TPortfolioOverview = {
+  updated_at: string;
+  projects: TPortfolioProject[];
+  counts: Record<"total" | "active" | TPortfolioGroup, number>;
+  work: { total: number; started: number; in_progress: number; completed: number; open: number };
+  overdue: { total: number; buckets: { under_week: number; weeks: number; over_month: number } };
+  on_hold: {
+    total: number;
+    counts: { internal_on_hold: number; third_party_on_hold: number; parked: number };
+  };
+  people: {
+    total: number;
+    contributing: number;
+    developers: number;
+    directors: number;
+    ctos: number;
+    team_leads: number;
+  };
+  waiting: { approvals: number; invites: number };
+  /** each teamspace's people and how many of them lead, biggest first */
+  teamspaces?: { id: string; name: string; people: number; leads: number }[];
+};
+
 /** Executive Dashboard data; every call needs the "View Executive Dashboard" permission. */
 export class ExecutiveDashboardService extends APIService {
   constructor() {
@@ -41,6 +85,11 @@ export class ExecutiveDashboardService extends APIService {
       .catch((error) => {
         throw error?.response?.data ?? error;
       });
+  }
+
+  /** Every figure the Overview's widgets show, in one request. */
+  getOverview(workspaceSlug: string): Promise<TPortfolioOverview> {
+    return this.unwrap(this.get(`${this.url(workspaceSlug)}/overview/`));
   }
 
   getProjects(

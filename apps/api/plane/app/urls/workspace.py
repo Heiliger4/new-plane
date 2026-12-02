@@ -38,6 +38,7 @@ from plane.app.views import (
     CEOAssistantSpeakEndpoint,
     CEOAssistantStopEndpoint,
     CEOAssistantTranscribeEndpoint,
+    DashboardOverviewEndpoint,
     DashboardProjectsEndpoint,
     DashboardProjectItemsEndpoint,
     DashboardSprintEndpoint,
@@ -291,6 +292,7 @@ urlpatterns = [
         MyFeaturePermissionsEndpoint.as_view(),
         name="workspace-my-feature-permissions",
     ),
+    path("workspaces/<str:slug>/dashboard/overview/", DashboardOverviewEndpoint.as_view(), name="dashboard-overview"),
     path("workspaces/<str:slug>/dashboard/projects/", DashboardProjectsEndpoint.as_view(), name="dashboard-projects"),
     path(
         "workspaces/<str:slug>/dashboard/projects/<uuid:project_id>/",

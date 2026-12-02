@@ -1,0 +1,185 @@
+/*
+ * The dashboard's Overview, as designed (Main.svg light, Main (1).svg dark): its own colours, so it matches the design
+ * in both themes. Everything is scoped to .pd.
+ */
+.pd {
+  --pd-hero-from: #f7e6e8;
+  --pd-hero-to: #f0f0f2;
+  --pd-text: #18181b;
+  --pd-muted: #52525b;
+  --pd-faint: #8a8a93;
+  --pd-card-from: #ffffff;
+  --pd-card-to: #fafafb;
+  --pd-card-ring: rgba(24, 24, 27, 0.04);
+  --pd-panel: #f5f5f7;
+  --pd-column: #ececef;
+  --pd-row: #ffffff;
+  --pd-icon-from: #f5f5f7;
+  --pd-icon-to: #ebebee;
+  --pd-track: #e4e4e7;
+  --pd-quadrant: #ececef;
+  --pd-brand: #a93a45;
+  --pd-brand-from: #b23d49;
+  --pd-brand-to: #a03641;
+  --pd-link: #a93a45;
+  --pd-off: #c2410c;
+  --pd-risk: #8a6514;
+  --pd-on: #1f7a4d;
+  --pd-done: #a93a45;
+  --pd-idle: #e4e4e7;
+  --pd-gold: #a87a3d;
+  --pd-sand: #efe2d0;
+  --pd-ink: #3f3f46;
+  --pd-grey: #b4b4bb;
+  --pd-age-1: #e8b6a6;
+  --pd-age-2: #d98b6e;
+  --pd-age-3: #c2410c;
+  --pd-tab-active: #ffffff;
+  --pd-tab-active-text: #18181b;
+  --pd-wave-opacity: 0.55;
+
+  color: var(--pd-text);
+}
+
+[data-theme*="dark"] .pd {
+  --pd-hero-from: #2a1215;
+  --pd-hero-to: #0d0d0d;
+  --pd-text: #f4f4f5;
+  --pd-muted: #b4b4bb;
+  --pd-faint: #8a8a93;
+  --pd-card-from: #242424;
+  --pd-card-to: #1b1b1b;
+  --pd-card-ring: rgba(255, 255, 255, 0.04);
+  --pd-panel: #212121;
+  --pd-column: #2b2b2b;
+  --pd-row: #1f1f1f;
+  --pd-icon-from: #383838;
+  --pd-icon-to: #2b2b2b;
+  --pd-track: #3a3a3d;
+  --pd-quadrant: #2d2d30;
+  --pd-brand: #d9606b;
+  --pd-brand-from: #c24a54;
+  --pd-brand-to: #b03f49;
+  --pd-link: #f07c86;
+  --pd-off: #f28b4b;
+  --pd-risk: #e5b33f;
+  --pd-on: #5acf8e;
+  --pd-done: #d9606b;
+  --pd-idle: #3a3a3d;
+  --pd-gold: #cda06a;
+  --pd-sand: #3a2f22;
+  --pd-ink: #e4e4e7;
+  --pd-grey: #5c5c63;
+  --pd-age-1: #6b3e2d;
+  --pd-age-2: #a2592f;
+  --pd-age-3: #f28b4b;
+  --pd-tab-active: #1f1f1f;
+  --pd-tab-active-text: #f4f4f5;
+  --pd-wave-opacity: 0.55;
+}
+
+/* the header: a soft gradient with the wave on the right, fading out to the left */
+.pd-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.pd-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  height: 448px;
+  opacity: var(--pd-wave-opacity);
+  background: linear-gradient(to bottom, var(--pd-hero-from), var(--pd-hero-to));
+}
+
+.pd-hero-wave {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: -1;
+  width: min(1045px, 90%);
+  height: 448px;
+  object-fit: cover;
+  object-position: right top;
+  opacity: var(--pd-wave-opacity);
+  -webkit-mask-image:
+    linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.85) 50%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 30%);
+  mask-image:
+    linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.85) 50%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 30%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  pointer-events: none;
+}
+
+.pd-card {
+  border-radius: 24px;
+  background: linear-gradient(to bottom, var(--pd-card-from), var(--pd-card-to));
+  box-shadow: 0 0 0 1px var(--pd-card-ring);
+}
+
+.pd-icon-tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(to bottom, var(--pd-icon-from), var(--pd-icon-to));
+}
+
+.pd-brand-button {
+  background: linear-gradient(to bottom, var(--pd-brand-from), var(--pd-brand-to));
+  color: #fff;
+}
+
+.pd-muted {
+  color: var(--pd-muted);
+}
+
+.pd-faint {
+  color: var(--pd-faint);
+}
+
+.pd-link {
+  color: var(--pd-link);
+}
+
+/* the widgets: a 12-column grid, each widget on its span; a hidden widget leaves no hole */
+.pd-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: 24px;
+}
+
+.pd-span-12 {
+  grid-column: span 12;
+}
+
+@media (min-width: 1024px) {
+  .pd-span-6 {
+    grid-column: span 6;
+  }
+  .pd-span-4 {
+    grid-column: span 4;
+  }
+  .pd-span-7 {
+    grid-column: span 7;
+  }
+  .pd-span-5 {
+    grid-column: span 5;
+  }
+}
+
+@media (max-width: 1023px) {
+  .pd-span-6,
+  .pd-span-4,
+  .pd-span-7,
+  .pd-span-5 {
+    grid-column: span 12;
+  }
+}

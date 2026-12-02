@@ -18,8 +18,8 @@ import { LoadingBlock, STAT_FILTER_LABEL } from "./common";
 import type { TDashboardStatFilter } from "./common";
 import { DashboardPeople } from "./people";
 import { DashboardOnHoldPage, DashboardOverduePage } from "./follow-up";
-import type { TAttentionTarget } from "./insights";
-import { DashboardOverview, DashboardProjectsPage } from "./overview";
+import { DashboardProjectsPage } from "./overview";
+import { PortfolioDashboard } from "./portfolio/root";
 import type { TProjectDetailView } from "./project-detail";
 import { DashboardProjectDetail } from "./project-detail";
 import type { TSummarySection } from "./summary-cards";
@@ -76,26 +76,6 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
     router.push(query ? `${pathname}?${query}` : pathname);
   };
 
-  /** An attention item opens what it is about: the work item itself when there is just one, else the list of them. */
-  const openAttention = async (target: TAttentionTarget) => {
-    if (target.type === "person") return navigate({ section: "people", person: target.memberId });
-    if (target.type === "sprint")
-      return navigate({ project: target.projectId, view: "sprints", item: target.sprintId });
-    if (target.type === "items") {
-      if (target.count === 1) {
-        try {
-          const found = await executiveDashboardService.getProjectItems(workspaceSlug, target.projectId, target.kind);
-          const only = found.items.length === 1 ? found.items[0] : null;
-          if (only) return router.push(`/${workspaceSlug}/browse/${only.identifier}/`);
-        } catch {
-          // couldn't look it up: the project's list of them below still gets there
-        }
-      }
-      return navigate({ project: target.projectId, show: target.kind });
-    }
-    return navigate({ project: target.projectId });
-  };
-
   if (!isLoaded)
     return (
       <div className="p-6">
@@ -123,6 +103,30 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
   if (section !== "overview" && section !== "people") {
     crumbs.push({ label: "Overview", onClick: () => navigate({}) });
     crumbs.push({ label: CARD_PAGES[section] });
+  }
+
+  // the Overview's landing page is the designed portfolio view, full width with its own header and tabs
+  if (section === "overview" && !projectId) {
+    return (
+      <div className="h-full w-full overflow-y-auto">
+        <PortfolioDashboard
+          workspaceSlug={workspaceSlug}
+          tabs={[
+            { key: "overview", label: "Overview", active: true, onClick: () => navigate({}) },
+            { key: "people", label: "People", active: false, onClick: () => navigate({ section: "people" }) },
+          ]}
+          actions={{
+            openProject: (id) => navigate({ project: id }),
+            openProjects: () => navigate({ section: "projects" }),
+            openPeople: () => navigate({ section: "people" }),
+            openOverdue: () => navigate({ section: "overdue" }),
+            openOnHold: () => navigate({ section: "on-hold" }),
+            openApprovals: () => router.push(`/${workspaceSlug}/approvals`),
+            openInvites: () => router.push(`/${workspaceSlug}/settings/members`),
+          }}
+        />
+      </div>
+    );
   }
 
   return (
@@ -180,15 +184,6 @@ export const ExecutiveDashboardRoot = observer(function ExecutiveDashboardRoot(p
 
         {section === "people" && (
           <DashboardPeople key={personId} workspaceSlug={workspaceSlug} openMemberId={personId} />
-        )}
-
-        {section === "overview" && !projectId && (
-          <DashboardOverview
-            workspaceSlug={workspaceSlug}
-            onOpenProject={(id) => navigate({ project: id })}
-            onOpenAttention={(target) => void openAttention(target)}
-            onOpenSection={(next) => navigate({ section: next })}
-          />
         )}
 
         {section === "projects" && (

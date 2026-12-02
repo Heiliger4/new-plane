@@ -254,9 +254,10 @@ class ModuleIssueViewSet(BaseViewSet):
     # add multiple module inside an issue and remove multiple modules from an issue
     def create_issue_modules(self, request, slug, project_id, issue_id):
         # a work item's modules are set by project admins; whoever creates a work item also puts it in its modules
-        if not is_project_admin(request.user, slug, project_id) and not Issue.issue_objects.filter(
-            pk=issue_id, project_id=project_id, created_by=request.user
-        ).exists():
+        if (
+            not is_project_admin(request.user, slug, project_id)
+            and not Issue.issue_objects.filter(pk=issue_id, project_id=project_id, created_by=request.user).exists()
+        ):
             return project_admin_denied_response()
         modules = request.data.get("modules", [])
         removed_modules = request.data.get("removed_modules", [])

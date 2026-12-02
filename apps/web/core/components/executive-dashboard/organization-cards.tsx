@@ -141,27 +141,38 @@ function OrganizationCards(props: { workspaceSlug: string; organization: TDeadli
     team_leads: "Team Lead",
     developers: "Developer",
   };
+  // a developer shows their teamspaces ("Backend"), a team lead the teamspaces they lead ("Backend Team Lead")
   const roleOf = (memberId: string) =>
     organization.categories
       .filter((category) => category.member_ids.includes(memberId))
-      .map((category) => singular[category.key] ?? category.label);
+      .flatMap((category) => {
+        if (category.key === "developers") return organization.teamspaces?.[memberId] ?? [];
+        if (category.key === "team_leads") {
+          const led = organization.led_teamspaces?.[memberId] ?? [];
+          return led.length > 0 ? led.map((name) => `${name} Team Lead`) : [singular[category.key]];
+        }
+        return [singular[category.key] ?? category.label];
+      });
   // everyone (admins and other roles included), not only the people in a level
   const everyone =
     organization.member_ids ?? Array.from(new Set(organization.categories.flatMap((category) => category.member_ids)));
   const cards = [
     { key: "total", label: "Total employees", count: organization.total_employees, icon: Users, ids: everyone },
     { key: "levels", label: "Organizational levels", count: organization.levels, icon: Layers, ids: null },
-    ...organization.categories.map((category) => ({
-      key: category.key,
-      label: category.label,
-      count: category.count,
-      icon: LEVEL_ICON[category.key] ?? UserRound,
-      ids: category.member_ids,
-    })),
+    // everyone else is in Total employees: no card of its own for the developers
+    ...organization.categories
+      .filter((category) => category.key !== "developers")
+      .map((category) => ({
+        key: category.key,
+        label: category.label,
+        count: category.count,
+        icon: LEVEL_ICON[category.key] ?? UserRound,
+        ids: category.member_ids,
+      })),
   ];
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {cards.map((card) => {
           const content = (
             <>

@@ -13320,6 +13320,30 @@
               }
             },
             {
+              "name": "GET /api/workspaces/:slug/dashboard/overview/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/dashboard/overview/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "dashboard", "overview", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The Overview's figures, in one request (plane.utils.portfolio_overview)."
+              }
+            },
+            {
               "name": "GET /api/workspaces/:slug/dashboard/people/",
               "request": {
                 "method": "GET",

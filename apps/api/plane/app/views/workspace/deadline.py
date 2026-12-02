@@ -34,6 +34,9 @@ from .. import BaseAPIView
 
 MEMBERS = [ROLE.ADMIN, ROLE.MEMBER]
 PAGE_SIZE = 200
+# the Approvals list comes a page at a time
+CASES_PER_PAGE = 25
+MAX_CASES_PER_PAGE = 100
 
 
 def _setting_data(setting):
@@ -74,15 +77,15 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
     def get(self, request, slug):
         workspace = get_object_or_404(Workspace, slug=slug)
         user_id = request.user.id
-        has_cases = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).exists()
+        has_cases = access.on_live_work(DelayCase.objects.filter(workspace=workspace, developer_id=user_id)).exists()
         is_admin = roles.is_workspace_admin(workspace.id, user_id)
         approver = access.holds_approver_role(workspace.id, user_id)
         # the ids too: the app hides a tab's count once its person has seen those items
         waiting_ids = [str(pk) for pk in access.waiting_on(workspace.id, user_id).values_list("id", flat=True)]
         to_justify_ids = [
             str(pk)
-            for pk in DelayCase.objects.filter(
-                workspace=workspace, developer_id=user_id, status="awaiting_justification"
+            for pk in access.on_live_work(
+                DelayCase.objects.filter(workspace=workspace, developer_id=user_id, status="awaiting_justification")
             ).values_list("id", flat=True)
         ]
         # due date changes are part of the cases now (a date is proposed in the justification)
@@ -121,20 +124,22 @@ class DelayCaseListEndpoint(BaseAPIView):
         if tab == "waiting":
             queryset = access.waiting_on(workspace.id, user_id).order_by("step_started_at")
         elif tab == "mine":
-            queryset = DelayCase.objects.filter(workspace=workspace, developer_id=user_id).order_by("-created_at")
+            queryset = access.on_live_work(
+                DelayCase.objects.filter(workspace=workspace, developer_id=user_id)
+            ).order_by("-created_at")
         elif tab == "decided":
             queryset = access.decided_by(workspace.id, user_id).filter(workspace=workspace).order_by("-updated_at")
         elif tab == "all":
             if not access.can_see_all(workspace.id, user_id):
                 return Response({"error": "Only admins, directors and CTOs see all cases."}, status=403)
             queryset = access.visible_cases(workspace.id, user_id).order_by("-created_at")
-            if params.get("project_id"):
-                queryset = queryset.filter(project_id=params["project_id"])
             if params.get("developer_id"):
                 queryset = queryset.filter(developer_id=params["developer_id"])
         else:
             return Response({"error": "Unknown tab."}, status=status.HTTP_400_BAD_REQUEST)
-        # every tab: Everything / In progress / Approved / Rejected, and a range of missed due dates
+        # every tab: one project, Everything / In progress / Approved / Rejected, and a range of missed due dates
+        if params.get("project_id"):
+            queryset = queryset.filter(project_id=params["project_id"])
         wanted = params.get("status")
         if wanted == "open":
             queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)
@@ -144,8 +149,27 @@ class DelayCaseListEndpoint(BaseAPIView):
             value = history._as_date(params.get(field)) if params.get(field) else None
             if value is not None:
                 queryset = queryset.filter(**{lookup: value})
-        rows = [serialize_case(case, request.user) for case in queryset[:PAGE_SIZE]]
-        return Response({"cases": rows}, status=status.HTTP_200_OK)
+        per_page = _positive_int(params.get("per_page"), CASES_PER_PAGE, MAX_CASES_PER_PAGE)
+        total = queryset.count()
+        pages = max(1, -(-total // per_page))
+        # a page past the end (the list shrank since) shows the last one
+        page = min(_positive_int(params.get("page"), 1), pages)
+        start = (page - 1) * per_page
+        rows = [serialize_case(case, request.user) for case in queryset[start : start + per_page]]
+        return Response(
+            {"cases": rows, "total": total, "page": page, "per_page": per_page, "pages": pages},
+            status=status.HTTP_200_OK,
+        )
+
+
+def _positive_int(value, default, maximum=None):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    if number < 1:
+        return default
+    return min(number, maximum) if maximum else number
 
 
 def _visible_case(workspace, user, case_id):

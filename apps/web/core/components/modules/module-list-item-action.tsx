@@ -13,6 +13,8 @@ import { FavoriteStar } from "@plane/ui";
 import { renderFormattedPayloadDate, getDate } from "@plane/utils";
 // components
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
+import { PriorityDropdown } from "@/components/dropdowns/priority";
+import { IssueLabelSelect } from "@/components/issues/select/dropdown";
 import { ModuleQuickActions } from "@/components/modules";
 import { ModuleStatusDropdown } from "@/components/modules/module-status-dropdown";
 // hooks
@@ -60,6 +62,7 @@ export const ModuleListItemAction = observer(function ModuleListItemAction(props
       () => {
         // open favorites menu if closed
         if (!storedValue) toggleFavoriteMenu(true);
+        return undefined;
       }
     );
 
@@ -110,6 +113,7 @@ export const ModuleListItemAction = observer(function ModuleListItemAction(props
           title: "Success!",
           message: "Module updated successfully.",
         });
+        return undefined;
       })
       .catch((err) => {
         setToast({
@@ -153,6 +157,27 @@ export const ModuleListItemAction = observer(function ModuleListItemAction(props
           moduleDetails={moduleDetails}
           handleModuleDetailsChange={handleModuleDetailsChange}
         />
+      )}
+
+      {/* priority and labels, as on work items */}
+      <div className="h-6" onClick={(e) => e.stopPropagation()} role="presentation">
+        <PriorityDropdown
+          value={moduleDetails.priority ?? "none"}
+          onChange={(priority) => void handleModuleDetailsChange({ priority })}
+          buttonVariant="border-without-text"
+          buttonClassName="h-6"
+          disabled={isDisabled}
+        />
+      </div>
+      {projectId && (
+        <div className="h-6" onClick={(e) => e.stopPropagation()} role="presentation">
+          <IssueLabelSelect
+            value={moduleDetails.label_ids ?? []}
+            onChange={(labelIds) => void handleModuleDetailsChange({ label_ids: labelIds })}
+            projectId={projectId.toString()}
+            disabled={isDisabled}
+          />
+        </div>
       )}
 
       {moduleLeadDetails ? (

@@ -9,6 +9,8 @@ lose only the link when the work item is deleted).
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 
 # Module imports
 from .base import BaseModel
@@ -257,3 +259,24 @@ class DelayDecision(BaseModel):
 
     def __str__(self):
         return f"{self.case_id} {self.step} {self.decision}"
+
+
+@receiver(post_save, sender="db.Issue", dispatch_uid="deadline_cases_end_with_their_work_item")
+def end_cases_of_deleted_work_item(sender, instance, **kwargs):
+    """A work item deleted: its open delay cases are cancelled at once (nobody can act on them any more)."""
+    if instance.deleted_at is None:
+        return
+    from plane.utils.deadlines.cases import cancel_open_cases
+
+    cancel_open_cases(DelayCase.objects.filter(issue_id=instance.pk), "The work item was deleted")
+
+
+@receiver(post_save, sender="db.Project", dispatch_uid="deadline_cases_end_with_their_project")
+def end_cases_of_deleted_project(sender, instance, **kwargs):
+    """A project deleted or archived: the open delay cases of its work items are cancelled at once."""
+    if instance.deleted_at is None and instance.archived_at is None:
+        return
+    from plane.utils.deadlines.cases import cancel_open_cases
+
+    reason = "The project was deleted" if instance.deleted_at is not None else "The project was archived"
+    cancel_open_cases(DelayCase.objects.filter(project_id=instance.pk), reason)

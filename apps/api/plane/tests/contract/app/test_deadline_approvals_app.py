@@ -437,6 +437,8 @@ class TestApprovalsApi:
         metrics = admin.get(self.url(org, "deadline-metrics/")).data
         assert metrics["metrics"]["cases_by_step"] == {"awaiting_justification": 1}
         assert metrics["organization"]["levels"] == 4
+        # the lists show a team lead with the teamspace they lead, not just "Team Lead"
+        assert metrics["organization"]["led_teamspaces"][str(org["lead"].id)] == ["Backend"]
         export = admin.get(self.url(org, "delay-cases/export/"))
         assert export.status_code == 200 and b"Build the wallet" in export.content
         workbook = admin.get(self.url(org, "delay-cases/export/?file=xlsx"))
@@ -526,3 +528,74 @@ class TestAskingForANewDate:
         assert asked.status_code == 201
         # anyone who may see it then gets the case from the overdue banner
         assert client_for(org["lead"]).get(self.url(org, path)).data["open_case_id"] == asked.data["case_id"]
+
+
+@pytest.mark.contract
+class TestCasesOfDeletedWork:
+    def url(self, org, path):
+        return f"/api/workspaces/{org['project'].workspace.slug}/{path}"
+
+    def listed(self, org, user, tab):
+        response = client_for(user).get(self.url(org, f"delay-cases/?tab={tab}"))
+        return [row["id"] for row in response.data["cases"]]
+
+    @pytest.mark.django_db
+    def test_deleting_the_work_item_cancels_its_case_and_takes_it_out_of_approvals(self, org):
+        case = open_case(org)
+        assert str(case.id) in self.listed(org, org["admin"], "all")
+        Issue.objects.get(pk=case.issue_id).delete()
+        case.refresh_from_db()
+        assert case.status == "cancelled"
+        assert str(case.id) not in self.listed(org, org["admin"], "all")
+        assert str(case.id) not in self.listed(org, org["developer"], "mine")
+
+    @pytest.mark.django_db
+    def test_deleting_or_archiving_the_project_cancels_its_cases(self, org):
+        case = open_case(org)
+        project = org["project"]
+        project.archived_at = timezone.now()
+        project.save()
+        case.refresh_from_db()
+        assert case.status == "cancelled"
+        assert case.decisions.last().comment == "The project was archived"
+        assert str(case.id) not in self.listed(org, org["admin"], "all")
+
+    @pytest.mark.django_db
+    def test_work_deleted_without_signals_is_hidden_at_once_and_cancelled_by_the_daily_check(self, org):
+        case = open_case(org)
+        # a bulk delete saves no model, so no signal: the lists leave it out anyway
+        Issue.objects.filter(pk=case.issue_id).update(deleted_at=timezone.now())
+        assert str(case.id) not in self.listed(org, org["admin"], "all")
+        check_workspace(org["setting"])
+        case.refresh_from_db()
+        assert case.status == "cancelled"
+
+
+@pytest.mark.contract
+class TestCaseListByProject:
+    @pytest.mark.django_db
+    def test_every_tab_filters_by_project(self, org):
+        case = open_case(org)
+        other = Project.objects.create(name="Other", identifier="OTR", workspace=org["project"].workspace)
+        base = f"/api/workspaces/{org['project'].workspace.slug}/delay-cases/"
+        for user, tab in ((org["admin"], "all"), (org["developer"], "mine")):
+            client = client_for(user)
+            mine = client.get(base, {"tab": tab, "project_id": str(org["project"].id)}).data["cases"]
+            assert [row["id"] for row in mine] == [str(case.id)]
+            assert client.get(base, {"tab": tab, "project_id": str(other.id)}).data["cases"] == []
+
+    @pytest.mark.django_db
+    def test_the_list_comes_a_page_at_a_time(self, org):
+        for _ in range(3):
+            open_case(org)
+        base = f"/api/workspaces/{org['project'].workspace.slug}/delay-cases/"
+        client = client_for(org["admin"])
+        first = client.get(base, {"tab": "all", "status": "any", "per_page": 2}).data
+        assert (first["total"], first["pages"], first["page"], len(first["cases"])) == (3, 2, 1, 2)
+        second = client.get(base, {"tab": "all", "status": "any", "per_page": 2, "page": 2}).data
+        assert len(second["cases"]) == 1
+        # no case shows on two pages
+        assert not {row["id"] for row in first["cases"]} & {row["id"] for row in second["cases"]}
+        # a page past the end shows the last one, and nonsense falls back to the defaults
+        assert client.get(base, {"tab": "all", "per_page": 2, "page": 9}).data["page"] == 2
+        assert client.get(base, {"tab": "all", "per_page": "x", "page": "-1"}).data["per_page"] == 25

@@ -10,6 +10,7 @@ from django.core.validators import URLValidator
 from django.core.exceptions import ValidationError
 
 from plane.db.models import (
+    Label,
     ProjectMember,
     User,
     Module,
@@ -29,6 +30,11 @@ class ModuleWriteSerializer(BaseSerializer):
         write_only=True,
         required=False,
     )
+    label_ids = serializers.ListField(
+        child=serializers.PrimaryKeyRelatedField(queryset=Label.objects.all()),
+        write_only=True,
+        required=False,
+    )
 
     class Meta:
         model = Module
@@ -42,11 +48,14 @@ class ModuleWriteSerializer(BaseSerializer):
             "updated_at",
             "archived_at",
             "deleted_at",
+            # written through label_ids
+            "labels",
         ]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["member_ids"] = [str(member.id) for member in instance.members.all()]
+        data["label_ids"] = [str(label.id) for label in instance.labels.filter(deleted_at__isnull=True)]
         return data
 
     def validate(self, data):
@@ -68,10 +77,14 @@ class ModuleWriteSerializer(BaseSerializer):
             raise serializers.ValidationError({"lead_id": "The lead must be a member of the project"})
         if data.get("member_ids") is not None:
             data["member_ids"] = [member for member in data["member_ids"] if member.id in in_project]
+        # only the project's own labels
+        if data.get("label_ids") is not None:
+            data["label_ids"] = [label for label in data["label_ids"] if label.project_id == project_id]
         return data
 
     def create(self, validated_data):
         members = validated_data.pop("member_ids", None)
+        labels = validated_data.pop("label_ids", None)
         project = self.context["project"]
 
         module_name = validated_data.get("name")
@@ -97,11 +110,16 @@ class ModuleWriteSerializer(BaseSerializer):
                 batch_size=10,
                 ignore_conflicts=True,
             )
+        if labels is not None:
+            module.labels.set(labels)
 
         return module
 
     def update(self, instance, validated_data):
         members = validated_data.pop("member_ids", None)
+        labels = validated_data.pop("label_ids", None)
+        if labels is not None:
+            instance.labels.set(labels)
         module_name = validated_data.get("name")
         if module_name:
             # Lookup for the module name in the module table for that project

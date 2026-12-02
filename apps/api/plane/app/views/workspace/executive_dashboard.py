@@ -91,6 +91,17 @@ def not_found(what):
     return Response({"error": f"{what} not found."}, status=status.HTTP_404_NOT_FOUND)
 
 
+class DashboardOverviewEndpoint(DashboardBase):
+    """The Overview's figures, in one request (plane.utils.portfolio_overview)."""
+
+    @allow_permission(ALL_WORKSPACE_ROLES, level="WORKSPACE")
+    @require_feature_permission(EXECUTIVE_DASHBOARD_VIEW)
+    def get(self, request, slug):
+        from plane.utils.portfolio_overview import portfolio_overview
+
+        return Response(portfolio_overview(request.user, self.workspace(slug)), status=status.HTTP_200_OK)
+
+
 class DashboardProjectsEndpoint(DashboardBase):
     @allow_permission(ALL_WORKSPACE_ROLES, level="WORKSPACE")
     @require_feature_permission(EXECUTIVE_DASHBOARD_VIEW)
