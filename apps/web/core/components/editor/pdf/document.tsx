@@ -1,5 +1,6 @@
+import type { ComponentProps, ReactNode } from "react";
 import type { PageProps, Styles } from "@react-pdf/renderer";
-import { Document, Font, Page, StyleSheet, Text } from "@react-pdf/renderer";
+import { Document, Font, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { Html } from "react-pdf-html";
 // assets
 import interBold from "@/app/assets/fonts/inter/bold.ttf?url";
@@ -211,8 +212,124 @@ Font.register({
   ],
 });
 
+/** The branded "user guide" layout: logos and a divider at the top, a title block on page 1, a footer below. */
+export type TPdfGuide = {
+  title: string;
+  description?: string;
+  version?: string;
+  /** already formatted, e.g. "Dec 2, 2026" */
+  updatedAt?: string;
+  companyName: string;
+  /** a data: URL (PNG) or nothing, when the name shows instead */
+  companyLogo?: string | null;
+  productName: string;
+  productLogo?: string | null;
+};
+
+const GUIDE_MARGIN = 64;
+const GUIDE_TEXT = "#5f5f5f";
+
+/** A logo, or its name when there is no logo to draw. */
+function Brand(props: { logo?: string | null; name: string; align: "left" | "right" }) {
+  const { logo, name, align } = props;
+  if (logo)
+    return <Image src={logo} style={{ height: 28, maxWidth: 160, objectFit: "contain", objectPosition: align }} />;
+  return <Text style={{ fontSize: 11, fontWeight: "semibold", color: "#171717", textAlign: align }}>{name}</Text>;
+}
+
+/** The company logo top-left, the product logo top-right, and a line under them, on every page. */
+function GuideHeader(props: { guide: TPdfGuide }) {
+  const { guide } = props;
+  return (
+    <View
+      fixed
+      style={{
+        position: "absolute",
+        top: 28,
+        left: GUIDE_MARGIN,
+        right: GUIDE_MARGIN,
+        height: 40,
+        paddingBottom: 8,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        borderBottomWidth: 1,
+        borderBottomColor: "#d4d4d4",
+        borderBottomStyle: "solid",
+      }}
+    >
+      <Brand logo={guide.companyLogo} name={guide.companyName} align="left" />
+      <Brand logo={guide.productLogo} name={guide.productName} align="right" />
+    </View>
+  );
+}
+
+/** "<Product> User Guide" and "Page X of Y" at the bottom of every page. */
+function GuideFooter(props: { guide: TPdfGuide }) {
+  return (
+    <View
+      fixed
+      style={{
+        position: "absolute",
+        bottom: 28,
+        left: GUIDE_MARGIN,
+        right: GUIDE_MARGIN,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        fontSize: 9,
+        color: GUIDE_TEXT,
+      }}
+    >
+      <Text>{`${props.guide.productName} User Guide`}</Text>
+      <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
+    </View>
+  );
+}
+
+/** Page 1: the guide's title, a short description, its version and when it was last updated. */
+function GuideTitleBlock(props: { guide: TPdfGuide }) {
+  const { title, description, version, updatedAt } = props.guide;
+  const meta = [version ? `Version ${version}` : null, updatedAt ? `Last updated ${updatedAt}` : null]
+    .filter(Boolean)
+    .join("  ·  ");
+  return (
+    <View style={{ marginBottom: 20 }}>
+      <Text style={{ fontSize: convertRemToPixel(1.6), fontWeight: "bold", color: "#171717" }}>{title}</Text>
+      {description ? (
+        <Text style={{ marginTop: 6, fontSize: convertRemToPixel(0.85), color: "#404040", lineHeight: 1.4 }}>
+          {description}
+        </Text>
+      ) : null}
+      {meta ? <Text style={{ marginTop: 8, fontSize: 9, color: GUIDE_TEXT }}>{meta}</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * A heading never ends a page on its own: it moves to the next page with what follows it (its explanation and
+ * screenshot), as long as that fits within the next ~150pt.
+ */
+function KeepWithNext(props: { style?: ComponentProps<typeof View>["style"]; children?: ReactNode }) {
+  return (
+    <View style={props.style} wrap={false} minPresenceAhead={150}>
+      {props.children}
+    </View>
+  );
+}
+
+const HEADING_RENDERERS = {
+  h1: KeepWithNext,
+  h2: KeepWithNext,
+  h3: KeepWithNext,
+  h4: KeepWithNext,
+  h5: KeepWithNext,
+  h6: KeepWithNext,
+} as unknown as ComponentProps<typeof Html>["renderers"];
+
 type Props = {
   content: string;
+  /** the branded user guide layout (header, title block, footer with "Page X of Y"); a plain page without it */
+  guide?: TPdfGuide | null;
   pageFormat: PageProps["size"];
   /** as the page is laid out in the editor */
   orientation?: PageProps["orientation"];
@@ -251,22 +368,33 @@ export const splitAtPageBreaks = (content: string) => {
 };
 
 export function PDFDocument(props: Props) {
-  const { content, pageFormat, orientation = "portrait", pageNumbers } = props;
+  const { content, pageFormat, orientation = "portrait", pageNumbers, guide } = props;
 
   return (
-    <Document>
-      {splitAtPageBreaks(content).map((piece) => (
+    <Document title={guide?.title}>
+      {splitAtPageBreaks(content).map((piece, index) => (
         <Page
           key={piece.id}
           size={pageFormat}
           orientation={orientation}
-          style={{
-            backgroundColor: "#ffffff",
-            padding: 64,
-          }}
+          style={
+            guide
+              ? {
+                  backgroundColor: "#ffffff",
+                  paddingTop: 96,
+                  paddingBottom: 72,
+                  paddingHorizontal: GUIDE_MARGIN,
+                  fontFamily: "Inter",
+                }
+              : { backgroundColor: "#ffffff", padding: 64 }
+          }
         >
-          <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET}>{piece.html}</Html>
-          {pageNumbers && <PageNumber numbers={pageNumbers} />}
+          {guide && <GuideHeader guide={guide} />}
+          {guide && index === 0 && <GuideTitleBlock guide={guide} />}
+          <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET} renderers={HEADING_RENDERERS}>
+            {piece.html}
+          </Html>
+          {guide ? <GuideFooter guide={guide} /> : pageNumbers && <PageNumber numbers={pageNumbers} />}
         </Page>
       ))}
     </Document>

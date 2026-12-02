@@ -345,6 +345,25 @@ class TestPublicStaticFiles:
         assert response.status_code == status.HTTP_302_FOUND and "attachment" in response["Location"]
 
     @pytest.mark.django_db
+    @pytest.mark.parametrize("mime,downloaded", [("image/png", False), ("image/svg+xml", True)])
+    def test_the_bytes_for_a_page_pdf(self, workspace, mime, downloaded):
+        """?content=1 returns the logo itself (a page's PDF draws it); an SVG only ever as a download."""
+        logo = FileAsset.objects.create(
+            attributes={"name": "logo", "type": mime},
+            asset="x/logo",
+            workspace=workspace,
+            entity_type=FileAsset.EntityTypeContext.WORKSPACE_LOGO,
+            is_uploaded=True,
+        )
+        stored = {"Body": mock.Mock(read=lambda: b"logo-bytes"), "ContentType": mime, "ContentLength": 10}
+        with mock.patch("plane.app.views.asset.v2.S3Storage") as storage:
+            storage.return_value.s3_client.get_object.return_value = stored
+            response = APIClient().get(f"/api/assets/v2/static/{logo.id}/?content=1")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.content == b"logo-bytes"
+        assert (response.get("Content-Disposition") == "attachment") is downloaded
+
+    @pytest.mark.django_db
     def test_files_not_uploaded_yet(self, workspace):
         pending = FileAsset.objects.create(
             attributes={"name": "a.png", "type": "image/png"},
