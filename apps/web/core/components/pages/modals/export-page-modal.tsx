@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { PageProps } from "@react-pdf/renderer";
 import { pdf } from "@react-pdf/renderer";
 import { Controller, useForm } from "react-hook-form";
 import { useParams } from "react-router";
 // plane editor
 import type { EditorRefApi } from "@plane/editor";
+import type { TPageHeaderFooter } from "@plane/types";
 // plane ui
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -12,16 +13,7 @@ import { CustomSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui"
 // components
 import { PDFDocument } from "@/components/editor/pdf";
 import { withEditorPageBreaks } from "@/components/editor/pdf/document";
-import { useProject } from "@/hooks/store/use-project";
-import { useWorkspace } from "@/hooks/store/use-workspace";
-import type { THeaderFooterSettings } from "./pdf-header-footer-fields";
-import {
-  PdfHeaderFooterFields,
-  logoAsPng,
-  readHeaderFooter,
-  saveHeaderFooter,
-  toPdfHeaderFooter,
-} from "./pdf-header-footer-fields";
+import { toPdfHeaderFooter } from "@/components/pages/header-footer/utils";
 // hooks
 import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
 import { usePageFilters } from "@/hooks/use-page-filters";
@@ -33,12 +25,14 @@ type Props = {
   pageTitle: string;
   /** the page's id, to remember its PDF header and footer for the next export */
   pageId?: string;
+  /** the page's own header and footer (set by double-clicking a page's margin), if it has one */
+  headerFooter?: TPageHeaderFooter | null;
 };
 
 type TExportFormats = "pdf" | "markdown";
 type TPageFormats = Exclude<PageProps["size"], undefined>;
 type TContentVariety = "everything" | "no-assets";
-type TPdfLayout = "custom" | "plain";
+type TPdfLayout = "page" | "plain";
 
 type TFormValues = {
   export_format: TExportFormats;
@@ -47,7 +41,7 @@ type TFormValues = {
 };
 
 const PDF_LAYOUTS: { key: TPdfLayout; label: string }[] = [
-  { key: "custom", label: "Custom header & footer" },
+  { key: "page", label: "Page header & footer" },
   { key: "plain", label: "Plain page" },
 ];
 
@@ -155,72 +149,20 @@ const initiateDownload = (blob: Blob, filename: string) => {
 // handle export as a PDF
 
 export function ExportPageModal(props: Props) {
-  const { editorRef, isOpen, onClose, pageTitle, pageId } = props;
+  const { editorRef, isOpen, onClose, pageTitle, headerFooter } = props;
   // states
   const [isExporting, setIsExporting] = useState(false);
   // params
   const { workspaceSlug, projectId } = useParams();
   // store hooks
-  const { currentWorkspace } = useWorkspace();
-  const { getProjectById } = useProject();
-  const project = projectId ? getProjectById(projectId) : undefined;
   // the PDF is laid out like the page: on its paper (A4 unless the page setup chose another), portrait or landscape
   const { isPaged, orientation, pageSize, pageNumbers } = usePageFilters();
   const pageDefaults: TFormValues = { ...defaultValues, page_format: isPaged ? pageSize : defaultValues.page_format };
-  // the header and footer last used for this page; the first time, the workspace and project logos and
-  // "<project> User Guide", which the person can change or remove
-  const [headerFooter, setHeaderFooter] = useState<THeaderFooterSettings | null>(null);
-  // the workspace and project as they are when the dialog opens (the stores refresh them while it is open, and that
-  // must not put the default logos back over the person's own)
-  const brandRef = useRef({ project, currentWorkspace });
-  brandRef.current = { project, currentWorkspace };
+  // the PDF takes the page's own header and footer unless the person picks a plain page
+  const [pdfLayout, setPdfLayout] = useState<TPdfLayout>(headerFooter ? "page" : "plain");
   useEffect(() => {
-    if (!isOpen) {
-      setHeaderFooter(null);
-      return;
-    }
-    const remembered = readHeaderFooter(pageId);
-    if (remembered) {
-      setHeaderFooter(remembered);
-      return;
-    }
-    let cancelled = false;
-    const loadDefaults = async () => {
-      const { project: openProject, currentWorkspace: workspace } = brandRef.current;
-      const productName = openProject?.name ?? workspace?.name ?? "";
-      const productLogo = openProject?.logo_props?.in_use === "image" ? openProject.logo_props.image?.url : null;
-      const [left, right] = await Promise.all([logoAsPng(workspace?.logo_url), logoAsPng(productLogo)]);
-      if (cancelled) return;
-      // only if nothing was set meanwhile
-      setHeaderFooter(
-        (current) =>
-          current ?? {
-            enabled: true,
-            left_image: left,
-            left_text: left ? "" : (workspace?.name ?? ""),
-            right_image: right,
-            right_text: right ? "" : productName,
-            divider: true,
-            footer_text: productName ? `${productName} User Guide` : "",
-            page_numbers: true,
-            cover_pages: 0,
-            hide_on_cover: false,
-          }
-      );
-    };
-    void loadDefaults();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, pageId]);
-  /** a change to the header or footer, kept for this page right away (not only when exporting) */
-  const updateHeaderFooter = (patch: Partial<THeaderFooterSettings>) =>
-    setHeaderFooter((current) => {
-      if (!current) return current;
-      const next = { ...current, ...patch };
-      saveHeaderFooter(pageId, next);
-      return next;
-    });
+    if (isOpen) setPdfLayout(headerFooter ? "page" : "plain");
+  }, [isOpen, headerFooter]);
   // form info
   const { control, reset, watch } = useForm<TFormValues>({
     defaultValues: pageDefaults,
@@ -252,8 +194,7 @@ export function ExportPageModal(props: Props) {
 
   const handleExportAsPDF = async () => {
     try {
-      if (headerFooter) saveHeaderFooter(pageId, headerFooter);
-      const layout = headerFooter ? toPdfHeaderFooter(headerFooter) : null;
+      const layout = headerFooter && pdfLayout === "page" ? toPdfHeaderFooter(headerFooter) : null;
       // the PDF's pages end where the editor's sheets do
       const sheets = isPaged ? editorSheetStarts() : null;
       const bodyHtml = editorRef?.getDocument().html ?? "<p></p>";
@@ -409,12 +350,10 @@ export function ExportPageModal(props: Props) {
               <div className="flex items-center justify-between gap-2">
                 <h6 className="flex-shrink-0 text-13 text-secondary">Layout</h6>
                 <CustomSelect
-                  label={
-                    PDF_LAYOUTS.find((layout) => layout.key === (headerFooter.enabled ? "custom" : "plain"))?.label
-                  }
+                  label={PDF_LAYOUTS.find((layout) => layout.key === pdfLayout)?.label}
                   buttonClassName="border-none"
-                  value={headerFooter.enabled ? "custom" : "plain"}
-                  onChange={(val: TPdfLayout) => updateHeaderFooter({ enabled: val === "custom" })}
+                  value={pdfLayout}
+                  onChange={(val: TPdfLayout) => setPdfLayout(val)}
                   className="flex-shrink-0"
                   placement="bottom-end"
                 >
@@ -425,9 +364,6 @@ export function ExportPageModal(props: Props) {
                   ))}
                 </CustomSelect>
               </div>
-            )}
-            {isPDFSelected && headerFooter?.enabled && (
-              <PdfHeaderFooterFields settings={headerFooter} onChange={updateHeaderFooter} />
             )}
           </div>
         </div>

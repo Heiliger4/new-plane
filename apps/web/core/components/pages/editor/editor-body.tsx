@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import { LIVE_BASE_PATH, LIVE_BASE_URL } from "@plane/constants";
@@ -40,6 +40,7 @@ import type { TPageInstance } from "@/store/pages/base-page";
 import { PageContentLoader } from "../loaders/page-content-loader";
 import { PageEditorHeaderRoot } from "./header";
 import { PageContentBrowser } from "./summary";
+import { PageHeaderFooterOverlay } from "@/components/pages/header-footer/overlay";
 import { EditorAIMenu } from "./ai/menu";
 
 export type TEditorBodyConfig = {
@@ -89,6 +90,7 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
   } = props;
   // refs
   const titleEditorRef = useRef<EditorTitleRefApi>(null);
+  const [contentContainer, setContentContainer] = useState<HTMLDivElement | null>(null);
   // store hooks
   const { data: currentUser } = useUser();
   const { getWorkspaceBySlug } = useWorkspace();
@@ -242,7 +244,7 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
       className="vertical-scrollbar relative flex scrollbar-md size-full flex-col overflow-x-hidden overflow-y-auto duration-200"
       variant={ERowVariant.HUGGING}
     >
-      <div id="page-content-container" className="relative w-full flex-shrink-0">
+      <div id="page-content-container" className="relative w-full flex-shrink-0" ref={setContentContainer}>
         {/* table of content */}
         {!isNavigationPaneOpen && (
           <div className="page-summary-container absolute top-[64px] right-0 z-[5] h-full">
@@ -304,6 +306,8 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
             extendedEditorProps={extendedEditorProps}
             isFetchingFallbackBinary={isFetchingFallbackBinary}
           />
+          {/* the page's header and footer in every page's margins; double-click to edit them */}
+          {isPaged && <PageHeaderFooterOverlay container={contentContainer} page={page} editable={isContentEditable} />}
         </div>
       </div>
     </Row>

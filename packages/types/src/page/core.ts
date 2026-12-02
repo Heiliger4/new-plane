@@ -25,8 +25,34 @@ export type TPage = {
   updated_by: string | undefined;
   workspace: string | undefined;
   logo_props: TLogoProps | undefined;
+  /** the page's display settings, kept on the page (its header and footer, among others) */
+  view_props?: TPageViewProps;
   deleted_at: Date | undefined;
 } & TPageExtended;
+
+/**
+ * The header and footer on every page of a page laid out on sheets (and of its PDF): an image or a text on each side
+ * of the header, a line under it, a footer text and "Page X of Y". The first `cover_pages` pages show no number (they
+ * still count) and may go without the header and footer.
+ */
+export type TPageHeaderFooter = {
+  /** data: URLs (small PNGs), or null for none */
+  left_image: string | null;
+  left_text: string;
+  right_image: string | null;
+  right_text: string;
+  divider: boolean;
+  footer_text: string;
+  page_numbers: boolean;
+  cover_pages: number;
+  hide_on_cover: boolean;
+};
+
+export type TPageViewProps = {
+  full_width?: boolean;
+  header_footer?: TPageHeaderFooter | null;
+  [key: string]: unknown;
+};
 
 // page filters
 export type TPageNavigationTabs = "public" | "private" | "archived";
