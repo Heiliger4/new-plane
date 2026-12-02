@@ -201,6 +201,32 @@ export class FileService extends APIService {
       });
   }
 
+  /** A workspace admin uploads a member's profile picture; returns the new avatar url. */
+  async uploadWorkspaceMemberAvatar(workspaceSlug: string, workspaceMemberId: string, file: File): Promise<string> {
+    const base = `/api/workspaces/${workspaceSlug}/members/${workspaceMemberId}/avatar/`;
+    const fileMetaData = await getFileMetaDataForUpload(file);
+    return this.post(base, fileMetaData)
+      .then(async (response) => {
+        const signedURLResponse: TFileSignedURLResponse = response?.data;
+        const fileUploadPayload = generateFileUploadPayload(signedURLResponse, file);
+        await this.fileUploadService.uploadFile(signedURLResponse.upload_data.url, fileUploadPayload);
+        const saved = await this.patch(`${base}${signedURLResponse.asset_id}/`);
+        return (saved.data as { avatar_url: string }).avatar_url;
+      })
+      .catch((error) => {
+        throw error?.response?.data ?? error;
+      });
+  }
+
+  /** A workspace admin removes a member's profile picture. */
+  async removeWorkspaceMemberAvatar(workspaceSlug: string, workspaceMemberId: string): Promise<void> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/members/${workspaceMemberId}/avatar/`)
+      .then(() => undefined)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async deleteNewAsset(assetPath: string): Promise<void> {
     return this.delete(assetPath)
       .then((response) => response?.data)

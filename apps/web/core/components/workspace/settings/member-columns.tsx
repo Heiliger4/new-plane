@@ -1,8 +1,9 @@
+import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 
 import { Disclosure } from "@headlessui/react";
-import { KeyRound, Lock, Pencil, RotateCcw, Send, ShieldOff, UserMinus } from "lucide-react";
+import { ImageMinus, ImageUp, KeyRound, Lock, Pencil, RotateCcw, Send, ShieldOff, UserMinus } from "lucide-react";
 // plane imports
 import { ROLE, EUserPermissions, MEMBER_TRACKER_ELEMENTS } from "@plane/constants";
 import { TrashIcon, SuspendedUserIcon } from "@plane/propel/icons";
@@ -20,11 +21,15 @@ import { useWorkspaceRoles } from "@/components/workspace-roles/use-workspace-ro
 import { useMember } from "@/hooks/store/use-member";
 import { useUser } from "@/hooks/store/user";
 import { useConfirm } from "@/components/common/confirm-dialog";
+import { UserImageUploadModal } from "@/components/core/modals/user-image-upload-modal";
 // services
+import { FileService } from "@/services/file.service";
 import type { TTelegramConnection } from "@/services/telegram.service";
 import { TELEGRAM_STATUS_LABELS, telegramService } from "@/services/telegram.service";
 import { twoFactorService } from "@/services/two-factor.service";
 import { workspaceRoleService } from "@/services/workspace-role.service";
+
+const fileService = new FileService();
 
 export interface RowData {
   member: IWorkspaceMember;
@@ -48,6 +53,8 @@ type NameProps = {
 
 type TMemberMenuItem =
   | "edit-details"
+  | "change-picture"
+  | "remove-picture"
   | "reset-password"
   | "force-password-reset"
   | "reset-two-factor"
@@ -57,6 +64,8 @@ type TMemberMenuItem =
 
 const MENU_ITEMS: Record<Exclude<TMemberMenuItem, "remove">, { label: string; icon: typeof KeyRound }> = {
   "edit-details": { label: "Edit details", icon: Pencil },
+  "change-picture": { label: "Change picture", icon: ImageUp },
+  "remove-picture": { label: "Remove picture", icon: ImageMinus },
   "reset-password": { label: "Reset password", icon: Lock },
   "force-password-reset": { label: "Force password change", icon: KeyRound },
   "reset-two-factor": { label: "Reset two-factor", icon: ShieldOff },
@@ -83,21 +92,25 @@ export function NameColumn(props: NameProps) {
     onTelegramChanged,
   } = props;
   const {
-    workspace: { getWorkspaceMemberDetails, reactivateMember },
+    workspace: { getWorkspaceMemberDetails, reactivateMember, fetchWorkspaceMembers },
   } = useMember();
   const { confirm, dialog } = useConfirm();
+  const [isPictureModalOpen, setIsPictureModalOpen] = useState(false);
   // derived values
   const { avatar_url, display_name, email, first_name, id, last_name, is_password_change_required } = rowData.member;
   const isSuspended = rowData.is_active === false;
   const isCurrentUser = id === currentUser?.id;
   const canManage = isAdmin && !isCurrentUser;
+  const hasPicture = !!avatar_url && avatar_url.trim() !== "";
   // registered people are never deleted: an admin suspends them, and can reactivate them later
   const menuItems: TMemberMenuItem[] = isSuspended
     ? canManage
       ? ["edit-details", "reactivate"]
       : []
     : [
-        ...(canManage ? (["edit-details", "reset-password", "force-password-reset", "reset-two-factor"] as const) : []),
+        ...(canManage ? (["edit-details", "change-picture"] as const) : []),
+        ...(canManage && hasPicture ? (["remove-picture"] as const) : []),
+        ...(canManage ? (["reset-password", "force-password-reset", "reset-two-factor"] as const) : []),
         ...(isAdmin && telegram?.status === "connected" ? (["disconnect-telegram"] as const) : []),
         "remove",
       ];
@@ -154,6 +167,39 @@ export function NameColumn(props: NameProps) {
       });
     }
   };
+  /** the workspace membership id the admin endpoints take */
+  const membershipId = () => {
+    const membership = getWorkspaceMemberDetails(id);
+    if (!membership) throw new Error("This member could not be found. Reload the page and try again.");
+    return membership.id;
+  };
+  const uploadPicture = async (file: File) => {
+    const avatarUrl = await fileService.uploadWorkspaceMemberAvatar(workspaceSlug, membershipId(), file);
+    await fetchWorkspaceMembers(workspaceSlug);
+    return avatarUrl;
+  };
+  const removePicture = async () => {
+    await fileService.removeWorkspaceMemberAvatar(workspaceSlug, membershipId());
+    await fetchWorkspaceMembers(workspaceSlug);
+  };
+  const confirmRemovePicture = async () => {
+    const confirmed = await confirm({
+      title: `Remove ${who}'s picture?`,
+      content: "They show their initial instead until someone adds a new picture.",
+      confirmText: "Remove picture",
+    });
+    if (!confirmed) return;
+    try {
+      await removePicture();
+      setToast({ type: TOAST_TYPE.SUCCESS, title: "Picture removed", message: `${who} no longer has a picture.` });
+    } catch (error) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Not removed",
+        message: (error as { error?: string } | undefined)?.error ?? "The picture could not be removed.",
+      });
+    }
+  };
   const resetTwoFactor = async () => {
     const confirmed = await confirm({
       title: `Reset ${display_name}'s two-factor authentication?`,
@@ -179,6 +225,8 @@ export function NameColumn(props: NameProps) {
   const handleMenuItem = (item: TMemberMenuItem) => {
     if (item === "remove") setRemoveMemberModal(rowData);
     else if (item === "edit-details") setEditMemberModal(rowData);
+    else if (item === "change-picture") setIsPictureModalOpen(true);
+    else if (item === "remove-picture") void confirmRemovePicture();
     else if (item === "reset-password") setResetPasswordModal(rowData);
     else if (item === "reset-two-factor") void resetTwoFactor();
     else if (item === "disconnect-telegram") void disconnectTelegram();
@@ -191,6 +239,25 @@ export function NameColumn(props: NameProps) {
       {() => (
         <div className="group relative">
           {dialog}
+          {canManage && (
+            <UserImageUploadModal
+              isOpen={isPictureModalOpen}
+              onClose={() => setIsPictureModalOpen(false)}
+              title={`${who}'s picture`}
+              value={hasPicture ? avatar_url : null}
+              uploadImage={uploadPicture}
+              removeImage={removePicture}
+              handleRemove={async () => setIsPictureModalOpen(false)}
+              onSuccess={() => {
+                setIsPictureModalOpen(false);
+                setToast({
+                  type: TOAST_TYPE.SUCCESS,
+                  title: "Picture changed",
+                  message: `${who}'s picture is updated.`,
+                });
+              }}
+            />
+          )}
           <div className="flex w-72 items-center justify-between gap-x-4 gap-y-2">
             <div className="flex flex-1 items-center gap-x-2 gap-y-2">
               {isSuspended ? (
