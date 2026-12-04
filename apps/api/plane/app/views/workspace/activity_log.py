@@ -136,6 +136,7 @@ class Names:
                 ):
                     if field in fields:
                         wanted[group].update(_ids(change.get("value")))
+                        wanted[group].update(_ids(change.get("before")))
         self.users = {
             str(row["id"]): {"name": row["display_name"], "avatar": row["avatar"]}
             for row in User.objects.filter(id__in=wanted["user"]).values("id", "display_name", "avatar")
@@ -161,42 +162,50 @@ class Names:
         self.modules = {str(key): value for key, value in self.modules.items()}
         self.projects = {str(key): value for key, value in self.projects.items()}
 
+    def _named(self, field, value):
+        """(kind, value) with ids turned into names (and colours for states and labels)."""
+        if field in USER_FIELDS:
+            return "people", [self.users.get(item, {"name": "Someone", "avatar": ""}) for item in _ids(value)]
+        if field in STATE_FIELDS:
+            return "states", [
+                self.states.get(item, {"name": "A state", "color": "", "group": ""}) for item in _ids(value)
+            ]
+        if field in LABEL_FIELDS:
+            return "labels", [self.labels.get(item, {"name": "A label", "color": ""}) for item in _ids(value)]
+        if field in CYCLE_FIELDS:
+            return "list", [self.cycles.get(item, "A cycle") for item in _ids(value)]
+        if field in MODULE_FIELDS:
+            return "list", [self.modules.get(item, "A module") for item in _ids(value)]
+        if field in ISSUE_FIELDS:
+            return "list", [self.issues.get(item, "A work item") for item in _ids(value)]
+        if field in PROJECT_FIELDS:
+            return "list", [self.projects.get(item, "A project") for item in _ids(value)]
+        if field == "role" and isinstance(value, int):
+            return "text", ROLE_LABELS.get(value, str(value))
+        if isinstance(value, bool):
+            return "boolean", value
+        if isinstance(value, list):
+            return "list", [str(item) for item in value]
+        if isinstance(value, dict):
+            return "object", value
+        return "text", value
+
     def describe(self, change):
-        """{field, label, kind, value} with ids turned into names (and colours for states and labels)."""
+        """
+        {field, label, kind, value} with ids turned into names; with the value it had before when it was recorded
+        ("before", "has_before"), and "unchanged" when it stayed the same.
+        """
         field = change.get("field", "")
-        value = change.get("value")
-        out = {"field": field, "label": field_label(field), "kind": "text", "value": value}
+        out = {"field": field, "label": field_label(field), "kind": "text", "value": change.get("value")}
         if change.get("opaque"):
             out.update(kind="changed", value=None)
-        elif field in USER_FIELDS:
-            out.update(
-                kind="people", value=[self.users.get(item, {"name": "Someone", "avatar": ""}) for item in _ids(value)]
-            )
-        elif field in STATE_FIELDS:
-            out.update(
-                kind="states",
-                value=[self.states.get(item, {"name": "A state", "color": "", "group": ""}) for item in _ids(value)],
-            )
-        elif field in LABEL_FIELDS:
-            out.update(
-                kind="labels", value=[self.labels.get(item, {"name": "A label", "color": ""}) for item in _ids(value)]
-            )
-        elif field in CYCLE_FIELDS:
-            out.update(kind="list", value=[self.cycles.get(item, "A cycle") for item in _ids(value)])
-        elif field in MODULE_FIELDS:
-            out.update(kind="list", value=[self.modules.get(item, "A module") for item in _ids(value)])
-        elif field in ISSUE_FIELDS:
-            out.update(kind="list", value=[self.issues.get(item, "A work item") for item in _ids(value)])
-        elif field in PROJECT_FIELDS:
-            out.update(kind="list", value=[self.projects.get(item, "A project") for item in _ids(value)])
-        elif field == "role" and isinstance(value, int):
-            out.update(value=ROLE_LABELS.get(value, str(value)))
-        elif isinstance(value, bool):
-            out.update(kind="boolean")
-        elif isinstance(value, list):
-            out.update(kind="list", value=[str(item) for item in value])
-        elif isinstance(value, dict):
-            out.update(kind="object")
+            return out
+        kind, value = self._named(field, change.get("value"))
+        out.update(kind=kind, value=value)
+        if "before" in change:
+            _, before = self._named(field, change.get("before"))
+            out.update(has_before=True, before=before)
+            out["unchanged"] = bool(change.get("unchanged"))
         return out
 
 
@@ -442,22 +451,39 @@ EXPORT_LIMIT = 50000
 ACTION_LABELS = {"create": "Created", "update": "Updated", "delete": "Deleted", "action": "Action"}
 
 
-def change_text(change):
-    """One recorded change as plain text, e.g. "State: Done" or "Assignees: Hana, Abel"."""
-    kind, value = change["kind"], change["value"]
+def value_text(kind, value):
     if kind == "changed":
-        text = "changed"
-    elif kind in ("people", "states", "labels"):
-        text = ", ".join(item.get("name", "") for item in value)
-    elif kind == "list":
-        text = ", ".join(str(item) for item in value)
-    elif kind == "boolean":
-        text = "Yes" if value else "No"
-    elif kind == "object":
-        text = "updated"
-    else:
-        text = "" if value is None else str(value)
-    return f"{change['label']}: {text}"
+        return "changed"
+    if kind in ("people", "states", "labels"):
+        return ", ".join(item.get("name", "") for item in value or []) or "none"
+    if kind == "list":
+        return ", ".join(str(item) for item in value or []) or "none"
+    if kind == "boolean":
+        return "Yes" if value else "No"
+    if kind == "object":
+        return "updated"
+    return "none" if value in (None, "") else str(value)
+
+
+def change_text(change):
+    """
+    One recorded change as a sentence: "Due date updated from 2026-12-10 to 2026-12-12", "Due date removed (was
+    2026-12-10)", "Priority stayed High", or "State: Done" when its old value wasn't recorded.
+    """
+    kind, label = change["kind"], change["label"]
+    after = value_text(kind, change["value"])
+    if kind == "changed":
+        return f"{label} updated"
+    if change.get("unchanged"):
+        return f"{label} stayed {after}"
+    before = value_text(kind, change.get("before")) if change.get("has_before") else "none"
+    if before != "none" and after == "none":
+        return f"{label} removed (was {before})"
+    if before != "none":
+        return f"{label} updated from {before} to {after}"
+    if change.get("has_before"):
+        return f"{label} set to {after}"
+    return f"{label}: {after}"
 
 
 def export_rows(entries, tz):

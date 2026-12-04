@@ -249,19 +249,145 @@ def _clip(value, depth=0):
     return str(value)[:MAX_VALUE_CHARS]
 
 
-def changes_from_body(body):
-    """[{field, value}] for the fields sent, secrets left out and large fields marked as changed."""
+# rich text sent as HTML: the log keeps its plain text, before and after
+TEXT_FIELDS = {"description_html": "description_stripped", "comment_html": "comment_stripped"}
+
+
+def _plain(html):
+    from django.utils.html import strip_tags
+
+    text = " ".join(strip_tags(str(html or "")).split())
+    return _clip(text)
+
+
+def _comparable(value):
+    """A value in a form that compares the same whether it came from the request or the database."""
+    if isinstance(value, list):
+        return sorted(str(item) for item in value)
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    return str(value)
+
+
+def changes_from_body(body, before=None):
+    """
+    [{field, value}] for the fields sent, secrets left out and large fields marked as changed. With `before`
+    ({field: value} read before the change), each field also has its old value, and "unchanged" when it is the same.
+    """
     if not isinstance(body, dict):
         return []
+    before = before or {}
     changes = []
     for key, value in list(body.items())[:40]:
         if SECRET_KEY.search(key):
             continue
-        if key in OPAQUE_FIELDS:
+        if key in TEXT_FIELDS:
+            change = {"field": key, "value": _plain(value)}
+        elif key in OPAQUE_FIELDS:
             changes.append({"field": key, "value": None, "opaque": True})
             continue
-        changes.append({"field": key, "value": _clip(value)})
+        else:
+            change = {"field": key, "value": _clip(value)}
+        if key in before:
+            change["before"] = before[key]
+            if _comparable(before[key]) == _comparable(change["value"]):
+                change["unchanged"] = True
+        changes.append(change)
     return changes
+
+
+def _snapshot_instance(resource_type, resource_id):
+    from plane.db import models as m
+
+    models_by_type = {
+        "issue": m.Issue,
+        "sub-work item": m.Issue,
+        "project": m.Project,
+        "cycle": m.Cycle,
+        "module": m.Module,
+        "page": m.Page,
+        "view": m.IssueView,
+        "label": m.Label,
+        "state": m.State,
+        "estimate": m.Estimate,
+        "release": m.ProjectRelease,
+        "comment": m.IssueComment,
+        "teamspace": m.ProjectTeam,
+    }
+    if resource_type == "member":
+        return (
+            m.WorkspaceMember.all_objects.filter(pk=resource_id).first()
+            or m.ProjectMember.all_objects.filter(pk=resource_id).first()
+        )
+    model = models_by_type.get(resource_type)
+    if model is None:
+        return None
+    return getattr(model, "all_objects", model.objects).filter(pk=resource_id).first()
+
+
+def _issue_relation(issue, field):
+    """A work item's linked ids for a list field (assignees, labels, modules) or its cycle, or None when not one."""
+    from plane.db import models as m
+
+    relations = {
+        "assignee_ids": (m.IssueAssignee, "assignee_id"),
+        "label_ids": (m.IssueLabel, "label_id"),
+        "module_ids": (m.ModuleIssue, "module_id"),
+    }
+    if field in relations:
+        model, column = relations[field]
+        return [
+            str(i)
+            for i in model.objects.filter(issue_id=issue.pk, deleted_at__isnull=True).values_list(column, flat=True)
+        ]
+    if field == "cycle_id":
+        cycle = (
+            m.CycleIssue.objects.filter(issue_id=issue.pk, deleted_at__isnull=True)
+            .values_list("cycle_id", flat=True)
+            .first()
+        )
+        return str(cycle) if cycle else None
+    return None
+
+
+def snapshot_before(resource_type, resource_id, body):
+    """
+    The current value of each field the request is about to change ({field: value}), read before the view runs,
+    so the log can show what it was. Fields it can't read are left out.
+    """
+    if not isinstance(body, dict) or not resource_id or not is_uuid(resource_id):
+        return {}
+    try:
+        instance = _snapshot_instance(resource_type, resource_id)
+    except Exception:
+        return {}
+    if instance is None:
+        return {}
+    is_issue = resource_type in ("issue", "sub-work item")
+    before = {}
+    for key in list(body.keys())[:40]:
+        if SECRET_KEY.search(key) or (key in OPAQUE_FIELDS and key not in TEXT_FIELDS):
+            continue
+        try:
+            if key in TEXT_FIELDS:
+                before[key] = _clip(" ".join(str(getattr(instance, TEXT_FIELDS[key], "") or "").split()))
+                continue
+            if is_issue and key in ("assignee_ids", "label_ids", "module_ids", "cycle_id"):
+                before[key] = _issue_relation(instance, key)
+                continue
+            name = key[:-3] if key.endswith("_id") else key
+            field = instance._meta.get_field(name)
+            if field.many_to_many or field.one_to_many:
+                continue
+            value = getattr(instance, field.attname)
+            before[key] = _clip(
+                value if isinstance(value, (str, int, float, bool, list, dict)) or value is None else str(value)
+            )
+        except Exception:
+            continue
+    return before
 
 
 def read_json_body(request):

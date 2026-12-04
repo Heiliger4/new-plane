@@ -72,6 +72,44 @@ class TestRecording:
         assert state_change["value"][0]["name"] == "Done"
 
     @pytest.mark.django_db
+    def test_an_update_records_what_each_field_was_and_became(self, workspace, project, session_client, create_user):
+        from plane.app.views.workspace.activity_log import Names, change_text
+
+        todo = State.objects.create(name="Todo", project=project, group="unstarted", default=True)
+        doing = State.objects.create(name="In Progress", project=project, group="started")
+        base = f"/api/workspaces/{workspace.slug}/projects/{project.id}/issues/"
+        issue_id = session_client.post(
+            base,
+            {"name": "Loan details", "state_id": str(todo.id), "priority": "high",
+             "description_html": "<p>Show the <b>loan</b> list</p>"},
+            format="json",
+        ).data["id"]  # fmt: skip
+        session_client.patch(
+            f"{base}{issue_id}/",
+            {"state_id": str(doing.id), "priority": "high", "assignee_ids": [str(create_user.id)],
+             "description_html": "<p>Show the loan list and its details</p>"},
+            format="json",
+        )  # fmt: skip
+
+        entry = WorkspaceActivityLog.objects.get(workspace=workspace, action="update")
+        recorded = {change["field"]: change for change in entry.changes}
+        assert recorded["state_id"]["before"] == str(todo.id)
+        assert recorded["priority"]["before"] == "high" and recorded["priority"]["unchanged"] is True
+        assert recorded["assignee_ids"]["before"] == []
+        assert recorded["description_html"] == {
+            "field": "description_html",
+            "value": "Show the loan list and its details",
+            "before": "Show the loan list",
+        }
+
+        described = {c["field"]: c for c in (Names([entry]).describe(c) for c in entry.changes)}
+        assert [s["name"] for s in described["state_id"]["before"]] == ["Todo"]
+        assert [s["name"] for s in described["state_id"]["value"]] == ["In Progress"]
+        assert change_text(described["state_id"]) == "State updated from Todo to In Progress"
+        assert change_text(described["priority"]) == "Priority stayed high"
+        assert change_text(described["assignee_ids"]).startswith("Assignees set to ")
+
+    @pytest.mark.django_db
     def test_reads_and_personal_preferences_are_not_activity(self, workspace, project, session_client):
         session_client.get(f"/api/workspaces/{workspace.slug}/projects/")
         session_client.post(
@@ -86,7 +124,9 @@ class TestRecording:
         changes = changes_from_body({"name": "x", "password": "hunter2", "api_key": "k", "description_html": "<p>"})
         fields = {change["field"] for change in changes}
         assert fields == {"name", "description_html"}
-        assert next(change for change in changes if change["field"] == "description_html")["opaque"] is True
+        # rich text keeps its plain text (no markup), so the log can say what it became
+        assert next(change for change in changes if change["field"] == "description_html")["value"] == ""
+        assert changes_from_body({"description_binary": "AAAA"})[0]["opaque"] is True
 
     def test_the_url_tells_what_was_acted_on(self):
         project_id, issue_id = str(uuid4()), str(uuid4())

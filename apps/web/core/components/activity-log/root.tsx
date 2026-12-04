@@ -36,7 +36,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 // plane imports
 import { CycleIcon, ModuleIcon, ViewsIcon, WorkItemsIcon } from "@plane/propel/icons";
-import { Avatar, Loader } from "@plane/ui";
+import { Avatar, CustomSearchSelect, Loader } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 // components
 import { BRAND, rgb } from "@/components/branding/eaglelion";
@@ -301,7 +301,9 @@ const deviceOf = (userAgent: string) => {
   return [browser, os].filter(Boolean).join(" on ");
 };
 
-function ChangeValue(props: { change: TActivityChange }) {
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function ChangeValue(props: { change: Pick<TActivityChange, "kind" | "value"> }) {
   const { change } = props;
   switch (change.kind) {
     case "changed":
@@ -356,6 +358,65 @@ function ChangeValue(props: { change: TActivityChange }) {
         <span className="break-all">{String(change.value)}</span>
       );
   }
+}
+
+const isEmpty = (value: unknown) =>
+  value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+
+// "2026-12-10" (or a full date-time) reads as "Dec 10, 2026"
+const DATE_VALUE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+const readable = (change: Pick<TActivityChange, "kind" | "value">) =>
+  change.kind === "text" && typeof change.value === "string" && DATE_VALUE.test(change.value)
+    ? {
+        ...change,
+        value: new Date(change.value.length === 10 ? `${change.value}T00:00:00` : change.value).toLocaleDateString(
+          undefined,
+          { month: "short", day: "numeric", year: "numeric" }
+        ),
+      }
+    : change;
+
+/**
+ * One change as a sentence: "Due date updated from Dec 10, 2026 to Dec 12, 2026", "Assignees set to Abel",
+ * "Due date removed (was Dec 10, 2026)", "Priority stayed High".
+ */
+function ChangeSentence(props: { change: TActivityChange; action: TActivityEntry["action"] }) {
+  const { change, action } = props;
+  const label = <span className="font-medium text-primary">{change.label}</span>;
+  const after = <ChangeValue change={readable(change)} />;
+  const before = <ChangeValue change={readable({ kind: change.kind, value: change.before })} />;
+  if (change.kind === "changed")
+    return (
+      <>
+        {label} <span>updated</span>
+      </>
+    );
+  if (change.unchanged)
+    return (
+      <>
+        {label} <span>stayed</span> {after}
+      </>
+    );
+  if (change.has_before && !isEmpty(change.before) && isEmpty(change.value))
+    return (
+      <>
+        {label} <span>removed (was</span> {before}
+        <span>)</span>
+      </>
+    );
+  if (change.has_before && !isEmpty(change.before))
+    return (
+      <>
+        {label} <span>updated from</span>
+        <span className="text-tertiary">{before}</span>
+        <span>to</span> {after}
+      </>
+    );
+  return (
+    <>
+      {label} <span>{action === "create" ? "is" : "set to"}</span> {after}
+    </>
+  );
 }
 
 function Entry(props: { entry: TActivityEntry; isLast: boolean; sameMoment?: boolean }) {
@@ -442,16 +503,16 @@ function Entry(props: { entry: TActivityEntry; isLast: boolean; sameMoment?: boo
         </div>
 
         {changes.length > 0 && (
-          <dl className="mt-3 grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1.5 border-t border-subtle pt-3 text-12">
+          <ul className="mt-3 flex flex-col gap-2 border-t border-subtle pt-3 text-12 text-secondary">
             {changes.map((change) => (
-              <div key={change.field} className="contents">
-                <dt className="text-tertiary">{change.label}</dt>
-                <dd className="min-w-0 text-primary">
-                  <ChangeValue change={change} />
-                </dd>
-              </div>
+              <li
+                key={change.field}
+                className={cn("flex flex-wrap items-center gap-1.5", change.unchanged && "opacity-60")}
+              >
+                <ChangeSentence change={change} action={entry.action} />
+              </li>
             ))}
-          </dl>
+          </ul>
         )}
 
         <button
@@ -952,6 +1013,7 @@ export function WorkspaceActivityLog(props: { workspaceSlug: string }) {
       }
     return sortBy([...map.values()], (person) => [-person.count, person.display_name.toLowerCase()]);
   }, [everything]);
+  const selectedPerson = people.find((person) => person.id === actor);
   const kinds = useMemo(() => {
     const counts = new Map<string, number>();
     for (const day of everything?.days ?? [])
@@ -1057,33 +1119,83 @@ export function WorkspaceActivityLog(props: { workspaceSlug: string }) {
                 </button>
               ))}
             </div>
-            <select
+            <CustomSearchSelect
               value={type}
-              onChange={(event) => setType(event.target.value)}
-              className="rounded-lg border border-subtle bg-surface-1 px-2 py-1.5 text-12 text-secondary outline-none"
-              aria-label="Kind of change"
-            >
-              <option value="">Everything</option>
-              {kinds.map((kind) => (
-                <option key={kind} value={kind}>
-                  {typeOf(kind).label[0].toUpperCase() + typeOf(kind).label.slice(1)}
-                </option>
-              ))}
-            </select>
-            <select
+              onChange={(value: string) => setType(value)}
+              maxHeight="lg"
+              placement="bottom-start"
+              buttonClassName="h-8 min-w-[11rem] gap-2 rounded-lg border-subtle bg-surface-1 px-2.5 text-12"
+              optionsClassName="text-12"
+              label={
+                <span className="flex items-center gap-1.5 text-secondary" aria-label="Kind of change">
+                  {type ? (
+                    <>
+                      {(() => {
+                        const Icon = typeOf(type).icon;
+                        return <Icon className="h-3.5 w-3.5" />;
+                      })()}
+                      <span className="text-primary">{capitalise(typeOf(type).label)}</span>
+                    </>
+                  ) : (
+                    "Everything"
+                  )}
+                </span>
+              }
+              options={[
+                { value: "", query: "everything all", content: <span>Everything</span> },
+                ...kinds.map((kind) => {
+                  const Icon = typeOf(kind).icon;
+                  return {
+                    value: kind,
+                    query: typeOf(kind).label,
+                    content: (
+                      <span className="flex items-center gap-2">
+                        <Icon className="h-3.5 w-3.5 text-tertiary" />
+                        {capitalise(typeOf(kind).label)}
+                      </span>
+                    ),
+                  };
+                }),
+              ]}
+            />
+            <CustomSearchSelect
               value={actor}
-              onChange={(event) => setActor(event.target.value)}
-              className="rounded-lg border border-subtle bg-surface-1 px-2 py-1.5 text-12 text-secondary outline-none"
-              aria-label="Person"
-            >
-              <option value="">Everyone</option>
-              {people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.display_name}
-                  {person.count ? ` (${person.count})` : ""}
-                </option>
-              ))}
-            </select>
+              onChange={(value: string) => setActor(value)}
+              maxHeight="lg"
+              placement="bottom-start"
+              buttonClassName="h-8 min-w-[11rem] gap-2 rounded-lg border-subtle bg-surface-1 px-2.5 text-12"
+              optionsClassName="text-12"
+              label={
+                <span className="flex items-center gap-1.5 text-secondary" aria-label="Person">
+                  {selectedPerson ? (
+                    <>
+                      <Avatar
+                        name={selectedPerson.display_name}
+                        src={getFileURL(selectedPerson.avatar ?? "")}
+                        size="sm"
+                      />
+                      <span className="text-primary">{selectedPerson.display_name}</span>
+                    </>
+                  ) : (
+                    "Everyone"
+                  )}
+                </span>
+              }
+              options={[
+                { value: "", query: "everyone all", content: <span>Everyone</span> },
+                ...people.map((person) => ({
+                  value: person.id,
+                  query: person.display_name,
+                  content: (
+                    <span className="flex w-full items-center gap-2">
+                      <Avatar name={person.display_name} src={getFileURL(person.avatar ?? "")} size="sm" />
+                      <span className="flex-1 truncate">{person.display_name}</span>
+                      {person.count ? <span className="text-tertiary">{person.count}</span> : null}
+                    </span>
+                  ),
+                })),
+              ]}
+            />
             <button
               type="button"
               onClick={() => setType(type === "account" ? "" : "account")}
