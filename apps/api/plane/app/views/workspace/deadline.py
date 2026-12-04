@@ -27,6 +27,7 @@ from plane.db.models import (
 )
 from plane.utils.deadlines import access, cases, export, history, roles
 from plane.utils.deadlines.metrics import deadline_metrics, organization_overview
+from plane.utils.deadlines.on_hold import deadline_after_holds, is_on_hold
 from plane.utils.deadlines.serialize import CATEGORY_OPTIONS, serialize_case
 from plane.utils.deadlines.settings import setting_for
 
@@ -286,6 +287,9 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
                 # the person can ask for a new date now (an overdue work item of theirs without an open case)
                 "can_request": _request_refusal(issue, request.user, setting) is None,
                 "approved_deadline": history.approved_deadline(issue),
+                # the approved deadline moved on by the days the work item was on hold
+                "deadline_after_holds": deadline_after_holds(issue, history.approved_deadline(issue)),
+                "is_on_hold": is_on_hold(issue),
                 "target_date": issue.target_date,
                 "can_approve_deadlines": can_approve,
                 "changes": [
@@ -316,7 +320,10 @@ def _overdue_deadline(issue, setting):
     """The approved deadline an open work item is past (overdue the day after it), or None."""
     if issue.state_id and issue.state.group in ("completed", "cancelled"):
         return None
-    deadline = history.approved_deadline(issue)
+    # on hold it isn't late; the days it was on hold move its deadline on
+    if is_on_hold(issue):
+        return None
+    deadline = deadline_after_holds(issue, history.approved_deadline(issue))
     if deadline is None or deadline >= timezone.localdate():
         return None
     return deadline

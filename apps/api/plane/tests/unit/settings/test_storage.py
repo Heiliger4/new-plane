@@ -200,3 +200,31 @@ class TestS3StorageSignedURLExpiration:
         mock_s3_client.generate_presigned_url.assert_called_once()
         call_kwargs = mock_s3_client.generate_presigned_url.call_args[1]
         assert call_kwargs["ExpiresIn"] == 120
+
+
+@pytest.mark.unit
+class TestS3StoragePublicEndpoint:
+    """Links for the browser are signed for MINIO_PUBLIC_ENDPOINT_URL; the server keeps the internal address."""
+
+    MINIO = {
+        "USE_MINIO": "1",
+        "AWS_ACCESS_KEY_ID": "access-key",
+        "AWS_SECRET_ACCESS_KEY": "secret-key",
+        "AWS_S3_BUCKET_NAME": "uploads",
+        "AWS_S3_ENDPOINT_URL": "http://127.0.0.1:19000",
+    }
+
+    @patch.dict(os.environ, {**MINIO, "MINIO_PUBLIC_ENDPOINT_URL": "https://tracker.example.test"}, clear=True)
+    def test_browser_links_use_the_public_address(self):
+        storage = S3Storage()
+        url = storage.generate_presigned_url("workspace/logo.jpg")
+        assert url.startswith("https://tracker.example.test/uploads/workspace/logo.jpg?")
+        post = storage.generate_presigned_post("workspace/new.png", "image/png", 1024)
+        assert post["url"].startswith("https://tracker.example.test/uploads")
+        # reading and copying objects still goes to MinIO directly
+        assert storage.s3_client.meta.endpoint_url == "http://127.0.0.1:19000"
+
+    @patch.dict(os.environ, MINIO, clear=True)
+    def test_without_it_links_use_the_internal_address(self):
+        url = S3Storage().generate_presigned_url("workspace/logo.jpg")
+        assert url.startswith("http://127.0.0.1:19000/uploads/workspace/logo.jpg?")

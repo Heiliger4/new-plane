@@ -197,15 +197,86 @@ export function RemainingWork(props: { data: TPortfolioOverview }) {
 
 // ---------------------------------------------------------------- where to focus (scope against delivery)
 
+type TBox = { x1: number; y1: number; x2: number; y2: number };
+type TLabelSpot = { x: number; y: number; anchor: "start" | "middle" | "end" };
+
+const LABEL_SIZE = 12;
+const MAX_LABEL_CHARS = 20;
+
+/** A project's name for a chart label: long names end in "…" (the full name is the dot's tooltip). */
+const labelText = (name: string) =>
+  name.length > MAX_LABEL_CHARS ? `${name.slice(0, MAX_LABEL_CHARS - 1).trimEnd()}…` : name;
+
+/** About how wide a label is drawn at 12px (the SVG can't measure it before it is on screen). */
+const labelWidth = (text: string) => text.length * LABEL_SIZE * 0.6;
+
+const overlap = (a: TBox, b: TBox) =>
+  Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+
+const labelBox = (spot: TLabelSpot, width: number): TBox => {
+  const x1 = spot.anchor === "start" ? spot.x : spot.anchor === "end" ? spot.x - width : spot.x - width / 2;
+  return { x1: x1 - 2, y1: spot.y - LABEL_SIZE + 1, x2: x1 + width + 2, y2: spot.y + 4 };
+};
+
+/**
+ * Where each dot's name goes: right of it, left of it, above, below or on a diagonal, whichever overlaps the least
+ * with the other names, the dots and the quadrant captions, and stays inside the chart. Dots are placed from the
+ * top down, each name keeping the first spot that overlaps nothing.
+ */
+const placeLabels = (
+  points: { id: string; cx: number; cy: number; text: string }[],
+  bounds: TBox,
+  obstacles: TBox[]
+): Record<string, TLabelSpot> => {
+  const taken: TBox[] = [
+    ...obstacles,
+    ...points.map((point) => ({ x1: point.cx - 8, y1: point.cy - 8, x2: point.cx + 8, y2: point.cy + 8 })),
+  ];
+  const result: Record<string, TLabelSpot> = {};
+  for (const point of sortBy(points, [(item) => item.cy, (item) => item.cx])) {
+    const { cx, cy } = point;
+    const width = labelWidth(point.text);
+    const candidates: TLabelSpot[] = [
+      { x: cx + 11, y: cy + 4, anchor: "start" },
+      { x: cx - 11, y: cy + 4, anchor: "end" },
+      { x: cx, y: cy - 11, anchor: "middle" },
+      { x: cx, y: cy + 20, anchor: "middle" },
+      { x: cx + 9, y: cy - 9, anchor: "start" },
+      { x: cx + 9, y: cy + 17, anchor: "start" },
+      { x: cx - 9, y: cy - 9, anchor: "end" },
+      { x: cx - 9, y: cy + 17, anchor: "end" },
+    ];
+    let best = candidates[0];
+    let bestCost = Number.POSITIVE_INFINITY;
+    for (const candidate of candidates) {
+      const box = labelBox(candidate, width);
+      const outside =
+        Math.max(0, bounds.x1 - box.x1) +
+        Math.max(0, box.x2 - bounds.x2) +
+        Math.max(0, bounds.y1 - box.y1) +
+        Math.max(0, box.y2 - bounds.y2);
+      const cost = taken.reduce((sum, other) => sum + overlap(box, other), 0) + outside * 1000;
+      if (cost < bestCost) {
+        best = candidate;
+        bestCost = cost;
+      }
+      if (cost === 0) break;
+    }
+    result[point.id] = best;
+    taken.push(labelBox(best, width));
+  }
+  return result;
+};
+
 export function WhereToFocus(props: { data: TPortfolioOverview; actions: TPortfolioActions }) {
   const rows = tracked(props.data.projects).slice(0, 10);
   const width = 600;
   const height = 300;
   const left = 40;
   const maxScope = Math.max(...rows.map((row) => row.total), 1);
-  // scope on a square-root scale, so small and large projects both read
-  const sy = (scope: number) => height - (Math.sqrt(scope) / Math.sqrt(maxScope)) * (height - 24) - 12;
-  const sx = (delivered: number) => left + (delivered / 100) * (width - left - 12);
+  // scope on a square-root scale, so small and large projects both read; the dots keep clear of the edges
+  const sy = (scope: number) => height - 18 - (Math.sqrt(scope) / Math.sqrt(maxScope)) * (height - 46);
+  const sx = (delivered: number) => left + 10 + (delivered / 100) * (width - left - 30);
   const average = rows.length
     ? Math.round(rows.reduce((sum, row) => sum + percent(row.completed, row.total), 0) / rows.length)
     : 0;
@@ -215,7 +286,20 @@ export function WhereToFocus(props: { data: TPortfolioOverview; actions: TPortfo
   const splitY = sy(medianScope);
   const ticks = [10, 50, 150, 500].filter((tick) => tick <= maxScope * 1.1);
   const behind = rows.filter((row) => percent(row.completed, row.total) < average && row.total <= medianScope);
-
+  // the quadrant captions sit in their corners; names keep off them
+  const captionBoxes: TBox[] = [
+    { x1: left, y1: 6, x2: left + 110, y2: 26 },
+    { x1: width - 120, y1: 6, x2: width, y2: 26 },
+    { x1: left, y1: height - 26, x2: left + 110, y2: height - 4 },
+    { x1: width - 120, y1: height - 26, x2: width, y2: height - 4 },
+  ];
+  const dots = rows.map((row) => ({
+    id: row.id,
+    cx: sx(percent(row.completed, row.total)),
+    cy: sy(row.total),
+    text: labelText(row.name),
+  }));
+  const spots = placeLabels(dots, { x1: left, y1: 0, x2: width, y2: height }, captionBoxes);
   return (
     <WidgetCard title="Where to focus" meta={`Scope against delivery, ${plural(rows.length, "tracked project")}`}>
       {rows.length === 0 ? (
@@ -291,24 +375,42 @@ export function WhereToFocus(props: { data: TPortfolioOverview; actions: TPortfo
                   {tick === average ? `Average ${tick}%` : `${tick}%`}
                 </text>
               ))}
-            {rows.map((row) => {
-              const cx = sx(percent(row.completed, row.total));
-              const cy = sy(row.total);
-              const onRight = cx < width - 140;
+            {/* the dots first, then every name above them, so no dot covers a name */}
+            {rows.map((row, index) => (
+              <circle
+                key={row.id}
+                cx={dots[index].cx}
+                cy={dots[index].cy}
+                r={6}
+                fill={row.overdue > 0 ? "var(--pd-off)" : "var(--pd-ink)"}
+                stroke="var(--pd-quadrant)"
+                strokeWidth={1.5}
+                className="cursor-pointer"
+                onClick={() => props.actions.openProject(row.id)}
+              >
+                <title>{`${row.name}: ${percent(row.completed, row.total)}% delivered, ${plural(row.total, "item")}`}</title>
+              </circle>
+            ))}
+            {rows.map((row, index) => {
+              const spot = spots[row.id];
               return (
-                <g key={row.id} className="cursor-pointer" onClick={() => props.actions.openProject(row.id)}>
-                  <circle cx={cx} cy={cy} r={6} fill={row.overdue > 0 ? "var(--pd-off)" : "var(--pd-ink)"} />
-                  <text
-                    x={onRight ? cx + 12 : cx - 12}
-                    y={cy + 4}
-                    fontSize="12"
-                    textAnchor={onRight ? "start" : "end"}
-                    fill="var(--pd-text)"
-                    fontWeight={500}
-                  >
-                    {row.name}
-                  </text>
-                </g>
+                <text
+                  key={row.id}
+                  x={spot.x}
+                  y={spot.y}
+                  fontSize={LABEL_SIZE}
+                  textAnchor={spot.anchor}
+                  fill="var(--pd-text)"
+                  fontWeight={500}
+                  paintOrder="stroke"
+                  stroke="var(--pd-quadrant)"
+                  strokeWidth={3}
+                  strokeLinejoin="round"
+                  className="cursor-pointer"
+                  onClick={() => props.actions.openProject(row.id)}
+                >
+                  {dots[index].text}
+                </text>
               );
             })}
           </svg>

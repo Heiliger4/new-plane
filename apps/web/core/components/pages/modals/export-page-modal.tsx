@@ -1,16 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PageProps } from "@react-pdf/renderer";
 import { pdf } from "@react-pdf/renderer";
 import { Controller, useForm } from "react-hook-form";
 import { useParams } from "react-router";
 // plane editor
 import type { EditorRefApi } from "@plane/editor";
+import type { TPageHeaderFooter } from "@plane/types";
 // plane ui
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { CustomSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 // components
 import { PDFDocument } from "@/components/editor/pdf";
+import { withEditorPageBreaks } from "@/components/editor/pdf/document";
+import { toPdfHeaderFooter } from "@/components/pages/header-footer/utils";
 // hooks
 import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
 import { usePageFilters } from "@/hooks/use-page-filters";
@@ -20,17 +23,27 @@ type Props = {
   isOpen: boolean;
   onClose: () => void;
   pageTitle: string;
+  /** the page's id, to remember its PDF header and footer for the next export */
+  pageId?: string;
+  /** the page's own header and footer (set by double-clicking a page's margin), if it has one */
+  headerFooter?: TPageHeaderFooter | null;
 };
 
 type TExportFormats = "pdf" | "markdown";
 type TPageFormats = Exclude<PageProps["size"], undefined>;
 type TContentVariety = "everything" | "no-assets";
+type TPdfLayout = "page" | "plain";
 
 type TFormValues = {
   export_format: TExportFormats;
   page_format: TPageFormats;
   content_variety: TContentVariety;
 };
+
+const PDF_LAYOUTS: { key: TPdfLayout; label: string }[] = [
+  { key: "page", label: "Page header & footer" },
+  { key: "plain", label: "Plain page" },
+];
 
 const EXPORT_FORMATS: {
   key: TExportFormats;
@@ -100,6 +113,28 @@ const defaultValues: TFormValues = {
   content_variety: "everything",
 };
 
+/**
+ * Where the editor starts a new sheet on its own (the Pages layout draws a gap before the first block that no longer
+ * fits): the indexes of those top-level blocks, and how many blocks there are. Null when the page isn't on sheets.
+ */
+const editorSheetStarts = (): { starts: number[]; blockCount: number } | null => {
+  const sheet = document.querySelector(".frame-renderer.paged-layout");
+  if (!sheet) return null;
+  const roots = Array.from(sheet.querySelectorAll<HTMLElement>(".ProseMirror"));
+  const root = roots.reduce<HTMLElement | null>(
+    (largest, element) => (!largest || element.childElementCount > largest.childElementCount ? element : largest),
+    null
+  );
+  if (!root) return null;
+  const starts: number[] = [];
+  let blockCount = 0;
+  for (const child of Array.from(root.children)) {
+    if (child.classList.contains("editor-page-gap")) starts.push(blockCount);
+    else if (!child.classList.contains("editor-page-fill")) blockCount += 1;
+  }
+  return { starts, blockCount };
+};
+
 const initiateDownload = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -114,14 +149,20 @@ const initiateDownload = (blob: Blob, filename: string) => {
 // handle export as a PDF
 
 export function ExportPageModal(props: Props) {
-  const { editorRef, isOpen, onClose, pageTitle } = props;
+  const { editorRef, isOpen, onClose, pageTitle, headerFooter } = props;
   // states
   const [isExporting, setIsExporting] = useState(false);
   // params
   const { workspaceSlug, projectId } = useParams();
+  // store hooks
   // the PDF is laid out like the page: on its paper (A4 unless the page setup chose another), portrait or landscape
   const { isPaged, orientation, pageSize, pageNumbers } = usePageFilters();
   const pageDefaults: TFormValues = { ...defaultValues, page_format: isPaged ? pageSize : defaultValues.page_format };
+  // the PDF takes the page's own header and footer unless the person picks a plain page
+  const [pdfLayout, setPdfLayout] = useState<TPdfLayout>(headerFooter ? "page" : "plain");
+  useEffect(() => {
+    if (isOpen) setPdfLayout(headerFooter ? "page" : "plain");
+  }, [isOpen, headerFooter]);
   // form info
   const { control, reset, watch } = useForm<TFormValues>({
     defaultValues: pageDefaults,
@@ -153,7 +194,14 @@ export function ExportPageModal(props: Props) {
 
   const handleExportAsPDF = async () => {
     try {
-      const pageContent = `<h1 class="page-title">${pageTitle}</h1>${editorRef?.getDocument().html ?? "<p></p>"}`;
+      const layout = headerFooter && pdfLayout === "page" ? toPdfHeaderFooter(headerFooter) : null;
+      // the PDF's pages end where the editor's sheets do
+      const sheets = isPaged ? editorSheetStarts() : null;
+      const bodyHtml = editorRef?.getDocument().html ?? "<p></p>";
+      const pagedHtml = sheets ? withEditorPageBreaks(bodyHtml, sheets.starts, sheets.blockCount) : bodyHtml;
+      // with cover pages, the cover is the person's own: the page's title isn't printed above it
+      const withTitle = !layout || layout.coverPages === 0;
+      const pageContent = `${withTitle ? `<h1 class="page-title">${pageTitle}</h1>` : ""}${pagedHtml}`;
       const parsedPageContent = await replaceCustomComponentsFromHTMLContent({
         htmlContent: pageContent,
         noAssets: selectedContentVariety === "no-assets",
@@ -165,6 +213,7 @@ export function ExportPageModal(props: Props) {
           pageFormat={selectedPageFormat}
           orientation={isPaged ? orientation : "portrait"}
           pageNumbers={isPaged ? pageNumbers : null}
+          headerFooter={layout}
         />
       ).toBlob();
       initiateDownload(blob, `${fileName}-${selectedPageFormat.toString().toLowerCase()}.pdf`);
@@ -295,6 +344,25 @@ export function ExportPageModal(props: Props) {
                     </CustomSelect>
                   )}
                 />
+              </div>
+            )}
+            {isPDFSelected && headerFooter && (
+              <div className="flex items-center justify-between gap-2">
+                <h6 className="flex-shrink-0 text-13 text-secondary">Layout</h6>
+                <CustomSelect
+                  label={PDF_LAYOUTS.find((layout) => layout.key === pdfLayout)?.label}
+                  buttonClassName="border-none"
+                  value={pdfLayout}
+                  onChange={(val: TPdfLayout) => setPdfLayout(val)}
+                  className="flex-shrink-0"
+                  placement="bottom-end"
+                >
+                  {PDF_LAYOUTS.map((layout) => (
+                    <CustomSelect.Option key={layout.key} value={layout.key}>
+                      {layout.label}
+                    </CustomSelect.Option>
+                  ))}
+                </CustomSelect>
               </div>
             )}
           </div>

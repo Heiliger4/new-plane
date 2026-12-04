@@ -18,6 +18,7 @@ import {
 import { cn, getDate, renderFormattedPayloadDate, shouldHighlightIssueDueDate } from "@plane/utils";
 // components
 import { DateDropdown } from "@/components/dropdowns/date";
+import { TimeInput } from "@/components/dropdowns/time-input";
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-by-sub-issues";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
@@ -153,27 +154,46 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               </SidebarPropertyListItem>
             )}
 
-            <SidebarPropertyListItem icon={StartDatePropertyIcon} label={t("common.order_by.start_date")}>
-              <DateDropdown
-                placeholder={t("issue.add.start_date")}
-                value={issue.start_date}
-                onChange={(val) =>
-                  issueOperations.update(workspaceSlug, projectId, issueId, {
-                    start_date: val ? renderFormattedPayloadDate(val) : null,
-                  })
-                }
-                maxDate={maxDate ?? undefined}
-                disabled={!canChange("start_date")}
-                buttonVariant="transparent-with-text"
-                className="group w-full grow"
-                buttonContainerClassName="w-full text-left h-7.5"
-                buttonClassName={`text-body-xs-regular ${issue?.start_date ? "" : "text-placeholder"}`}
-                hideIcon
-                clearIconClassName="h-3 w-3 hidden group-hover:inline"
-              />
+            <SidebarPropertyListItem
+              icon={StartDatePropertyIcon}
+              label={t("common.order_by.start_date")}
+              childrenClassName="min-w-0"
+            >
+              <div className="flex w-full items-center gap-2">
+                <DateDropdown
+                  placeholder={t("issue.add.start_date")}
+                  value={issue.start_date}
+                  onChange={(val) =>
+                    issueOperations.update(workspaceSlug, projectId, issueId, {
+                      start_date: val ? renderFormattedPayloadDate(val) : null,
+                      ...(val ? {} : { start_time: null }),
+                    })
+                  }
+                  maxDate={maxDate ?? undefined}
+                  disabled={!canChange("start_date")}
+                  buttonVariant="transparent-with-text"
+                  className="group w-full min-w-0 grow"
+                  buttonContainerClassName="w-full text-left h-7.5"
+                  buttonClassName={`text-body-xs-regular ${issue?.start_date ? "" : "text-placeholder"}`}
+                  hideIcon
+                  clearIconClassName="h-3 w-3 hidden group-hover:inline"
+                />
+                {issue.start_date && (
+                  <TimeInput
+                    label="Start time"
+                    value={issue.start_time}
+                    onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { start_time: val })}
+                    disabled={!canChange("start_date")}
+                  />
+                )}
+              </div>
             </SidebarPropertyListItem>
 
-            <SidebarPropertyListItem icon={DueDatePropertyIcon} label={t("common.order_by.due_date")}>
+            <SidebarPropertyListItem
+              icon={DueDatePropertyIcon}
+              label={t("common.order_by.due_date")}
+              childrenClassName="min-w-0"
+            >
               <div className="flex w-full items-center gap-2">
                 <DateDropdown
                   placeholder={t("issue.add.due_date")}
@@ -181,12 +201,13 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                   onChange={(val) =>
                     issueOperations.update(workspaceSlug, projectId, issueId, {
                       target_date: val ? renderFormattedPayloadDate(val) : null,
+                      ...(val ? {} : { target_time: null }),
                     })
                   }
                   minDate={minDate ?? undefined}
                   disabled={!canChange("target_date")}
                   buttonVariant="transparent-with-text"
-                  className="group w-full grow"
+                  className="group w-full min-w-0 grow"
                   buttonContainerClassName="w-full text-left h-7.5"
                   buttonClassName={cn("text-body-xs-regular", {
                     "text-placeholder": !issue.target_date,
@@ -195,6 +216,14 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                   hideIcon
                   clearIconClassName="h-3 w-3 hidden group-hover:inline text-primary"
                 />
+                {issue.target_date && (
+                  <TimeInput
+                    label="Due time"
+                    value={issue.target_time}
+                    onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { target_time: val })}
+                    disabled={!canChange("target_date")}
+                  />
+                )}
               </div>
             </SidebarPropertyListItem>
 

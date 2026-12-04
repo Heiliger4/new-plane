@@ -19,10 +19,15 @@ type Props = {
   onClose: () => void;
   onSuccess: (url: string) => void;
   value: string | null;
+  /** upload somewhere other than the signed-in user's own picture (e.g. an admin changing a member's); returns the url */
+  uploadImage?: (file: File) => Promise<string>;
+  /** remove a picture other than the signed-in user's own; used instead of the default asset delete, before handleRemove */
+  removeImage?: () => Promise<void>;
+  title?: string;
 };
 
 export const UserImageUploadModal = observer(function UserImageUploadModal(props: Props) {
-  const { handleRemove, isOpen, onClose, onSuccess, value } = props;
+  const { handleRemove, isOpen, onClose, onSuccess, value, uploadImage, removeImage, title = "Upload Image" } = props;
   // states
   const [image, setImage] = useState<File | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -48,22 +53,29 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
     setIsImageUploading(true);
 
     try {
-      const { asset_url } = await fileService.uploadUserAsset(
-        {
-          entity_identifier: "",
-          entity_type: EFileAssetType.USER_AVATAR,
-        },
-        image
-      );
-      onSuccess(asset_url);
+      const assetUrl = uploadImage
+        ? await uploadImage(image)
+        : (
+            await fileService.uploadUserAsset(
+              {
+                entity_identifier: "",
+                entity_type: EFileAssetType.USER_AVATAR,
+              },
+              image
+            )
+          ).asset_url;
+      onSuccess(assetUrl);
       setImage(null);
     } catch (error) {
       setToast({
         type: TOAST_TYPE.ERROR,
         title: "Error!",
-        message: error?.toString() ?? "Something went wrong. Please try again.",
+        message:
+          (error as { error?: string } | undefined)?.error ??
+          (error instanceof Error ? error.message : undefined) ??
+          "Something went wrong. Please try again.",
       });
-      throw new Error("Error in uploading file.");
+      throw new Error("Error in uploading file.", { cause: error });
     } finally {
       setIsImageUploading(false);
     }
@@ -73,7 +85,9 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
     if (!value) return;
     setIsRemoving(true);
     try {
-      if (checkURLValidity(value)) {
+      if (removeImage) {
+        await removeImage();
+      } else if (checkURLValidity(value)) {
         await fileService.deleteOldUserAsset(value);
       } else {
         const assetId = getAssetIdFromUrl(value);
@@ -81,7 +95,11 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
       }
       await handleRemove();
     } catch (error) {
-      console.log("Error in uploading user asset:", error);
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "Error!",
+        message: (error as { error?: string } | undefined)?.error ?? "The picture could not be removed.",
+      });
     } finally {
       setIsRemoving(false);
     }
@@ -90,7 +108,7 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
   return (
     <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.CENTER} width={EModalWidth.XL}>
       <div className="space-y-5 px-5 py-8 sm:p-6">
-        <h3 className="text-16 leading-6 font-medium text-primary">Upload Image</h3>
+        <h3 className="text-16 leading-6 font-medium text-primary">{title}</h3>
         <div className="space-y-3">
           <div className="flex items-center justify-center gap-3">
             <div
@@ -111,7 +129,7 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
                   </button>
                   <img
                     src={image ? URL.createObjectURL(image) : value ? getFileURL(value) : ""}
-                    alt="image"
+                    alt="Profile"
                     className="absolute top-0 left-0 h-full w-full rounded-md object-cover"
                   />
                 </>

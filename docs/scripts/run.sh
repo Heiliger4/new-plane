@@ -4,7 +4,8 @@
 #                                the live server, the web app, Super Admin, the public pages (space), pgAdmin and
 #                                RedisInsight, and prints every service's address, port and where its login comes from
 #                                (no passwords). Ctrl+C stops the app processes.
-#                                Jenkins (CI) starts too, in the background: --no-jenkins leaves it off.
+#                                --with-jenkins also starts Jenkins (CI) in the background; it's off by default (a
+#                                server doesn't need it, and its builds take most of the memory).
 #                                Already running: it says so and stops; --restart stops the app processes first.
 #                                --prod serves the web app as a built production bundle (what a server should use):
 #                                built once at start (about a minute), then pages load from a few compressed files
@@ -18,6 +19,9 @@ set -u
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$PROJECT_ROOT"
+# Jenkins (CI) starts only with --with-jenkins
+WITH_JENKINS=0
+[[ " $* " == *" --with-jenkins "* ]] && WITH_JENKINS=1
 VAULT_RUN="python3 $PROJECT_ROOT/infrastructure/vault/scripts/vault-run.py"
 COMPOSE="docker compose -f infrastructure/docker/compose/local.yml"
 LOGS="$PROJECT_ROOT/apps/api/logs"
@@ -53,9 +57,13 @@ print_services() {
   row "Postgres" "localhost:15433" "15433" "Vault docker-stack: POSTGRES_USER / POSTGRES_PASSWORD"
   row "RedisInsight" "http://localhost:15540" "15540" "none; add the database plane-redis:6379 with REDIS_PASSWORD"
   row "Redis (Valkey)" "localhost:16379" "16379" "Vault docker-stack: REDIS_PASSWORD"
-  row "Jenkins (CI)" "http://127.0.0.1:18080" "18080" "user admin; Vault secret/eaglelion/local/jenkins"
+  if [[ "$WITH_JENKINS" == 1 ]]; then
+    row "Jenkins (CI)" "http://127.0.0.1:18080" "18080" "user admin; Vault secret/eaglelion/local/jenkins"
+  fi
   echo "$LINE"
-  echo "  Jenkins starts in the background and takes a few minutes (log: apps/api/logs/jenkins.log); --no-jenkins skips it"
+  if [[ "$WITH_JENKINS" == 1 ]]; then
+    echo "  Jenkins starts in the background and takes a few minutes (log: apps/api/logs/jenkins.log)"
+  fi
   echo "  Passwords: ./docs/scripts/run.sh logins (shows them and writes docs/scripts/LOCAL-ACCESS.md, private to you)"
   echo ""
 }
@@ -216,8 +224,9 @@ echo "🗄️  Starting pgAdmin and RedisInsight in the background (log: apps/ap
 for service in plane-pgadmin plane-redisinsight; do
   ($VAULT_RUN --files docker-stack,api -- $COMPOSE up -d --no-deps "$service") >>"$LOGS/db-browsers.log" 2>&1 &
 done
-# Jenkins (CI) in the background: its first start builds its image (several minutes), and it needs a lot of memory
-if [[ " $* " != *" --no-jenkins "* ]]; then
+# Jenkins (CI) only when asked (--with-jenkins): its first start builds its image (several minutes), and its builds
+# need most of the memory. --no-jenkins, from when it started by default, is still accepted and changes nothing.
+if [[ "$WITH_JENKINS" == 1 ]]; then
   echo "🧰 Starting Jenkins in the background (log: apps/api/logs/jenkins.log)..."
   python3 infrastructure/jenkins/scripts/start.py >"$LOGS/jenkins.log" 2>&1 &
 fi

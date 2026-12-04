@@ -291,6 +291,76 @@ def track_start_date(
         )
 
 
+def _time_text(value):
+    """A time as HH:MM ("" when none), so "09:30" and "09:30:00" count as the same time."""
+    return str(value)[:5] if value else ""
+
+
+def _track_time(
+    field,
+    label,
+    requested_data,
+    current_instance,
+    issue_id,
+    project_id,
+    workspace_id,
+    actor_id,
+    issue_activities,
+    epoch,
+):
+    old_value, new_value = _time_text(current_instance.get(field)), _time_text(requested_data.get(field))
+    if old_value != new_value:
+        issue_activities.append(
+            IssueActivity(
+                issue_id=issue_id,
+                actor_id=actor_id,
+                verb="updated",
+                old_value=old_value,
+                new_value=new_value,
+                field=field,
+                project_id=project_id,
+                workspace_id=workspace_id,
+                comment=f"updated the {label} to ",
+                epoch=epoch,
+            )
+        )
+
+
+# Track changes in the time of day of the start and due dates
+def track_start_time(
+    requested_data, current_instance, issue_id, project_id, workspace_id, actor_id, issue_activities, epoch
+):
+    _track_time(
+        "start_time",
+        "start time",
+        requested_data,
+        current_instance,
+        issue_id,
+        project_id,
+        workspace_id,
+        actor_id,
+        issue_activities,
+        epoch,
+    )
+
+
+def track_target_time(
+    requested_data, current_instance, issue_id, project_id, workspace_id, actor_id, issue_activities, epoch
+):
+    _track_time(
+        "target_time",
+        "due time",
+        requested_data,
+        current_instance,
+        issue_id,
+        project_id,
+        workspace_id,
+        actor_id,
+        issue_activities,
+        epoch,
+    )
+
+
 # Track changes in issue labels
 def track_labels(
     requested_data,
@@ -614,6 +684,8 @@ def update_issue_activity(
         "description_html": track_description,
         "target_date": track_target_date,
         "start_date": track_start_date,
+        "start_time": track_start_time,
+        "target_time": track_target_time,
         "label_ids": track_labels,
         "assignee_ids": track_assignees,
         "estimate_point": track_estimate_points,

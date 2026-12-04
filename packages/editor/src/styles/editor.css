@@ -460,6 +460,22 @@ div[data-type="horizontalRule"] {
   top: calc(var(--page-rest, 0px) + 2 * var(--sheet-margin) + var(--sheet-gap) - var(--sheet-margin) / 2);
 }
 
+/* the page's own footer shows "Page X of Y" (drawn by the web app over the margins): the sheet's numbers give way */
+#page-content-container .frame-renderer.paged-layout.page-numbers[data-own-page-numbers]::before,
+#page-content-container .frame-renderer.paged-layout.page-numbers[data-own-page-numbers]::after,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers[data-own-page-numbers]
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::before,
+#page-content-container
+  .frame-renderer.paged-layout.page-numbers[data-own-page-numbers]
+  .editor-container.document-editor
+  .ProseMirror
+  > :is(.editor-page-gap, .editor-page-break)::after {
+  content: none !important;
+}
+
 /* the last page filled to its whole height (only on an A4 sheet) */
 .editor-page-fill {
   display: none;

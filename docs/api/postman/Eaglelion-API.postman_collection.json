@@ -20763,6 +20763,34 @@
               }
             },
             {
+              "name": "DELETE /api/workspaces/:slug/members/:pk/avatar/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/members/:pk/avatar/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "members", ":pk", "avatar", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "Remove the member's picture; they show their initial again."
+              }
+            },
+            {
               "name": "DELETE /api/workspaces/:slug/projects/:project_id/members/:pk/",
               "request": {
                 "method": "DELETE",
@@ -20972,6 +21000,51 @@
               }
             },
             {
+              "name": "PATCH /api/workspaces/:slug/members/:pk/avatar/:asset_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/members/:pk/avatar/:asset_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "members", ":pk", "avatar", ":asset_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    },
+                    {
+                      "key": "asset_id",
+                      "value": "{{assetId}}"
+                    }
+                  ]
+                },
+                "description": "The upload finished: make it the member's picture and retire the old one.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
               "name": "PATCH /api/workspaces/:slug/members/:pk/details/",
               "request": {
                 "method": "PATCH",
@@ -21046,6 +21119,47 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/members/:pk/avatar/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/members/:pk/avatar/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "members", ":pk", "avatar", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "pk",
+                      "value": "{{pk}}"
+                    }
+                  ]
+                },
+                "description": "Start an upload: returns the presigned POST for the file store and the new asset's id.",
                 "body": {
                   "mode": "raw",
                   "raw": "{}",

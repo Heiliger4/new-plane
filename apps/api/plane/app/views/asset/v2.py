@@ -617,11 +617,20 @@ class StaticFileAssetEndpoint(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        asset_mime_type = (asset.attributes.get("type") or "").split(";")[0].strip().lower()
+        # the bytes themselves (?content=1), e.g. for a page's PDF, which draws the workspace and project logos; a
+        # script-capable file (an SVG) only ever as a download, never shown on the app's own origin
+        if request.query_params.get("content") == "1":
+            response = asset_content_response(asset)
+            if asset_mime_type in settings.SCRIPT_CAPABLE_MIME_TYPES and response.status_code == 200:
+                response["Content-Disposition"] = "attachment"
+                response["X-Content-Type-Options"] = "nosniff"
+            return response
+
         # Get the presigned URL.
         # Force attachment disposition for script-capable MIME types to prevent
         # same-origin XSS when assets are served on the application's origin.
         storage = S3Storage(request=request)
-        asset_mime_type = (asset.attributes.get("type") or "").split(";")[0].strip().lower()
         disposition = "attachment" if asset_mime_type in settings.SCRIPT_CAPABLE_MIME_TYPES else "inline"
         # Generate a presigned URL to share an S3 object
         signed_url = storage.generate_presigned_url(

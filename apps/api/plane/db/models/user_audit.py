@@ -22,6 +22,8 @@ class UserAuditLog(BaseModel):
         MEMBER_SUSPENDED = "MEMBER_SUSPENDED", "Member Suspended"
         MEMBER_REACTIVATED = "MEMBER_REACTIVATED", "Member Reactivated"
         MEMBER_DELETED = "MEMBER_DELETED", "Member Deleted"
+        MEMBER_AVATAR_CHANGED = "MEMBER_AVATAR_CHANGED", "Member Avatar Changed"
+        MEMBER_AVATAR_REMOVED = "MEMBER_AVATAR_REMOVED", "Member Avatar Removed"
 
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,

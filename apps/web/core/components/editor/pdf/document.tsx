@@ -1,5 +1,6 @@
+import type { ComponentProps, ReactNode } from "react";
 import type { PageProps, Styles } from "@react-pdf/renderer";
-import { Document, Font, Page, StyleSheet, Text } from "@react-pdf/renderer";
+import { Document, Font, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { Html } from "react-pdf-html";
 // assets
 import interBold from "@/app/assets/fonts/inter/bold.ttf?url";
@@ -211,8 +212,166 @@ Font.register({
   ],
 });
 
+/**
+ * A header and footer the person sets up for the PDF: an image or text on each side of the header (a line under it
+ * if they like), a footer text and "Page X of Y". The first `coverPages` pages get no page number, and the numbering
+ * still counts them (the page after one cover is page 2); they can also go without the header and footer.
+ */
+export type TPdfHeaderFooter = {
+  /** data: URLs (PNG), or null for none */
+  leftImage?: string | null;
+  leftText?: string;
+  /** how high each image is drawn, in points (28 when not set) */
+  leftImageSize?: number;
+  rightImageSize?: number;
+  rightImage?: string | null;
+  rightText?: string;
+  divider: boolean;
+  footerText?: string;
+  pageNumbers: boolean;
+  coverPages: number;
+  hideOnCover: boolean;
+};
+
+const GUIDE_MARGIN = 64;
+const GUIDE_TEXT = "#5f5f5f";
+
+const hasHeader = (layout: TPdfHeaderFooter) =>
+  !!(layout.leftImage || layout.leftText?.trim() || layout.rightImage || layout.rightText?.trim());
+const hasFooter = (layout: TPdfHeaderFooter) => !!(layout.footerText?.trim() || layout.pageNumbers);
+
+/** One side of the header: its image, or its text. */
+const DEFAULT_HEADER_IMAGE_SIZE = 28;
+const HEADER_TOP = 28;
+
+/** How tall the header is: its tallest image (or a line of text), and the space above its line. */
+const headerHeight = (layout: TPdfHeaderFooter) =>
+  Math.max(
+    16,
+    layout.leftImage ? (layout.leftImageSize ?? DEFAULT_HEADER_IMAGE_SIZE) : 0,
+    layout.rightImage ? (layout.rightImageSize ?? DEFAULT_HEADER_IMAGE_SIZE) : 0
+  ) + 8;
+
+function HeaderSide(props: { image?: string | null; text?: string; size?: number; align: "left" | "right" }) {
+  const { image, text, size = DEFAULT_HEADER_IMAGE_SIZE, align } = props;
+  if (image)
+    return (
+      <Image src={image} style={{ height: size, maxWidth: size * 8, objectFit: "contain", objectPosition: align }} />
+    );
+  return (
+    <Text style={{ fontSize: 10, fontWeight: "semibold", color: "#171717", textAlign: align, maxWidth: 220 }}>
+      {text?.trim() ?? ""}
+    </Text>
+  );
+}
+
+/** The header on every page (not on the cover pages when they go without). */
+function PdfHeader(props: { layout: TPdfHeaderFooter }) {
+  const { layout } = props;
+  // drawn as it is on every page: react-pdf loads no image inside a per-page `render`, so the logos would be lost
+  return (
+    <View
+      fixed
+      style={{
+        position: "absolute",
+        top: HEADER_TOP,
+        left: GUIDE_MARGIN,
+        right: GUIDE_MARGIN,
+        height: headerHeight(layout),
+        paddingBottom: 8,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        ...(layout.divider
+          ? { borderBottomWidth: 1, borderBottomColor: "#d4d4d4", borderBottomStyle: "solid" as const }
+          : {}),
+      }}
+    >
+      <HeaderSide image={layout.leftImage} text={layout.leftText} size={layout.leftImageSize} align="left" />
+      <HeaderSide image={layout.rightImage} text={layout.rightText} size={layout.rightImageSize} align="right" />
+    </View>
+  );
+}
+
+/** A white sheet over the header and footer on the cover pages, when they go without them (drawn after both). */
+function CoverMask(props: { layout: TPdfHeaderFooter }) {
+  const { layout } = props;
+  if (!layout.hideOnCover || layout.coverPages < 1) return null;
+  const blank = (top: boolean) => {
+    // over the whole header (its images may be tall) or the footer
+    const height = top ? HEADER_TOP + headerHeight(layout) + 4 : 80;
+    return (
+      <View
+        fixed
+        style={{ position: "absolute", left: 0, right: 0, ...(top ? { top: 0 } : { bottom: 0 }), height }}
+        render={({ pageNumber }) =>
+          pageNumber <= layout.coverPages ? <View style={{ height, backgroundColor: "#ffffff" }} /> : null
+        }
+      />
+    );
+  };
+  return (
+    <>
+      {blank(true)}
+      {blank(false)}
+    </>
+  );
+}
+
+/** The footer text and "Page X of Y" (the cover pages count but show no number). */
+function PdfFooter(props: { layout: TPdfHeaderFooter }) {
+  const { layout } = props;
+  const hidden = (pageNumber: number) => layout.hideOnCover && pageNumber <= layout.coverPages;
+  return (
+    <View
+      fixed
+      style={{
+        position: "absolute",
+        bottom: 28,
+        left: GUIDE_MARGIN,
+        right: GUIDE_MARGIN,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        fontSize: 9,
+        color: GUIDE_TEXT,
+      }}
+    >
+      <Text render={({ pageNumber }) => (hidden(pageNumber) ? "" : (layout.footerText?.trim() ?? ""))} />
+      <Text
+        render={({ pageNumber, totalPages }) =>
+          // the cover pages count (the page after one cover is page 2); they only show no number
+          layout.pageNumbers && pageNumber > layout.coverPages ? `Page ${pageNumber} of ${totalPages}` : ""
+        }
+      />
+    </View>
+  );
+}
+
+/**
+ * A heading never ends a page on its own: it moves to the next page with what follows it (its explanation and
+ * screenshot), as long as that fits within the next ~150pt.
+ */
+function KeepWithNext(props: { style?: ComponentProps<typeof View>["style"]; children?: ReactNode }) {
+  return (
+    <View style={props.style} wrap={false} minPresenceAhead={150}>
+      {props.children}
+    </View>
+  );
+}
+
+const HEADING_RENDERERS = {
+  h1: KeepWithNext,
+  h2: KeepWithNext,
+  h3: KeepWithNext,
+  h4: KeepWithNext,
+  h5: KeepWithNext,
+  h6: KeepWithNext,
+} as unknown as ComponentProps<typeof Html>["renderers"];
+
 type Props = {
   content: string;
+  /** the person's own header and footer (images, texts, "Page X of Y", cover pages); a plain page without it */
+  headerFooter?: TPdfHeaderFooter | null;
   pageFormat: PageProps["size"];
   /** as the page is laid out in the editor */
   orientation?: PageProps["orientation"];
@@ -244,29 +403,126 @@ function PageNumber(props: { numbers: TEditorPageNumbers }) {
 // a page break in the page (the editor's pageBreak block): what follows starts on a new PDF page
 const PAGE_BREAK = /<div\b[^>]*data-type=["']pageBreak["'][^>]*>\s*<\/div>/gi;
 
-/** The page's HTML cut at its page breaks, one piece per PDF page (empty pieces, e.g. two breaks in a row, kept out). */
+// the editor's named colors (packages/editor/src/styles/variables.css; the light theme's backgrounds, for paper)
+const EDITOR_TEXT_COLORS: Record<string, string> = {
+  gray: "#5c5e63",
+  peach: "#ff5b59",
+  pink: "#f65385",
+  orange: "#fd9038",
+  green: "#0fc27b",
+  "light-blue": "#17bee9",
+  "dark-blue": "#266df0",
+  purple: "#9162f9",
+};
+const EDITOR_BACKGROUND_COLORS: Record<string, string> = {
+  gray: "#d6d6d8",
+  peach: "#ffd5d7",
+  pink: "#fdd4e3",
+  orange: "#ffe3cd",
+  green: "#c3f0de",
+  "light-blue": "#c5eff9",
+  "dark-blue": "#c9dafb",
+  purple: "#e3d8fd",
+};
+const COLORED_TAG = /<([a-z][a-z0-9]*)(\s[^>]*?data-(?:text|background)-color=[^>]*?)(\/?)>/gi;
+
+/**
+ * Text and highlight colors as the PDF can draw them. The editor marks colored text (in headings, paragraphs, table
+ * cells...) with data-text-color / data-background-color and a color name that only its stylesheet knows; here each
+ * becomes an inline color. Custom colors already carry their own inline style and keep it.
+ */
+export const withPrintColors = (html: string) =>
+  html.replace(COLORED_TAG, (tag, name: string, attributes: string, selfClosing: string) => {
+    const text = /data-text-color=["']([^"']+)["']/i.exec(attributes)?.[1];
+    const background = /data-background-color=["']([^"']+)["']/i.exec(attributes)?.[1];
+    const added = [
+      text && EDITOR_TEXT_COLORS[text] ? `color: ${EDITOR_TEXT_COLORS[text]}` : null,
+      background && EDITOR_BACKGROUND_COLORS[background]
+        ? `background-color: ${EDITOR_BACKGROUND_COLORS[background]}`
+        : null,
+    ].filter(Boolean);
+    if (added.length === 0) return tag;
+    const style = /\sstyle=["']([^"']*)["']/i.exec(attributes);
+    const merged = style
+      ? attributes.replace(
+          style[0],
+          ` style="${[style[1].trim().replace(/;$/, ""), ...added].filter(Boolean).join("; ")}"`
+        )
+      : `${attributes} style="${added.join("; ")}"`;
+    return `<${name}${merged}${selfClosing}>`;
+  });
+
+// an empty paragraph (an empty line in the page), with or without a <br> or attributes
+const EMPTY_PARAGRAPH = /<p(\s[^>]*)?>\s*(?:<br\s*\/?>)?\s*<\/p>/gi;
+const TRAILING_EMPTY_PARAGRAPHS = /(?:\s*<p(?:\s[^>]*)?>\s*(?:<br\s*\/?>)?\s*<\/p>)+\s*$/i;
+
+/**
+ * The page's HTML cut at its page breaks, one piece per PDF page (empty pieces, e.g. two breaks in a row, kept out).
+ * Empty lines keep their height, as in the editor (someone may space a cover's title down the page with them), but
+ * the empty lines that end a page are dropped: they would only spill onto a blank next page.
+ */
 export const splitAtPageBreaks = (content: string) => {
-  const pieces = content.split(PAGE_BREAK).filter((piece) => piece.replace(/<p>\s*<\/p>/g, "").trim() !== "");
-  return (pieces.length > 0 ? pieces : [content]).map((html, index) => ({ id: `page-${index + 1}`, html }));
+  const pieces = content
+    .split(PAGE_BREAK)
+    .map((piece) => piece.replace(TRAILING_EMPTY_PARAGRAPHS, ""))
+    .filter((piece) => piece.replace(EMPTY_PARAGRAPH, "").trim() !== "");
+  return (pieces.length > 0 ? pieces : [content]).map((html, index) => ({
+    id: `page-${index + 1}`,
+    html: html.replace(EMPTY_PARAGRAPH, (_match, attributes = "") => `<p${attributes}>&nbsp;</p>`),
+  }));
+};
+
+/**
+ * The page's HTML with a page break wherever the editor starts a new sheet on its own (where a sheet is full), so the
+ * PDF's pages end where the editor's do. `starts` are the indexes of the top-level blocks that begin a new sheet;
+ * when the HTML's blocks don't line up with the editor's (`blockCount`), it is left as it is.
+ */
+export const withEditorPageBreaks = (html: string, starts: number[], blockCount: number) => {
+  if (starts.length === 0) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const blocks = Array.from(doc.body.children);
+  if (blocks.length !== blockCount) return html;
+  for (const start of starts) {
+    const block = blocks[start];
+    if (!block) continue;
+    const pageBreak = doc.createElement("div");
+    pageBreak.setAttribute("data-type", "pageBreak");
+    block.before(pageBreak);
+  }
+  return doc.body.innerHTML;
 };
 
 export function PDFDocument(props: Props) {
-  const { content, pageFormat, orientation = "portrait", pageNumbers } = props;
+  const { content, pageFormat, orientation = "portrait", pageNumbers, headerFooter } = props;
+  const printable = withPrintColors(content);
+  const withHeader = !!headerFooter && hasHeader(headerFooter);
+  const withFooter = !!headerFooter && hasFooter(headerFooter);
 
   return (
     <Document>
-      {splitAtPageBreaks(content).map((piece) => (
+      {splitAtPageBreaks(printable).map((piece) => (
         <Page
           key={piece.id}
           size={pageFormat}
           orientation={orientation}
           style={{
             backgroundColor: "#ffffff",
-            padding: 64,
+            // the page's text starts below the header, however big its images are
+            paddingTop: withHeader ? Math.max(96, HEADER_TOP + headerHeight(headerFooter) + 20) : GUIDE_MARGIN,
+            paddingBottom: withFooter ? 72 : GUIDE_MARGIN,
+            paddingHorizontal: GUIDE_MARGIN,
+            // the header and footer in the same font as the page
+            fontFamily: "Inter",
           }}
         >
-          <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET}>{piece.html}</Html>
-          {pageNumbers && <PageNumber numbers={pageNumbers} />}
+          {headerFooter && withHeader && <PdfHeader layout={headerFooter} />}
+          <Html stylesheet={EDITOR_PDF_DOCUMENT_STYLESHEET} renderers={HEADING_RENDERERS}>
+            {piece.html}
+          </Html>
+          {headerFooter
+            ? withFooter && <PdfFooter layout={headerFooter} />
+            : pageNumbers && <PageNumber numbers={pageNumbers} />}
+          {headerFooter && <CoverMask layout={headerFooter} />}
         </Page>
       ))}
     </Document>

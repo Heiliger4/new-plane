@@ -137,8 +137,9 @@ export const ISSUE_FILTER_DEFAULT_DATA: Record<TIssueDisplayFilterOptions, keyof
 
 // This constant maps the order by keys to the respective issue property that the key relies on
 const ISSUE_ORDERBY_KEY: Record<TIssueOrderByOptions, keyof TIssue> = {
-  created_at: "created_at",
-  "-created_at": "created_at",
+  // newest/oldest first follow when the item entered its state (see issuesSortWithOrderBy)
+  created_at: "state_changed_at",
+  "-created_at": "state_changed_at",
   updated_at: "updated_at",
   "-updated_at": "updated_at",
   priority: "priority",
@@ -556,10 +557,15 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
   ) {
     // Store Before state of the issue
     const issueBeforeUpdate = clone(this.rootIssueStore.issues.getIssueById(issueId));
+    // moving to another state puts the item at the top of it right away (the API records the same moment)
+    const storeData: Partial<TIssue> =
+      data.state_id && data.state_id !== issueBeforeUpdate?.state_id
+        ? { ...data, state_changed_at: new Date().toISOString() }
+        : data;
     try {
       // Update the Respective Stores
-      this.rootIssueStore.issues.updateIssue(issueId, data);
-      this.updateIssueList({ ...issueBeforeUpdate, ...data } as TIssue, issueBeforeUpdate);
+      this.rootIssueStore.issues.updateIssue(issueId, storeData);
+      this.updateIssueList({ ...issueBeforeUpdate, ...storeData } as TIssue, issueBeforeUpdate);
 
       // Check if should Sync
       if (!shouldSync) return;
@@ -567,7 +573,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       // update parent stats optimistically
       this.updateParentStats(issueBeforeUpdate, {
         ...issueBeforeUpdate,
-        ...data,
+        ...storeData,
       } as TIssue);
 
       // call API to update the issue
@@ -578,7 +584,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     } catch (error) {
       // If errored out update store again to revert the change
       this.rootIssueStore.issues.updateIssue(issueId, issueBeforeUpdate ?? {});
-      this.updateIssueList(issueBeforeUpdate, { ...issueBeforeUpdate, ...data } as TIssue);
+      this.updateIssueList(issueBeforeUpdate, { ...issueBeforeUpdate, ...storeData } as TIssue);
       // leaving Backlog unplanned: the item stays in Backlog and a window asks for its start and due dates and an
       // assignee, then moves it with them; not an error for the caller (no "update failed" on top of the window)
       const missing = backlogExitMissing(error);
@@ -1787,10 +1793,15 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
           )
         );
       // dates
+      // newest/oldest first: by when the item entered its state (or was created), so a moved item goes to the top
       case "created_at":
-        return getIssueIds(orderBy(array, (issue) => convertToISODateString(issue["created_at"])));
+        return getIssueIds(
+          orderBy(array, (issue) => convertToISODateString(issue["state_changed_at"] ?? issue["created_at"]))
+        );
       case "-created_at":
-        return getIssueIds(orderBy(array, (issue) => convertToISODateString(issue["created_at"]), ["desc"]));
+        return getIssueIds(
+          orderBy(array, (issue) => convertToISODateString(issue["state_changed_at"] ?? issue["created_at"]), ["desc"])
+        );
       case "updated_at":
         return getIssueIds(orderBy(array, (issue) => convertToISODateString(issue["updated_at"])));
       case "-updated_at":

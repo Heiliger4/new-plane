@@ -10,6 +10,7 @@ import { Input, TextArea } from "@plane/ui";
 import { getDate, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
 // components
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
+import { TimeInput } from "@/components/dropdowns/time-input";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { ProjectDropdown } from "@/components/dropdowns/project/dropdown";
@@ -48,6 +49,8 @@ export function ModuleForm(props: Props) {
     handleSubmit,
     control,
     reset,
+    watch,
+    setValue,
   } = useForm<IModule>({
     defaultValues: {
       project_id: projectId,
@@ -179,6 +182,9 @@ export function ModuleForm(props: Props) {
                       onSelect={(val) => {
                         onChangeStartDate(val?.from ? renderFormattedPayloadDate(val.from) : null);
                         onChangeEndDate(val?.to ? renderFormattedPayloadDate(val.to) : null);
+                        // clearing a date clears its time
+                        if (!val?.from) setValue("start_time", null, { shouldDirty: true });
+                        if (!val?.to) setValue("target_time", null, { shouldDirty: true });
                       }}
                       placeholder={{
                         from: t("start_date"),
@@ -193,6 +199,28 @@ export function ModuleForm(props: Props) {
                 />
               )}
             />
+            {watch("start_date") && (
+              <Controller
+                control={control}
+                name="start_time"
+                render={({ field: { value, onChange } }) => (
+                  <div className="flex h-7 items-center rounded-sm border-[0.5px] border-strong px-1">
+                    <TimeInput label="Start time" value={value} onChange={onChange} />
+                  </div>
+                )}
+              />
+            )}
+            {watch("target_date") && (
+              <Controller
+                control={control}
+                name="target_time"
+                render={({ field: { value, onChange } }) => (
+                  <div className="flex h-7 items-center rounded-sm border-[0.5px] border-strong px-1">
+                    <TimeInput label="End time" value={value} onChange={onChange} />
+                  </div>
+                )}
+              />
+            )}
             <div className="h-7">
               <ModuleStatusSelect control={control} error={errors.status} tabIndex={getIndex("status")} />
             </div>

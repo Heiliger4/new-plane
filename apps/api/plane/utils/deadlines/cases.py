@@ -77,9 +77,14 @@ def _enter_step(case, step, approver_ids, now, setting):
 
 
 def _days_late(case):
+    """Days past the missed deadline, less the days the work item was on hold since (they don't count)."""
+    from .on_hold import days_late
+
     issue = case.issue
     end = issue.completed_at.date() if issue is not None and issue.completed_at else today()
-    return max(0, (end - case.missed_date).days)
+    if issue is None:
+        return max(0, (end - case.missed_date).days)
+    return days_late(issue, case.missed_date, end)
 
 
 def _close(case, status, now):
@@ -418,7 +423,10 @@ def refresh(case, now=None, setting=None):
             escalated = set(case.current_approver_ids or []) - set(holders) if case.escalated_at else set()
             case.current_approver_ids = sorted(set(holders) | escalated)
             case.participant_ids = sorted(set(case.participant_ids or []) | set(holders))
-        if case.step_due_at and case.step_due_at < now and case.escalated_at is None:
+        # nobody is chased about a work item while it is on hold
+        from .on_hold import is_on_hold
+
+        if case.step_due_at and case.step_due_at < now and case.escalated_at is None and not is_on_hold(case.issue):
             result = _escalate(case, step, now)
         case.save()
     if result:

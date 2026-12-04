@@ -1,6 +1,7 @@
 # Third party imports
 from rest_framework import serializers
 import base64
+import re
 
 # Module imports
 from .base import BaseSerializer
@@ -16,6 +17,54 @@ from plane.db.models import (
     Project,
     PageVersion,
 )
+
+
+# a header or footer image: a small PNG or JPEG drawn into the page's margins and its PDF
+HEADER_IMAGE = re.compile(r"^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$")
+MAX_HEADER_IMAGE_LENGTH = 400_000
+HEADER_TEXT_FIELDS = ("left_text", "right_text", "footer_text")
+MAX_COVER_PAGES = 20
+# how high a header image is drawn, in points
+MIN_IMAGE_SIZE, MAX_IMAGE_SIZE = 12, 72
+
+
+def validate_page_view_props(value):
+    """
+    A page's display settings. Its header and footer (view_props.header_footer) are checked: images only as small
+    PNG or JPEG data (nothing that can run), texts short, cover pages a small number.
+    """
+    if not isinstance(value, dict):
+        raise serializers.ValidationError("view_props must be an object.")
+    header_footer = value.get("header_footer")
+    if header_footer is None:
+        return value
+    if not isinstance(header_footer, dict):
+        raise serializers.ValidationError({"header_footer": "Must be an object."})
+    for side in ("left_image", "right_image"):
+        image = header_footer.get(side)
+        if image is None:
+            continue
+        if not isinstance(image, str) or len(image) > MAX_HEADER_IMAGE_LENGTH or not HEADER_IMAGE.match(image):
+            raise serializers.ValidationError({"header_footer": "Header images must be small PNG or JPEG images."})
+    for field in HEADER_TEXT_FIELDS:
+        text = header_footer.get(field, "")
+        if not isinstance(text, str) or len(text) > 200:
+            raise serializers.ValidationError({"header_footer": f"{field} must be text of up to 200 characters."})
+    cover_pages = header_footer.get("cover_pages", 0)
+    if not isinstance(cover_pages, int) or isinstance(cover_pages, bool) or not 0 <= cover_pages <= MAX_COVER_PAGES:
+        raise serializers.ValidationError({"header_footer": f"Cover pages must be 0 to {MAX_COVER_PAGES}."})
+    for size_field in ("left_image_size", "right_image_size"):
+        size = header_footer.get(size_field)
+        if size is None:
+            continue
+        if not isinstance(size, int) or isinstance(size, bool) or not MIN_IMAGE_SIZE <= size <= MAX_IMAGE_SIZE:
+            raise serializers.ValidationError(
+                {"header_footer": f"Header image sizes must be {MIN_IMAGE_SIZE} to {MAX_IMAGE_SIZE}."}
+            )
+    for flag in ("divider", "page_numbers", "hide_on_cover"):
+        if not isinstance(header_footer.get(flag, False), bool):
+            raise serializers.ValidationError({"header_footer": f"{flag} must be true or false."})
+    return value
 
 
 class PageSerializer(BaseSerializer):
@@ -55,6 +104,9 @@ class PageSerializer(BaseSerializer):
         ]
         # shared_can_edit changes only through the share endpoint
         read_only_fields = ["workspace", "owned_by", "shared_can_edit"]
+
+    def validate_view_props(self, value):
+        return validate_page_view_props(value)
 
     def create(self, validated_data):
         labels = validated_data.pop("labels", None)

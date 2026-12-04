@@ -37,6 +37,9 @@ def resolve_timer_action(state):
 
     is_start = state.id == start_id if start_id else state.group in FALLBACK_START_GROUPS
     is_stop = state.id == stop_id if stop_id else state.group in FALLBACK_STOP_GROUPS
+    # time on hold is never tracked, whichever state the project stops the timer on
+    if state.group == StateGroup.ON_HOLD.value:
+        is_stop = True
 
     if is_stop:
         return "stop"

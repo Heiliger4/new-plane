@@ -17,6 +17,10 @@ from plane.app.views.workspace.deadline import (
 )
 
 
+from plane.app.views.workspace.member_avatar import (
+    WorkspaceMemberAvatarEndpoint,
+    WorkspaceMemberAvatarUploadEndpoint,
+)
 from plane.app.views.workspace.telegram import (
     WorkspaceMemberTelegramDisconnectEndpoint,
     WorkspaceMemberTelegramEndpoint,
@@ -169,6 +173,16 @@ urlpatterns = [
         "workspaces/<str:slug>/members/<uuid:pk>/details/",
         WorkspaceMemberDetailsEndpoint.as_view(),
         name="workspace-member-details",
+    ),
+    path(
+        "workspaces/<str:slug>/members/<uuid:pk>/avatar/",
+        WorkspaceMemberAvatarEndpoint.as_view(),
+        name="workspace-member-avatar",
+    ),
+    path(
+        "workspaces/<str:slug>/members/<uuid:pk>/avatar/<uuid:asset_id>/",
+        WorkspaceMemberAvatarUploadEndpoint.as_view(),
+        name="workspace-member-avatar-upload",
     ),
     path(
         "workspaces/<str:slug>/members/<uuid:pk>/reactivate/",

@@ -65,7 +65,12 @@ export type TBaseIssue = {
   updated_at: string;
   start_date: string | null;
   target_date: string | null;
+  /** optional time of day ("HH:MM:SS") for start_date / target_date */
+  start_time?: string | null;
+  target_time?: string | null;
   completed_at: string | null;
+  /** when the item entered its current state; "newest first" lists rank by it */
+  state_changed_at?: string | null;
   archived_at: string | null;
 
   created_by: string;

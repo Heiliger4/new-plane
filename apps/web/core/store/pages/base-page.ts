@@ -3,7 +3,14 @@ import { action, computed, makeObservable, observable, reaction, runInAction } f
 // plane imports
 import { EPageAccess } from "@plane/constants";
 import type { TChangeHandlerProps } from "@plane/propel/emoji-icon-picker";
-import type { TDocumentPayload, TLogoProps, TNameDescriptionLoader, TPage } from "@plane/types";
+import type {
+  TDocumentPayload,
+  TLogoProps,
+  TNameDescriptionLoader,
+  TPage,
+  TPageHeaderFooter,
+  TPageViewProps,
+} from "@plane/types";
 // plane web store
 import { ExtendedBasePage } from "@/store/pages/extended-base-page";
 import type { RootStore } from "@/store/root.store";
@@ -32,6 +39,7 @@ export type TBasePage = TPage & {
   archive: (params: { shouldSync?: boolean; archived_at?: string | null }) => Promise<void>;
   restore: (params: { shouldSync?: boolean }) => Promise<void>;
   updatePageLogo: (value: TChangeHandlerProps) => Promise<void>;
+  updateHeaderFooter: (headerFooter: TPageHeaderFooter | null) => Promise<void>;
   removePageLogo: () => Promise<void>;
   addToFavorites: () => Promise<void>;
   removePageFromFavorites: () => Promise<void>;
@@ -81,6 +89,7 @@ export class BasePage extends ExtendedBasePage implements TBasePage {
   id: string | undefined;
   name: string | undefined;
   logo_props: TLogoProps | undefined;
+  view_props: TPageViewProps | undefined;
   description_json: object | undefined;
   description_html: string | undefined;
   color: string | undefined;
@@ -120,6 +129,7 @@ export class BasePage extends ExtendedBasePage implements TBasePage {
     this.id = page?.id || undefined;
     this.name = page?.name;
     this.logo_props = page?.logo_props || undefined;
+    this.view_props = page?.view_props || undefined;
     this.description_json = page?.description_json || undefined;
     this.description_html = page?.description_html || undefined;
     this.color = page?.color || undefined;
@@ -147,6 +157,7 @@ export class BasePage extends ExtendedBasePage implements TBasePage {
       id: observable.ref,
       name: observable.ref,
       logo_props: observable.ref,
+      view_props: observable.ref,
       description_json: observable.ref,
       description_html: observable.ref,
       color: observable.ref,
@@ -184,6 +195,7 @@ export class BasePage extends ExtendedBasePage implements TBasePage {
       archive: action,
       restore: action,
       updatePageLogo: action,
+      updateHeaderFooter: action,
       removePageLogo: action,
       addToFavorites: action,
       removePageFromFavorites: action,
@@ -232,6 +244,7 @@ export class BasePage extends ExtendedBasePage implements TBasePage {
       owned_by: this.owned_by,
       access: this.access,
       logo_props: this.logo_props,
+      view_props: this.view_props,
       is_favorite: this.is_favorite,
       is_locked: this.is_locked,
       shared_can_edit: this.shared_can_edit,
@@ -469,6 +482,26 @@ export class BasePage extends ExtendedBasePage implements TBasePage {
       console.error("Error in removing page logo", error);
       runInAction(() => {
         this.logo_props = originalLogoProps as TLogoProps;
+      });
+      throw error;
+    }
+  };
+
+  /**
+   * @description set (or, with null, take away) the header and footer on every page of the page; the rest of its
+   * display settings stay as they are
+   */
+  updateHeaderFooter = async (headerFooter: TPageHeaderFooter | null) => {
+    const original = this.view_props;
+    const viewProps: TPageViewProps = { ...this.view_props, header_footer: headerFooter };
+    try {
+      runInAction(() => {
+        this.view_props = viewProps;
+      });
+      await this.services.update({ view_props: viewProps });
+    } catch (error) {
+      runInAction(() => {
+        this.view_props = original;
       });
       throw error;
     }
