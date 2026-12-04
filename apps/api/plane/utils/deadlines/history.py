@@ -62,22 +62,62 @@ def current_lock(issue_id):
     )
 
 
+def overdue(issue, today=None):
+    """
+    Whether the work item's due date has passed: the date moved on by its days on hold (time on hold already moves
+    the deadline). A work item on hold now is not overdue.
+    """
+    from .on_hold import deadline_after_holds, is_on_hold
+
+    if issue.target_date is None or is_on_hold(issue):
+        return False
+    today = today or timezone.localdate()
+    return deadline_after_holds(issue, _as_date(issue.target_date)) < today
+
+
 def deadline_edit_denied(user, issue):
     """
-    Why `user` can't change this work item's due date, or None. A due date set by
-    someone of a higher rank (e.g. a director, through an approved delay case) can only be changed by that rank or
-    above; anyone else asks for a new date in Approvals.
+    Why `user` can't change this work item's due date, or None.
+    - A due date set by someone of a higher rank (e.g. a director, through an approved delay case) can only be
+      changed by that rank or above.
+    - A due date that has passed can only be moved through the approval chain (Ask for a new date), or directly by
+      a director, CTO or admin: otherwise a late item could be moved before the daily check opens its case.
+    Anyone else asks for a new date in Approvals.
     """
+    level = roles.level_of(issue.workspace_id, issue.project_id, user.pk)
     lock = current_lock(issue.pk)
-    if lock is None or lock.level == roles.LEVEL_MEMBER:
+    if lock is not None and lock.level != roles.LEVEL_MEMBER and level < lock.level:
+        who = roles.display_name(lock.decided_by or lock.requested_by)
+        return (
+            f"This due date was set by {who or roles.LEVEL_LABELS[lock.level]} "
+            f"({roles.LEVEL_LABELS[lock.level]}); ask for a new date in Approvals."
+        )
+    if level < roles.LEVEL_DIRECTOR and overdue(issue):
+        return "This due date has passed; ask for a new date in Approvals."
+    return None
+
+
+COMPLETION_REFUSAL = (
+    "This work item is past its due date and its delay is still waiting for justification or approval. "
+    "It can be completed once Approvals decides."
+)
+
+
+def completion_denied(issue, new_state_id):
+    """
+    Why the work item can't move to this state, or None: a late work item whose delay case is still open (waiting
+    for the developer's justification or for approval) can't be completed until the case is decided.
+    """
+    from plane.db.models import OPEN_CASE_STATUSES, DelayCase, State
+
+    if issue is None or not new_state_id:
         return None
-    if roles.level_of(issue.workspace_id, issue.project_id, user.pk) >= lock.level:
+    group = State.all_state_objects.filter(pk=new_state_id).values_list("group", flat=True).first()
+    if group != "completed":
         return None
-    who = roles.display_name(lock.decided_by or lock.requested_by)
-    return (
-        f"This due date was set by {who or roles.LEVEL_LABELS[lock.level]} "
-        f"({roles.LEVEL_LABELS[lock.level]}); ask for a new date in Approvals."
-    )
+    if DelayCase.objects.filter(issue_id=issue.pk, status__in=OPEN_CASE_STATUSES).exists():
+        return COMPLETION_REFUSAL
+    return None
 
 
 def record_deadline_change(issue_id, actor_id, old_value, new_value):

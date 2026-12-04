@@ -140,6 +140,69 @@ class TestApprovedDeadline:
 
 
 @pytest.mark.contract
+class TestOverdueLock:
+    @pytest.mark.django_db
+    def test_a_passed_due_date_is_moved_only_by_a_director_and_up(self, org):
+        from plane.utils.deadlines.history import deadline_edit_denied
+
+        late = late_item(org, days_late=2)
+        for who in ("developer", "lead"):
+            assert "has passed" in deadline_edit_denied(org[who], late), who
+        for who in ("director", "cto"):
+            assert deadline_edit_denied(org[who], late) is None, who
+        # a due date still ahead stays the member's to change
+        assert deadline_edit_denied(org["developer"], late_item(org, days_late=-3, name="Later")) is None
+
+    @pytest.mark.django_db
+    def test_a_work_item_on_hold_is_not_locked(self, org):
+        from plane.db.models import State
+        from plane.utils.deadlines.history import deadline_edit_denied
+
+        late = late_item(org, days_late=2)
+        hold = State.objects.create(
+            name="On hold", project=org["project"], workspace=org["project"].workspace, group="on_hold"
+        )
+        late.state = hold
+        late.save()
+        assert deadline_edit_denied(org["developer"], late) is None
+
+    @pytest.mark.django_db
+    def test_the_work_item_refuses_moving_a_passed_date(self, org):
+        late = late_item(org, days_late=2)
+        url = f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{late.id}/"
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            refused = client_for(org["developer"]).patch(url, {"target_date": "2030-01-01"}, format="json")
+            allowed = client_for(org["director"]).patch(url, {"target_date": "2030-01-01"}, format="json")
+        assert refused.status_code == 403 and "has passed" in refused.data["error"]
+        assert allowed.status_code == 204
+
+
+@pytest.mark.contract
+class TestNoCompletionWhileWaiting:
+    @pytest.mark.django_db
+    def test_a_late_item_waiting_for_its_delay_cannot_be_completed(self, org):
+        case = open_case(org)
+        issue = case.issue
+        project = org["project"]
+        done = State.objects.create(name="Done", project=project, workspace=project.workspace, group="completed")
+        doing = State.objects.create(name="Doing", project=project, workspace=project.workspace, group="started")
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/{issue.id}/"
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            for who in ("developer", "director"):
+                refused = client_for(org[who]).patch(url, {"state_id": str(done.id)}, format="json")
+                assert refused.status_code == 403 and "waiting" in refused.data["error"], who
+            # other states are still fine
+            assert (
+                client_for(org["developer"]).patch(url, {"state_id": str(doing.id)}, format="json").status_code == 204
+            )
+            # once the case is decided it can be completed
+            DelayCase.objects.filter(pk=case.pk).update(status="approved")
+            assert client_for(org["developer"]).patch(url, {"state_id": str(done.id)}, format="json").status_code == 204
+        issue.refresh_from_db()
+        assert issue.state_id == done.id
+
+
+@pytest.mark.contract
 class TestDetection:
     @pytest.mark.django_db
     def test_a_missed_deadline_opens_one_case_per_assignee_once(self, org):

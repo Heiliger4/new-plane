@@ -659,6 +659,15 @@ class IssueViewSet(BaseViewSet):
             refusal = deadline_edit_denied(request.user, locked_issue) if locked_issue else None
             if refusal:
                 return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
+        if request.data.get("state_id"):
+            # a late work item waiting for its delay to be decided can't be completed
+            from plane.utils.deadlines.history import completion_denied
+
+            refusal = completion_denied(
+                Issue.objects.filter(pk=pk, project_id=project_id).first(), request.data.get("state_id")
+            )
+            if refusal:
+                return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
         is_description_update = request.data.get("description_html") is not None
 
         issue = (

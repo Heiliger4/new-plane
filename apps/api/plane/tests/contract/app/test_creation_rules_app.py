@@ -4,6 +4,8 @@ from unittest import mock
 from uuid import uuid4
 
 import pytest
+from datetime import timedelta
+
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -194,10 +196,12 @@ class TestWorkItemCreationByTeamspace:
         lead = client_for(lead_user)
         issue = Issue.objects.create(name="Task", project=project, workspace=workspace, state=state)
 
-        dates = {"id": str(issue.id), "start_date": "2026-11-20", "target_date": "2026-11-27"}
+        # dates still ahead: a due date that has passed is only a director's to move
+        start, due = (timezone.localdate() + timedelta(days=n) for n in (7, 14))
+        dates = {"id": str(issue.id), "start_date": str(start), "target_date": str(due)}
         assert lead.patch(self.issues_url(project, issue.id), dates, format="json").status_code == 204
         issue.refresh_from_db()
-        assert str(issue.start_date) == "2026-11-20" and str(issue.target_date) == "2026-11-27"
+        assert issue.start_date == start and issue.target_date == due
         cleared = {"start_date": None, "target_date": None}
         assert lead.patch(self.issues_url(project, issue.id), cleared, format="json").status_code == 204
         issue.refresh_from_db()
