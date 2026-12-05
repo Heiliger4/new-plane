@@ -384,7 +384,7 @@ class TestReadableChanges:
         entry = self.entry(workspace, create_user, "WAL-2 Everything", changes)
         rows = session_client.get(f"/api/workspaces/{workspace.slug}/activity-log/export/", {"file": "json"}).data
         text = str(rows["rows"])
-        for expected in ("changed", "bug", "Sprint 4", "Payments", "Parent item", "Wallet", "Yes", "a, b", "updated"):
+        for expected in ("Description updated", "bug", "Sprint 4", "Payments", "Parent item", "Wallet", "Yes", "a, b"):
             assert expected in text, expected
         assert "Due on: soon" in text
         day = timezone.localtime(entry.created_at, timezone.get_fixed_timezone(180)).date().isoformat()
