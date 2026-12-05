@@ -2,8 +2,8 @@ import { Fragment, useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR, { preload } from "swr";
-import { sortBy } from "lodash-es";
-import { ArrowUpDown, ChevronRight, Crown } from "lucide-react";
+import { sortBy, uniqBy } from "lodash-es";
+import { AlertTriangle, ArrowUpDown, Briefcase, ChevronRight, Crown, UserCog, Users } from "lucide-react";
 // plane imports
 import type { IDashboardPerson } from "@plane/types";
 import { Avatar, CustomSelect, Loader } from "@plane/ui";
@@ -13,6 +13,8 @@ import { executiveDashboardService } from "@/services/executive-dashboard.servic
 // local imports
 import { CompletionBar, EmptyBlock, ErrorBlock, LoadingBlock, Pill, RiskBadges, errorMessage } from "./common";
 import { StateBadge } from "./follow-up";
+import { PeopleAppliedFilters, PeopleFilterMenu, passesPeopleFilters } from "./people-filter";
+import type { TPeopleFilterGroup, TPeopleFilterOption, TPeopleFilterValue } from "./people-filter";
 
 type TPersonFlag = "idle" | "no_teamspace" | "no_project";
 
@@ -34,7 +36,6 @@ const FLAGS: Record<TPersonFlag, { label: string; className: string }> = {
   no_project: { label: "No project", className: "bg-warning-subtle text-warning-primary" },
 };
 
-type TFilter = "all" | TPersonFlag;
 type TPeopleGroup = "members" | "management";
 type TSort = "most_open" | "least_open" | "at_risk" | "lowest_progress" | "name";
 
@@ -274,7 +275,7 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
       else next.add(memberId);
       return next;
     });
-  const [filter, setFilter] = useState<TFilter>("all");
+  const [filters, setFilters] = useState<TPeopleFilterValue>({});
   const [sort, setSort] = useState<TSort>("most_open");
   // Members (the Member role), or Management: everyone above them (admins, the C-Suite, directors)
   const [group, setGroup] = useState<TPeopleGroup>("members");
@@ -308,7 +309,7 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
       type="button"
       onClick={() => {
         setGroup(item.key);
-        setFilter("all");
+        setFilters({});
       }}
       aria-pressed={group === item.key}
       className={chip(group === item.key)}
@@ -342,9 +343,59 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
       personFlags(person).filter((flag) => group === "members" || flag !== "idle"),
     ])
   );
-  const count = (flag: TPersonFlag) =>
-    data.people.filter((person) => flagsById.get(person.member_id)?.includes(flag)).length;
-  const visible = data.people.filter((person) => filter === "all" || flagsById.get(person.member_id)?.includes(filter));
+  // what each person is filtered by: their teamspace, projects, role, and what needs attention
+  const filterValues = (person: IDashboardPerson): Record<string, string[]> => ({
+    teamspace: person.global_team ? [person.global_team.id] : [],
+    project: person.projects.map((project) => project.project_id),
+    role: person.role ? [person.role] : [],
+    attention: [
+      ...(flagsById.get(person.member_id) ?? []),
+      ...(person.stats.overdue > 0 ? ["overdue"] : []),
+      ...(person.stats.blocked > 0 ? ["blocked"] : []),
+    ],
+  });
+  const uniq = (options: TPeopleFilterOption[]) => sortBy(uniqBy(options, "value"), (o) => o.label.toLowerCase());
+  const filterGroups: TPeopleFilterGroup[] = [
+    {
+      key: "teamspace",
+      label: "Teamspace",
+      icon: Users,
+      options: [
+        ...uniq(
+          data.people.flatMap((p) => (p.global_team ? [{ value: p.global_team.id, label: p.global_team.name }] : []))
+        ),
+        { value: "none", label: "No teamspace" },
+      ],
+    },
+    {
+      key: "project",
+      label: "Project",
+      icon: Briefcase,
+      options: [
+        ...uniq(data.people.flatMap((p) => p.projects.map((pr) => ({ value: pr.project_id, label: pr.project_name })))),
+        { value: "none", label: "No project" },
+      ],
+    },
+    {
+      key: "role",
+      label: "Role",
+      icon: UserCog,
+      options: uniq(data.people.flatMap((p) => (p.role ? [{ value: p.role, label: p.role }] : []))),
+    },
+    {
+      key: "attention",
+      label: "Attention",
+      icon: AlertTriangle,
+      options: [
+        ...(group === "members" ? [{ value: "idle", label: "Idle" }] : []),
+        { value: "overdue", label: "Overdue" },
+        { value: "blocked", label: "Blocked" },
+        { value: "no_project", label: "No project" },
+        { value: "no_teamspace", label: "No teamspace" },
+      ],
+    },
+  ].filter((g) => g.options.length > 0);
+  const visible = data.people.filter((person) => passesPeopleFilters(filters, filterValues(person)));
   const rows = (() => {
     switch (sort) {
       case "least_open":
@@ -368,54 +419,34 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
         return sortBy(visible, [(person) => -person.stats.remaining, (person) => -person.stats.total, nameOf]);
     }
   })();
-  // within the group picked: a second click on a flag shows the whole group again
-  const filters: { key: TPersonFlag; label: string; count: number }[] = [
-    ...(group === "members" ? [{ key: "idle" as const, label: "Idle", count: count("idle") }] : []),
-    { key: "no_teamspace", label: "No teamspace", count: count("no_teamspace") },
-    { key: "no_project", label: "No project", count: count("no_project") },
-  ];
-
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {groupChips}
-          <span aria-hidden className="mx-1 h-5 w-px bg-(--border-color-subtle)" />
-          {filters.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setFilter(filter === item.key ? "all" : item.key)}
-              aria-pressed={filter === item.key}
-              className={chip(filter === item.key)}
-            >
-              {item.label}
-              <span className={cn("text-11", filter === item.key ? "text-accent-primary" : "text-tertiary")}>
-                {item.count}
+        <div className="flex flex-wrap items-center gap-1.5">{groupChips}</div>
+        <div className="flex items-center gap-2">
+          <PeopleFilterMenu groups={filterGroups} value={filters} onChange={setFilters} />
+          <CustomSelect
+            value={sort}
+            label={
+              <span className="flex items-center gap-1.5">
+                <ArrowUpDown className="h-3.5 w-3.5 text-tertiary" />
+                {SORTS.find((item) => item.key === sort)?.label}
               </span>
-            </button>
-          ))}
+            }
+            onChange={(value: TSort) => setSort(value)}
+            buttonClassName="rounded-md border border-subtle px-3 py-1.5 text-13"
+            optionsClassName="w-60"
+            placement="bottom-end"
+          >
+            {SORTS.map((item) => (
+              <CustomSelect.Option key={item.key} value={item.key}>
+                {item.label}
+              </CustomSelect.Option>
+            ))}
+          </CustomSelect>
         </div>
-        <CustomSelect
-          value={sort}
-          label={
-            <span className="flex items-center gap-1.5">
-              <ArrowUpDown className="h-3.5 w-3.5 text-tertiary" />
-              {SORTS.find((item) => item.key === sort)?.label}
-            </span>
-          }
-          onChange={(value: TSort) => setSort(value)}
-          buttonClassName="rounded-md border border-subtle px-3 py-1.5 text-13"
-          optionsClassName="w-60"
-          placement="bottom-end"
-        >
-          {SORTS.map((item) => (
-            <CustomSelect.Option key={item.key} value={item.key}>
-              {item.label}
-            </CustomSelect.Option>
-          ))}
-        </CustomSelect>
       </div>
+      <PeopleAppliedFilters groups={filterGroups} value={filters} onChange={setFilters} />
       <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
         {/* fixed column widths, so opening a row never resizes the columns */}
         <table className="w-full min-w-[960px] table-fixed text-13">

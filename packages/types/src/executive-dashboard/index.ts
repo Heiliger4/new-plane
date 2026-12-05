@@ -206,6 +206,8 @@ export interface IDashboardPerson {
 export interface IDashboardDetailedItem extends IDashboardWorkItem {
   state_color: string | null;
   assignee_ids: string[];
+  /** the team leads of the assignees' teamspaces in its project */
+  team_lead_ids?: string[];
   modules: { id: string; name: string }[];
 }
 

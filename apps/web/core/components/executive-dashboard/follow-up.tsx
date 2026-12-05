@@ -2,14 +2,14 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import useSWR from "swr";
 import { ChevronRight } from "lucide-react";
 // plane imports
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import type { IDashboardDetailedItem } from "@plane/types";
-import { cn } from "@plane/utils";
-// components
-import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
+import { Avatar } from "@plane/ui";
+import { cn, getFileURL } from "@plane/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 // services
@@ -19,15 +19,32 @@ import { EmptyBlock, ErrorBlock, LoadingBlock, errorMessage } from "./common";
 
 type TColumn<T> = { label: string; className: string; render: (item: T) => ReactNode };
 
-const Assignees = observer(function Assignees(props: { ids: string[] }) {
+/**
+ * People in a cell: each with a larger avatar (it grows on hover) and their name; both open their profile.
+ */
+const People = observer(function People(props: { ids: string[]; empty: string }) {
+  const { workspaceSlug } = useParams();
   const { getUserDetails } = useMember();
-  if (props.ids.length === 0) return <span className="text-tertiary">Unassigned</span>;
+  if (props.ids.length === 0) return <span className="text-tertiary">{props.empty}</span>;
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <ButtonAvatars showTooltip={false} userIds={props.ids} size="sm" />
-      <span className="truncate text-secondary">
-        {props.ids.map((id) => getUserDetails(id)?.display_name ?? "Someone").join(", ")}
-      </span>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+      {props.ids.map((id) => {
+        const user = getUserDetails(id);
+        const name = user?.display_name ?? "Someone";
+        return (
+          <Link
+            key={id}
+            href={`/${workspaceSlug?.toString()}/profile/${id}`}
+            className="group flex min-w-0 items-center gap-1.5 text-secondary hover:text-primary"
+            title={`Open ${name}'s profile`}
+          >
+            <span className="flex-shrink-0 transition-transform duration-150 group-hover:scale-125">
+              <Avatar name={name} src={getFileURL(user?.avatar_url ?? "")} size="md" />
+            </span>
+            <span className="truncate group-hover:underline">{name}</span>
+          </Link>
+        );
+      })}
     </span>
   );
 });
@@ -55,7 +72,7 @@ function ItemTable<T extends IDashboardDetailedItem>(props: {
   const { workspaceSlug, items, columns } = props;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] table-fixed text-13">
+      <table className="w-full min-w-[960px] table-fixed text-13">
         <thead className="text-left text-11 tracking-wide text-tertiary uppercase">
           <tr>
             <th className="px-4 py-2 font-medium">Work item</th>
@@ -152,7 +169,16 @@ export const DashboardOverduePage = observer(function DashboardOverduePage(props
         </span>
       ),
     },
-    { label: "Assigned to", className: "w-[22%]", render: (item) => <Assignees ids={item.assignee_ids} /> },
+    {
+      label: "Assigned to",
+      className: "w-[20%]",
+      render: (item) => <People ids={item.assignee_ids} empty="Unassigned" />,
+    },
+    {
+      label: "Team lead",
+      className: "w-[16%]",
+      render: (item) => <People ids={item.team_lead_ids ?? []} empty="—" />,
+    },
     {
       label: "State",
       className: "w-40",
@@ -198,7 +224,11 @@ export const DashboardOnHoldPage = observer(function DashboardOnHoldPage(props: 
 
   const columns: TColumn<IDashboardDetailedItem>[] = [
     { label: "Module", className: "w-[25%]", render: (item) => <Modules modules={item.modules} /> },
-    { label: "Assigned to", className: "w-[30%]", render: (item) => <Assignees ids={item.assignee_ids} /> },
+    {
+      label: "Assigned to",
+      className: "w-[30%]",
+      render: (item) => <People ids={item.assignee_ids} empty="Unassigned" />,
+    },
   ];
 
   return (

@@ -599,11 +599,32 @@ def detailed_items(items):
         .values_list("issue_id", "module_id", "module__name")
     ):
         modules[issue_id].append({"id": str(module_id), "name": module_name})
+    # the team leads of the assignees' teamspaces in the work item's project (not the assignees themselves)
+    project_of = {item.id: item.project_id for item in items}
+    everyone = {assignee for ids in assignees.values() for assignee in ids}
+    teams_of = defaultdict(set)
+    for member_id, team_id, project_id in ProjectTeamMember.objects.filter(
+        member_id__in=everyone, team__project_id__in=set(project_of.values()), team__deleted_at__isnull=True
+    ).values_list("member_id", "team_id", "team__project_id"):
+        teams_of[(str(member_id), project_id)].add(team_id)
+    leads_of_team = lead_ids_by_team({team for teams in teams_of.values() for team in teams})
+
+    def team_leads(item_id):
+        ids = assignees[item_id]
+        leads = {
+            lead
+            for assignee in ids
+            for team in teams_of[(assignee, project_of[item_id])]
+            for lead in leads_of_team[team]
+        }
+        return sorted(leads - set(ids))
+
     return [
         {
             **serialize_work_item(item),
             "state_color": item.state.color if item.state else None,
             "assignee_ids": assignees[item.id],
+            "team_lead_ids": team_leads(item.id),
             "modules": modules[item.id],
         }
         for item in items
