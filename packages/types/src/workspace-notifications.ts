@@ -53,6 +53,9 @@ export type TNotificationDeadlineReport = {
   /** how many work items missed their deadline (the list may be shorter) */
   count: number;
   items: TNotificationDeadlineReportItem[];
+  /** the receiver's team members with no open work (for team leads and directors) */
+  idle?: { member_id: string; name: string; url: string }[];
+  idle_count?: number;
 };
 
 export type TNotificationData = {

@@ -116,7 +116,7 @@ def _report_lines(items, total):
 
 
 @shared_task(bind=True, max_retries=3)
-def send_deadline_report_email(self, receiver_id, title, items, total, url):
+def send_deadline_report_email(self, receiver_id, title, items, total, url, idle=None):
     from plane.utils.deadlines.notify import user_email
 
     email = user_email(receiver_id)
@@ -130,6 +130,9 @@ def send_deadline_report_email(self, receiver_id, title, items, total, url):
         text_lines = [title, ""] + [f"- {key} {name} ({who}): {link}" for key, name, who, link in rows]
         if more:
             text_lines.append(f"... and {more} more")
+        idle = idle or []
+        if idle:
+            text_lines += ["", "Idle (no open work):"] + [f"- {p['name']}: {p.get('url', '')}" for p in idle]
         body = "\n".join(text_lines) + f"\n\nOpen Eaglelion: {url}"
         cells = "".join(
             '<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;white-space:nowrap">'
@@ -140,6 +143,13 @@ def send_deadline_report_email(self, receiver_id, title, items, total, url):
             for key, name, who, link in rows
         )
         more_html = f'<p style="color:#6b7280">… and {more} more</p>' if more else ""
+        if idle:
+            people = ", ".join(
+                f'<a href="{html.escape(p.get("url", ""))}" style="color:#9d2a2f;text-decoration:none">'
+                f"{html.escape(p['name'])}</a>"
+                for p in idle
+            )
+            more_html += f'<p style="font-weight:600;margin-top:14px">Idle (no open work)</p><p>{people}</p>'
         html_body = (
             '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">'
             f'<p style="font-size:15px;font-weight:600">{html.escape(title)}</p>'
@@ -174,7 +184,7 @@ TELEGRAM_REPORT_ITEMS = 20
 
 
 @shared_task(bind=True, max_retries=3)
-def send_deadline_report_telegram(self, receiver_id, title, items, total, url):
+def send_deadline_report_telegram(self, receiver_id, title, items, total, url, idle=None):
     chat_id = connected_chat_id(str(receiver_id))
     if chat_id is None:
         return "not-connected"
@@ -186,6 +196,8 @@ def send_deadline_report_telegram(self, receiver_id, title, items, total, url):
     ]
     if more:
         lines.append(f"… and {more} more")
+    if idle:
+        lines += ["", "💤  <b>Idle (no open work)</b>", ", ".join(html.escape(p["name"]) for p in idle[:30])]
     markup = None
     if linkable(url):
         markup = {"inline_keyboard": [[{"text": "Open in Eaglelion  ↗", "url": url}]]}

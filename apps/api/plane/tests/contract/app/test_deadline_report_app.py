@@ -157,7 +157,9 @@ class TestDailyDeadlineReport:
 
     @pytest.mark.django_db
     def test_nothing_missed_today_sends_nothing(self, org, channels):
-        item(org, "Due tomorrow", due=TODAY + timedelta(days=1))
+        # everyone has open work, so nobody is idle either
+        for key in ("dev", "lead", "director", "cto", "outsider"):
+            item(org, f"Due tomorrow for {key}", due=TODAY + timedelta(days=1), assignee=key)
         send_due_reports(now=at(18))
         assert not Notification.objects.filter(entity_name="deadline_report").exists()
         channels["email"].assert_not_called()
@@ -202,6 +204,34 @@ class TestDailyDeadlineReport:
         listed = [row for row in response.data if row["entity_name"] == "deadline_report"]
         assert len(listed) == 1
         assert listed[0]["data"]["deadline_report"]["items"][0]["key"] == "WAL-1"
+
+
+@pytest.mark.contract
+class TestIdlePeople:
+    @pytest.mark.django_db
+    def test_team_leads_and_directors_hear_about_their_idle_people(self, org, channels):
+        # everyone busy but the developer, who has only finished work
+        for key in ("lead", "director", "cto", "outsider"):
+            item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
+        item(org, "Done already", due=TODAY + timedelta(days=3), state="completed")
+        send_due_reports(now=at(18))
+
+        sent = {n.receiver_id: n for n in Notification.objects.filter(entity_name="deadline_report")}
+        assert set(sent) == {org["lead"].id, org["director"].id}
+        report = sent[org["lead"].id].data["deadline_report"]
+        assert report["count"] == 0 and report["idle_count"] == 1
+        assert report["idle"][0]["member_id"] == str(org["dev"].id)
+        assert f"/profile/{org['dev'].id}/" in report["idle"][0]["url"]
+        assert "1 person idle" in sent[org["lead"].id].title
+        assert channels["email"].call_args.kwargs["idle"][0]["member_id"] == str(org["dev"].id)
+
+    @pytest.mark.django_db
+    def test_anyone_with_open_work_is_not_idle(self, org, channels):
+        from plane.utils.deadlines.daily_report import idle_people
+
+        for key in ("dev", "lead", "director", "cto"):
+            item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
+        assert set(idle_people(org["workspace"])) == {str(org["outsider"].id)}
 
 
 @pytest.mark.contract

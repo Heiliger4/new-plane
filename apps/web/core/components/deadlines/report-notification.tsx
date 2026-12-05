@@ -31,6 +31,7 @@ export const DeadlineReportNotification = observer(function DeadlineReportNotifi
   const items = report.items ?? [];
   const more = Math.max(report.count - items.length, 0);
   const mine = items.filter((item) => item.mine).length;
+  const idle = report.idle ?? [];
 
   const toggle = async () => {
     setOpen((value) => !value);
@@ -65,14 +66,25 @@ export const DeadlineReportNotification = observer(function DeadlineReportNotifi
           <div className="flex items-start gap-2">
             <button type="button" onClick={() => void toggle()} className="min-w-0 flex-1 text-left">
               <p className="text-body-xs-medium text-primary">
-                Daily report: <span className="text-danger-primary">{report.count}</span>{" "}
-                {report.count === 1 ? "work item missed its" : "work items missed their"} deadline
+                Daily report:{" "}
+                {report.count > 0 && (
+                  <>
+                    <span className="text-danger-primary">{report.count}</span>{" "}
+                    {report.count === 1 ? "work item missed its" : "work items missed their"} deadline
+                  </>
+                )}
+                {report.count > 0 && idle.length > 0 && " · "}
+                {idle.length > 0 && (
+                  <>
+                    <span className="text-accent-primary">{report.idle_count ?? idle.length}</span> idle
+                  </>
+                )}
               </p>
               <p className="mt-0.5 flex items-center gap-1 text-caption-sm-regular text-secondary">
                 <span className="truncate">
                   {renderFormattedDate(report.date)}
                   {mine > 0 && ` · ${mine} yours`}
-                  {" · "}
+                  {items.length > 0 && " · "}
                   {items
                     .slice(0, 4)
                     .map((item) => item.key)
@@ -112,6 +124,26 @@ export const DeadlineReportNotification = observer(function DeadlineReportNotifi
                 </li>
               ))}
               {more > 0 && <li className="px-2.5 py-1.5 text-11 text-tertiary">… and {more} more</li>}
+              {idle.length > 0 && (
+                <li className="px-2.5 py-2">
+                  <span className="mb-1.5 block text-11 font-semibold text-tertiary">Idle · no open work</span>
+                  <span className="flex flex-wrap gap-1.5">
+                    {idle.map((person) => (
+                      <button
+                        key={person.member_id}
+                        type="button"
+                        onClick={() => {
+                          router.push(`/${workspaceSlug}/profile/${person.member_id}`);
+                          panel?.close();
+                        }}
+                        className="rounded-full border border-subtle px-2 py-0.5 text-12 text-primary hover:bg-layer-1"
+                      >
+                        {person.name}
+                      </button>
+                    ))}
+                  </span>
+                </li>
+              )}
             </ul>
           )}
           <p className="mt-1 text-caption-sm-regular text-tertiary">
