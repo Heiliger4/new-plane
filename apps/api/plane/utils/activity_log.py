@@ -50,6 +50,8 @@ SKIPPED_SEGMENTS = {
     "read",
     "unread",
     "views-props",
+    # private messages between two people: never logged
+    "direct-messages",
 }
 
 # URL words that name an action on the thing before them, e.g. /cycles/<id>/archive/

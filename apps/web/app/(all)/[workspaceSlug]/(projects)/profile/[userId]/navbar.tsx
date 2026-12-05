@@ -5,6 +5,8 @@ import { PROFILE_VIEWER_TAB, PROFILE_ADMINS_TAB } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Header, EHeaderVariant } from "@plane/ui";
 import { cn } from "@plane/utils";
+// hooks
+import { useUser } from "@/hooks/store/user";
 
 type Props = {
   isAuthorized: boolean;
@@ -16,7 +18,13 @@ export function ProfileNavbar(props: Props) {
   const { workspaceSlug, userId } = useParams();
   const pathname = usePathname();
 
-  const tabsList = isAuthorized ? [...PROFILE_VIEWER_TAB, ...PROFILE_ADMINS_TAB] : PROFILE_VIEWER_TAB;
+  const { data: currentUser } = useUser();
+  const baseTabs = isAuthorized ? [...PROFILE_VIEWER_TAB, ...PROFILE_ADMINS_TAB] : PROFILE_VIEWER_TAB;
+  // a private chat with this person, on anyone else's profile
+  const tabsList =
+    currentUser && userId && currentUser.id !== userId.toString()
+      ? [...baseTabs, { key: "chat", route: "chat", i18n_label: "", label: "Chat", selected: "/chat/" }]
+      : baseTabs;
 
   return (
     <Header variant={EHeaderVariant.SECONDARY} showOnMobile={false}>
@@ -32,7 +40,7 @@ export function ProfileNavbar(props: Props) {
                 }`
               )}
             >
-              {t(tab.i18n_label)}
+              {"label" in tab ? tab.label : t(tab.i18n_label)}
             </span>
           </Link>
         ))}

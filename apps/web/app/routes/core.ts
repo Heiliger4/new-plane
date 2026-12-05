@@ -117,6 +117,10 @@ export const coreRoutes: RouteConfigEntry[] = [
             "./(all)/[workspaceSlug]/(projects)/profile/[userId]/activity/page.tsx"
           ),
           route(
+            ":workspaceSlug/profile/:userId/chat",
+            "./(all)/[workspaceSlug]/(projects)/profile/[userId]/chat/page.tsx"
+          ),
+          route(
             ":workspaceSlug/profile/:userId/overdue",
             "./(all)/[workspaceSlug]/(projects)/profile/[userId]/overdue/page.tsx"
           ),

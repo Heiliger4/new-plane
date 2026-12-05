@@ -146,6 +146,7 @@ from .workspace_role import WorkspaceRole
 from .assistant import AssistantConversation, AssistantMessage, AssistantRule
 from .two_factor import UserTwoFactor
 from .activity_log import WorkspaceActivityLog
+from .direct_message import DirectMessage
 from .announcement import WorkspaceAnnouncement, WorkspaceAnnouncementRead
 from .response_encryption import ResponseEncryptionKey
 from .deadline import (

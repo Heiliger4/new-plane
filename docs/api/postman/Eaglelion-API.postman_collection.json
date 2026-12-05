@@ -14125,6 +14125,136 @@
           ]
         },
         {
+          "name": "direct messages",
+          "item": [
+            {
+              "name": "DELETE /api/workspaces/:slug/direct-messages/:user_id/:message_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/direct-messages/:user_id/:message_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "direct-messages", ":user_id", ":message_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "user_id",
+                      "value": "{{userId}}"
+                    },
+                    {
+                      "key": "message_id",
+                      "value": "{{messageId}}"
+                    }
+                  ]
+                },
+                "description": "Delete a message you sent."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/direct-messages/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/direct-messages/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "direct-messages", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The signed-in person's conversations, most recent first: the other person, the last message and how many of\ntheirs are unread."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/direct-messages/:user_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/direct-messages/:user_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "direct-messages", ":user_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "user_id",
+                      "value": "{{userId}}"
+                    }
+                  ]
+                },
+                "description": "The private conversation between the signed-in person and one other member of the workspace (from their profile\npage): only these two can read or write it. GET returns the latest messages, oldest first, and marks the other\nperson's messages as read; POST {\"body\": \"...\"} sends one."
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/direct-messages/:user_id/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/direct-messages/:user_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "direct-messages", ":user_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "user_id",
+                      "value": "{{userId}}"
+                    }
+                  ]
+                },
+                "description": "The private conversation between the signed-in person and one other member of the workspace (from their profile\npage): only these two can read or write it. GET returns the latest messages, oldest first, and marks the other\nperson's messages as read; POST {\"body\": \"...\"} sends one.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
           "name": "draft issues",
           "item": [
             {

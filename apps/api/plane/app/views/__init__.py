@@ -58,6 +58,7 @@ from .user.two_factor import (
     WorkspaceMemberTwoFactorResetEndpoint,
 )
 from .workspace.activity_log import WorkspaceActivityLogEndpoint, WorkspaceActivityLogExportEndpoint
+from .workspace.direct_message import DirectMessageDetailEndpoint, DirectMessageEndpoint, DirectMessageListEndpoint
 from .workspace.announcement import (
     WorkspaceAnnouncementEndpoint,
     WorkspaceAnnouncementImageEndpoint,
