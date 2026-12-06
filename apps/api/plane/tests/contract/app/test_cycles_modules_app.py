@@ -268,6 +268,42 @@ class TestModules:
         assert not Module.objects.filter(pk=module_id).exists()
 
     @pytest.mark.django_db
+    def test_its_status_follows_its_work_items(self, setup):
+        admin, base, items = setup["admin"], setup["base"], setup["issues"]
+        module = Module.objects.create(name="Wallet", project=setup["project"], status="in-progress")
+        stopped = Module.objects.create(name="Dropped", project=setup["project"], status="cancelled")
+        added = admin.post(
+            f"{base}/modules/{module.id}/issues/", {"issues": [str(items[0].id), str(items[1].id)]}, format="json"
+        )
+        assert added.status_code == status.HTTP_201_CREATED
+        ModuleIssue.objects.create(module=stopped, issue=items[0], project=setup["project"])
+        todo = items[0].state
+
+        def status_of(m):
+            m.refresh_from_db()
+            return m.status
+
+        items[0].state = setup["done"]
+        items[0].save()
+        assert status_of(module) == "in-progress"
+        items[1].state = setup["done"]
+        items[1].save()
+        # all its work done: Completed; a cancelled module stays cancelled
+        assert status_of(module) == "completed" and status_of(stopped) == "cancelled"
+        items[1].state = todo
+        items[1].save()
+        assert status_of(module) == "in-progress"
+        # the open one taken out: the rest is done
+        assert admin.delete(f"{base}/modules/{module.id}/issues/{items[1].id}/").status_code == 204
+        assert status_of(module) == "completed"
+        # new work added to a completed module reopens it
+        assert (
+            admin.post(f"{base}/modules/{module.id}/issues/", {"issues": [str(items[2].id)]}, format="json").status_code
+            == 201
+        )
+        assert status_of(module) == "in-progress"
+
+    @pytest.mark.django_db
     def test_archive_and_restore(self, setup):
         admin, base = setup["admin"], setup["base"]
         module = Module.objects.create(name="Done work", project=setup["project"], status="completed")

@@ -406,6 +406,7 @@ CELERY_IMPORTS = (
     "plane.bgtasks.release_task",
     # missed deadlines: the daily check, and their emails and Telegram messages
     "plane.bgtasks.deadline_task",
+    "plane.bgtasks.module_status_task",
 )
 if SEED_INSTALLED:
     # the demo-data generator behind seed's create_dummy_data command, and a new workspace's starter content

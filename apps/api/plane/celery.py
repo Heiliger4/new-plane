@@ -83,6 +83,11 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.deadline_task.send_deadline_reports",
         "schedule": crontab(minute=2),  # every hour at :02
     },
+    # a module's status follows its work items (saves keep it current; this catches bulk changes)
+    "sync-module-statuses-every-hour": {
+        "task": "plane.bgtasks.module_status_task.sync_module_statuses",
+        "schedule": crontab(minute=12),  # every hour at :12
+    },
     "check-every-day-to-delete-exporter-history": {
         "task": "plane.bgtasks.exporter_expired_task.delete_old_s3_link",
         "schedule": crontab(hour=3, minute=45),  # UTC 03:45
