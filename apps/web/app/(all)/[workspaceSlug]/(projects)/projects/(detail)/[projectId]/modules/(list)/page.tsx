@@ -41,7 +41,7 @@ function ProjectModulesPage({ params }: Route.ComponentProps) {
   } = useModuleFilter();
   const { allowPermissions } = useUserPermissions();
   // derived values
-  const { status: _status, labels: _labels, ...otherFilters } = currentProjectFilters;
+  const { status: _status, ...otherFilters } = currentProjectFilters;
   const project = getProjectById(projectId);
   const pageTitle = project?.name ? `${project?.name} - Modules` : undefined;
   const canPerformEmptyStateActions = allowPermissions([EUserProjectRoles.ADMIN], EUserPermissionsLevel.PROJECT);
@@ -83,7 +83,7 @@ function ProjectModulesPage({ params }: Route.ComponentProps) {
       <PageHead title={pageTitle} />
       <div className="flex h-full w-full flex-col">
         <ModuleStatusTabs projectId={projectId} />
-        {/* the state and labels show in the tabs and the labels dropdown */}
+        {/* the state shows in the tabs */}
         {(calculateTotalFilters(otherFilters) !== 0 || currentProjectDisplayFilters?.favorites) && (
           <ModuleAppliedFiltersList
             appliedFilters={otherFilters}

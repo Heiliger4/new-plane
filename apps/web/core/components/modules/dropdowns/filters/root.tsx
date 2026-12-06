@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import type { TModuleStatus } from "@plane/propel/icons";
 // plane imports
@@ -6,7 +6,14 @@ import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import type { TModuleDisplayFilters, TModuleFilters } from "@plane/types";
 // components
 import { FilterOption } from "@/components/issues/issue-layouts/filters";
-import { FilterLead, FilterMembers, FilterStartDate, FilterStatus, FilterTargetDate } from "@/components/modules";
+import {
+  FilterLabels,
+  FilterLead,
+  FilterMembers,
+  FilterStartDate,
+  FilterStatus,
+  FilterTargetDate,
+} from "@/components/modules";
 // hooks
 import { usePlatformOS } from "@/hooks/use-platform-os";
 
@@ -32,6 +39,11 @@ export const ModuleFiltersSelection = observer(function ModuleFiltersSelection(p
   const [filtersSearchQuery, setFiltersSearchQuery] = useState("");
   // store
   const { isMobile } = usePlatformOS();
+  // the search box takes the focus when the menu opens (not on phones, where it would pop the keyboard)
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!isMobile) searchRef.current?.focus();
+  }, [isMobile]);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -39,12 +51,12 @@ export const ModuleFiltersSelection = observer(function ModuleFiltersSelection(p
         <div className="flex items-center gap-1.5 rounded-sm border-[0.5px] border-subtle bg-surface-2 px-1.5 py-1 text-11">
           <SearchIcon className="text-placeholder" width={12} height={12} strokeWidth={2} />
           <input
+            ref={searchRef}
             type="text"
             className="w-full bg-surface-2 outline-none placeholder:text-placeholder"
             placeholder="Search"
             value={filtersSearchQuery}
             onChange={(e) => setFiltersSearchQuery(e.target.value)}
-            autoFocus={!isMobile}
           />
           {filtersSearchQuery !== "" && (
             <button type="button" className="grid place-items-center" onClick={() => setFiltersSearchQuery("")}>
@@ -78,6 +90,15 @@ export const ModuleFiltersSelection = observer(function ModuleFiltersSelection(p
             />
           </div>
         )}
+
+        {/* labels */}
+        <div className="py-2">
+          <FilterLabels
+            appliedFilters={filters.labels ?? null}
+            handleUpdate={(val) => handleFiltersUpdate("labels", val)}
+            searchQuery={filtersSearchQuery}
+          />
+        </div>
 
         {/* lead */}
         <div className="py-2">
