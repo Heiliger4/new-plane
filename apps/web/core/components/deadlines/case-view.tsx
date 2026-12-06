@@ -284,7 +284,8 @@ export const DelayCaseDetails = observer(function DelayCaseDetails(props: {
       </dl>
       {delayCase.is_past_due && (
         <p className="flex items-center gap-1.5 text-12 text-danger-primary">
-          <CalendarClock className="size-3.5" /> This step is past its time limit and was escalated.
+          <CalendarClock className="size-3.5" /> This step is past its time limit: the next level up was told, and it
+          still waits for a decision here.
         </p>
       )}
       {delayCase.justification && (

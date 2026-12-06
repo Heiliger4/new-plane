@@ -142,6 +142,14 @@ def case_event(case, event, actor=None, recipients=None):
             f"Overdue step on {item}: the delay case of {case.developer_name} is past its time limit",
             **common,
         )
+        # the people it waits on: still theirs to decide
+        developer_turn = case.status == "awaiting_justification" and case.developer_id
+        send(
+            workspace,
+            [str(case.developer_id)] if developer_turn else case.current_approver_ids or [],
+            f"Reminder: the delay case on {item} is past its time limit and still waits for you",
+            **common,
+        )
 
 
 def deadline_change_requested(change):

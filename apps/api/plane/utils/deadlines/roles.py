@@ -42,6 +42,22 @@ def admin_ids(workspace_id):
     )
 
 
+def admin_role_ids(workspace_id):
+    """
+    The workspace's Admins: members with the Admin role itself, not the roles built on it (Director, C-Suite or a
+    custom role with Admin access). They decide a case when nobody else can, and get it when it escalates past the top
+    of the chain.
+    """
+    admins = _active(
+        workspace_id,
+        WorkspaceMember.objects.filter(workspace_id=workspace_id, role=ADMIN, is_active=True)
+        .filter(models_q(custom_role__isnull=True) | models_q(custom_role__key="admin"))
+        .values_list("member_id", flat=True),
+    )
+    # a workspace where every admin-level member has a named role: they all stand in, so a case never goes to nobody
+    return admins or admin_ids(workspace_id)
+
+
 def is_workspace_admin(workspace_id, user_id):
     return WorkspaceMember.objects.filter(
         workspace_id=workspace_id, member_id=user_id, role=ADMIN, is_active=True

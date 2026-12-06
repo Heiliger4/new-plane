@@ -23,6 +23,7 @@ from plane.db.models import (
     WorkItemDeadline,
     WorkspaceDeadlineSetting,
     WorkspaceMember,
+    WorkspaceRole,
 )
 from plane.utils.deadlines import cases
 from plane.utils.deadlines.detection import check_workspace
@@ -388,18 +389,58 @@ class TestApprovalChain:
 @pytest.mark.contract
 class TestUpkeep:
     @pytest.mark.django_db
-    def test_a_late_step_escalates_once_and_the_next_level_may_decide(self, org):
+    def test_a_late_step_escalates_once_but_stays_with_its_own_approver(self, org, no_background_tasks):
         case = open_case(org)
         cases.submit(case, org["developer"], "Reason", "other", FUTURE)
         DelayCase.objects.filter(pk=case.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        no_background_tasks.reset_mock()
         assert check_workspace(org["setting"])["escalated"] == 1
         assert check_workspace(org["setting"])["escalated"] == 0
         case.refresh_from_db()
-        assert str(org["director"].id) in case.current_approver_ids
-        assert cases.decide(case, org["director"], "approve", "Taking it over") is None
+        # the director is told, the lead reminded; only the lead decides
+        told = {str(call.args[0]) for call in no_background_tasks.call_args_list}
+        assert {str(org["director"].id), str(org["lead"].id)} <= told
+        assert case.current_approver_ids == [str(org["lead"].id)] and case.status == "pending_lead"
+        assert "can't decide" in cases.decide(case, org["director"], "approve", "Taking it over")
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine") is None
+
+    @pytest.mark.django_db
+    def test_past_the_cto_the_admins_are_told_and_the_cto_still_decides(self, org, no_background_tasks):
+        from plane.utils.permissions.access import ensure_roles
+
+        workspace = org["project"].workspace
+        named = {role.key: role for role in ensure_roles(workspace.id)}
+        # admin-level members with a named role: a workspace Director, C-Suite and a custom Manager role
+        manager = WorkspaceRole.objects.create(workspace=workspace, key="manager", name="Manager", base_role=20)
+        others = [person(workspace, key, role=20) for key in ("wsdirector", "csuite", "manager")]
+        for user, role in zip(others, (named["director"], named["ceo"], manager)):
+            WorkspaceMember.objects.filter(workspace=workspace, member=user).update(custom_role=role)
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine")
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["director"], "forward", "CTO should look")
+        DelayCase.objects.filter(pk=case.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        no_background_tasks.reset_mock()
+        assert check_workspace(org["setting"])["escalated"] == 1
         case.refresh_from_db()
-        # the director decided in the lead's place, and as director their approval is final
-        assert case.status == "approved"
+        assert case.status == "pending_cto" and case.current_approver_ids == [str(org["cto"].id)]
+        told = {str(call.args[0]) for call in no_background_tasks.call_args_list}
+        # the Admins are told; not the Directors, C-Suite or Managers
+        assert str(org["admin"].id) in told
+        assert not told & {str(user.id) for user in others}
+
+    @pytest.mark.django_db
+    def test_an_old_escalation_to_everyone_shrinks_on_the_daily_check(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        bystander = person(org["project"].workspace, "bystander", role=20)
+        DelayCase.objects.filter(pk=case.pk).update(
+            escalated_at=timezone.now(),
+            current_approver_ids=[str(org["lead"].id), str(org["director"].id), str(bystander.id)],
+        )
+        check_workspace(org["setting"])
+        case.refresh_from_db()
+        assert case.current_approver_ids == [str(org["lead"].id)]
 
     @pytest.mark.django_db
     def test_the_history_outlives_a_deleted_work_item(self, org):
