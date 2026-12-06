@@ -111,12 +111,29 @@ def _report_lines(items, total):
     rows = []
     for item in items:
         who = "yours" if item.get("mine") else ", ".join(item.get("owners") or []) or "unassigned"
+        leads = item.get("team_leads") or []
+        if leads:
+            who += f" · lead {', '.join(leads)}"
+        if item.get("days_late"):
+            days = item["days_late"]
+            who += f" · {days} day{'s' if days != 1 else ''} late"
         rows.append((item["key"], item["name"], who, item.get("url", "")))
     return rows, max(total - len(items), 0)
 
 
+def _report_table(rows):
+    return "".join(
+        '<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;white-space:nowrap">'
+        f'<a href="{html.escape(link)}" style="color:#9d2a2f;font-weight:600;text-decoration:none">'
+        f"{html.escape(key)}</a></td>"
+        f'<td style="padding:6px 10px;border-bottom:1px solid #eee">{html.escape(name)}</td>'
+        f'<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#6b7280">{html.escape(who)}</td></tr>'
+        for key, name, who, link in rows
+    )
+
+
 @shared_task(bind=True, max_retries=3)
-def send_deadline_report_email(self, receiver_id, title, items, total, url, idle=None):
+def send_deadline_report_email(self, receiver_id, title, items, total, url, idle=None, overdue=None, overdue_count=0):
     from plane.utils.deadlines.notify import user_email
 
     email = user_email(receiver_id)
@@ -127,22 +144,33 @@ def send_deadline_report_email(self, receiver_id, title, items, total, url, idle
         if not host:
             return "no-email-settings"
         rows, more = _report_lines(items, total)
-        text_lines = [title, ""] + [f"- {key} {name} ({who}): {link}" for key, name, who, link in rows]
+        text_lines = [title]
+        if rows:
+            text_lines += ["", "Missed today:"] + [f"- {key} {name} ({who}): {link}" for key, name, who, link in rows]
         if more:
             text_lines.append(f"... and {more} more")
+        overdue = overdue or []
+        late_rows, late_more = _report_lines(overdue, overdue_count or len(overdue))
+        if late_rows:
+            text_lines += ["", "Overdue:"] + [f"- {key} {name} ({who}): {link}" for key, name, who, link in late_rows]
+        if late_more:
+            text_lines.append(f"... and {late_more} more")
         idle = idle or []
         if idle:
             text_lines += ["", "Idle (no open work):"] + [f"- {p['name']}: {p.get('url', '')}" for p in idle]
         body = "\n".join(text_lines) + f"\n\nOpen Eaglelion: {url}"
-        cells = "".join(
-            '<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;white-space:nowrap">'
-            f'<a href="{html.escape(link)}" style="color:#9d2a2f;font-weight:600;text-decoration:none">'
-            f"{html.escape(key)}</a></td>"
-            f'<td style="padding:6px 10px;border-bottom:1px solid #eee">{html.escape(name)}</td>'
-            f'<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#6b7280">{html.escape(who)}</td></tr>'
-            for key, name, who, link in rows
-        )
-        more_html = f'<p style="color:#6b7280">… and {more} more</p>' if more else ""
+        heading = '<p style="font-weight:600;margin-top:14px">{}</p>'
+        more_html = ""
+        if rows:
+            more_html += heading.format("Missed today")
+            more_html += f'<table style="border-collapse:collapse;font-size:13px">{_report_table(rows)}</table>'
+        if more:
+            more_html += f'<p style="color:#6b7280">… and {more} more</p>'
+        if late_rows:
+            more_html += heading.format("Overdue")
+            more_html += f'<table style="border-collapse:collapse;font-size:13px">{_report_table(late_rows)}</table>'
+        if late_more:
+            more_html += f'<p style="color:#6b7280">… and {late_more} more</p>'
         if idle:
             people = ", ".join(
                 f'<a href="{html.escape(p.get("url", ""))}" style="color:#9d2a2f;text-decoration:none">'
@@ -153,10 +181,11 @@ def send_deadline_report_email(self, receiver_id, title, items, total, url, idle
         html_body = (
             '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">'
             f'<p style="font-size:15px;font-weight:600">{html.escape(title)}</p>'
-            f'<table style="border-collapse:collapse;font-size:13px">{cells}</table>{more_html}'
+            f"{more_html}"
             f'<p><a href="{html.escape(url)}" style="color:#9d2a2f">Open Eaglelion</a></p>'
-            '<p style="color:#6b7280;font-size:12px">Sent each evening when work items miss their deadline. Workspace '
-            "admins choose the channels in Workspace settings, Notifications (Daily missed-deadline report).</p></div>"
+            '<p style="color:#6b7280;font-size:12px">Sent each evening with the missed deadlines of the day and '
+            "what is still overdue. Workspace admins choose the channels in Workspace settings, Notifications "
+            "(Daily missed-deadline report).</p></div>"
         )
         connection = get_connection(
             host=host,
@@ -184,18 +213,32 @@ TELEGRAM_REPORT_ITEMS = 20
 
 
 @shared_task(bind=True, max_retries=3)
-def send_deadline_report_telegram(self, receiver_id, title, items, total, url, idle=None):
+def send_deadline_report_telegram(
+    self, receiver_id, title, items, total, url, idle=None, overdue=None, overdue_count=0
+):
     chat_id = connected_chat_id(str(receiver_id))
     if chat_id is None:
         return "not-connected"
     rows, more = _report_lines(items[:TELEGRAM_REPORT_ITEMS], total)
-    lines = ["📋  <b>Daily report: missed deadlines</b>", RULE, html.escape(title), ""]
-    lines += [
-        f"⏰  <b>{html.escape(key)}</b> {html.escape(name[:80])} · <i>{html.escape(who)}</i>"
-        for key, name, who, _ in rows
-    ]
+    lines = ["📋  <b>Deadlines report</b>", RULE, html.escape(title)]
+    if rows:
+        lines += ["", "⏰  <b>Missed today</b>"]
+        lines += [
+            f"<b>{html.escape(key)}</b> {html.escape(name[:80])} · <i>{html.escape(who)}</i>"
+            for key, name, who, _ in rows
+        ]
     if more:
         lines.append(f"… and {more} more")
+    overdue = overdue or []
+    late_rows, late_more = _report_lines(overdue[:TELEGRAM_REPORT_ITEMS], overdue_count or len(overdue))
+    if late_rows:
+        lines += ["", "🔴  <b>Overdue</b>"]
+        lines += [
+            f"<b>{html.escape(key)}</b> {html.escape(name[:80])} · <i>{html.escape(who)}</i>"
+            for key, name, who, _ in late_rows
+        ]
+    if late_more:
+        lines.append(f"… and {late_more} more")
     if idle:
         lines += ["", "💤  <b>Idle (no open work)</b>", ", ".join(html.escape(p["name"]) for p in idle[:30])]
     markup = None

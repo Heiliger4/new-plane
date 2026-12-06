@@ -45,6 +45,12 @@ export type TNotificationDeadlineReportItem = {
   owners: string[];
   /** the receiver is one of them */
   mine: boolean;
+  /** the team leads of its owners in its project */
+  team_leads?: string[];
+  /** its due date */
+  due?: string | null;
+  /** overdue items: days past the due date */
+  days_late?: number;
   url: string;
 };
 
@@ -53,6 +59,9 @@ export type TNotificationDeadlineReport = {
   /** how many work items missed their deadline (the list may be shorter) */
   count: number;
   items: TNotificationDeadlineReportItem[];
+  /** every work item still past its due date (the list may be shorter than overdue_count) */
+  overdue?: TNotificationDeadlineReportItem[];
+  overdue_count?: number;
   /** the receiver's team members with no open work (for team leads and directors) */
   idle?: { member_id: string; name: string; url: string }[];
   idle_count?: number;

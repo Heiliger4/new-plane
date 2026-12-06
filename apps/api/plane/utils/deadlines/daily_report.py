@@ -13,6 +13,9 @@ report a day):
   items or chosen teamspaces' (`DeadlineReportRecipient`).
 A work item belongs to the teamspaces of its assignees, or its creator's when nobody is assigned.
 
+It also lists every work item still overdue (due before that day, not done, not on hold; time on hold moves the due
+date), with how many days late, to the same people. Each work item names its team lead.
+
 The same report tells team leads and directors about their idle people: workspace Members who are in a project but
 have no open work assigned to them (work on hold still counts as work). It goes out on days with no missed deadline
 too, when someone is idle.
@@ -83,6 +86,22 @@ def missed_on(workspace_id, day):
     )
 
 
+def overdue_before(workspace_id, day):
+    """Work items whose due date, moved on by their time on hold, is before `day` and that are still open."""
+    from .history import overdue
+
+    candidates = (
+        Issue.issue_objects.filter(workspace_id=workspace_id, target_date__lt=day)
+        .exclude(state__group__in=CLOSED_GROUPS)
+        .exclude(state__system_key__in=ON_HOLD_KEYS)
+        .exclude(project__status="on_hold")
+        .filter(project__archived_at__isnull=True)
+        .select_related("project", "state")
+        .order_by("target_date", "project__identifier", "sequence_id")
+    )
+    return [issue for issue in candidates if overdue(issue, today=day)]
+
+
 def _members(workspace_id, user_ids):
     return {
         str(user_id)
@@ -139,7 +158,10 @@ def _extra_recipients(workspace_id):
 
 
 def recipients(workspace_id, issues):
-    """{user id: [(issue, owner names, whether it is theirs)]} for a day's missed work items, one row per work item."""
+    """
+    {user id: [(issue, owner names, whether it is theirs, team lead names)]} for a list of work items, one row per
+    work item.
+    """
     team_people, subscribed, without_own = _extra_recipients(workspace_id)
     active = _members(workspace_id, list(subscribed))
     teams_of = defaultdict(set)
@@ -151,10 +173,14 @@ def recipients(workspace_id, issues):
         owners = owners_of(workspace_id, issue)
         names = sorted(roles.display_name(user) for user in User.objects.filter(id__in=owners))
         concerned = {owner: True for owner in owners}
+        lead_ids = set()
         for owner in owners:
-            for step_ids in roles.chain_holders(workspace_id, issue.project_id, owner).values():
+            holders = roles.chain_holders(workspace_id, issue.project_id, owner)
+            lead_ids.update(str(user_id) for user_id in holders["team_lead"] if str(user_id) not in owners)
+            for step_ids in holders.values():
                 for user_id in step_ids:
                     concerned.setdefault(str(user_id), False)
+        leads = sorted(roles.display_name(user) for user in User.objects.filter(id__in=lead_ids))
         # the usual report, for those who still get it
         concerned = {user_id: mine for user_id, mine in concerned.items() if user_id not in without_own}
         # the teamspaces' reports admins send further
@@ -163,7 +189,7 @@ def recipients(workspace_id, issues):
             if user_id in active and (teams is None or teams & issue_teams):
                 concerned.setdefault(user_id, user_id in owners)
         for user_id, mine in concerned.items():
-            report[user_id].append((issue, names, mine))
+            report[user_id].append((issue, names, mine, leads))
     return report
 
 
@@ -224,8 +250,9 @@ def idle_recipients(workspace):
     return {receiver: sorted(rows.values(), key=lambda r: r["name"].lower()) for receiver, rows in report.items()}
 
 
-def _item(workspace, issue, names, mine):
+def _item(workspace, issue, names, mine, leads, day=None):
     key = f"{issue.project.identifier}-{issue.sequence_id}"
+    due = issue.target_date
     return {
         "id": str(issue.id),
         "project_id": str(issue.project_id),
@@ -235,18 +262,24 @@ def _item(workspace, issue, names, mine):
         "name": issue.name,
         "owners": names,
         "mine": mine,
+        "team_leads": leads,
+        "due": due.isoformat() if due else None,
+        # overdue items: how many days past the due date
+        "days_late": (day - due).days if day and due else 0,
         "url": app_url(f"{workspace.slug}/browse/{key}/"),
     }
 
 
-def title_for(count, day, idle_count=0):
+def title_for(count, day, idle_count=0, overdue_count=0):
+    """The subject: the day, then what is in it, like "Deadlines report · 05 Dec 2026 · 2 missed today · 9 overdue"."""
     parts = []
     if count:
-        items = "work item" if count == 1 else "work items"
-        parts.append(f"{count} {items} missed {'its' if count == 1 else 'their'} deadline today")
+        parts.append(f"{count} missed today")
+    if overdue_count:
+        parts.append(f"{overdue_count} overdue")
     if idle_count:
-        parts.append(f"{idle_count} {'person' if idle_count == 1 else 'people'} idle")
-    return f"Daily report: {' · '.join(parts)} ({day:%d %b %Y})"
+        parts.append(f"{idle_count} idle")
+    return " · ".join([f"Deadlines report · {day:%d %b %Y}", *parts])
 
 
 def send_report(workspace, day, issues=None):
@@ -257,21 +290,26 @@ def send_report(workspace, day, issues=None):
     if not channels:
         return 0
     issues = list(issues if issues is not None else missed_on(workspace.id, day))
+    late = overdue_before(workspace.id, day)
     idle_by_receiver = idle_recipients(workspace)
-    if not issues and not idle_by_receiver:
+    if not issues and not late and not idle_by_receiver:
         return 0
     from plane.bgtasks.deadline_task import send_deadline_report_email, send_deadline_report_telegram
 
     url = app_url(f"{workspace.slug}/notifications")
     sent = 0
     missed = recipients(workspace.id, issues) if issues else {}
-    for receiver_id in sorted(set(missed) | set(idle_by_receiver)):
+    overdue_by_receiver = recipients(workspace.id, late) if late else {}
+    for receiver_id in sorted(set(missed) | set(overdue_by_receiver) | set(idle_by_receiver)):
         rows = missed.get(receiver_id, [])
         idle = idle_by_receiver.get(receiver_id, [])
         # their own first, then their people's
         rows.sort(key=lambda row: (not row[2], row[0].project.identifier, row[0].sequence_id))
-        items = [_item(workspace, issue, names, mine) for issue, names, mine in rows]
-        title = title_for(len(items), day, len(idle))
+        items = [_item(workspace, *row) for row in rows]
+        # the longest overdue first
+        late_rows = sorted(overdue_by_receiver.get(receiver_id, []), key=lambda row: row[0].target_date)
+        late_items = [_item(workspace, *row, day=day) for row in late_rows]
+        title = title_for(len(items), day, len(idle), len(late_items))
         try:
             if "in_app" in channels:
                 Notification.objects.create(
@@ -287,6 +325,9 @@ def send_report(workspace, day, issues=None):
                             "date": day.isoformat(),
                             "count": len(items),
                             "items": items[:MAX_ITEMS],
+                            # every work item still past its due date, with its team lead
+                            "overdue": late_items[:MAX_ITEMS],
+                            "overdue_count": len(late_items),
                             # their team's people with no open work
                             "idle": idle[:MAX_ITEMS],
                             "idle_count": len(idle),
@@ -295,11 +336,25 @@ def send_report(workspace, day, issues=None):
                 )
             if "email" in channels:
                 send_deadline_report_email.delay(
-                    receiver_id, title, items[:MAX_ITEMS], len(items), url, idle=idle[:MAX_ITEMS]
+                    receiver_id,
+                    title,
+                    items[:MAX_ITEMS],
+                    len(items),
+                    url,
+                    idle=idle[:MAX_ITEMS],
+                    overdue=late_items[:MAX_ITEMS],
+                    overdue_count=len(late_items),
                 )
             if "telegram" in channels:
                 send_deadline_report_telegram.delay(
-                    receiver_id, title, items[:MAX_ITEMS], len(items), url, idle=idle[:MAX_ITEMS]
+                    receiver_id,
+                    title,
+                    items[:MAX_ITEMS],
+                    len(items),
+                    url,
+                    idle=idle[:MAX_ITEMS],
+                    overdue=late_items[:MAX_ITEMS],
+                    overdue_count=len(late_items),
                 )
             sent += 1
         except Exception:  # noqa: BLE001 - one person's report can't stop everyone else's
