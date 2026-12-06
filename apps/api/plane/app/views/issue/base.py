@@ -28,6 +28,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_can_see, guest_visible_q
 from plane.app.permissions import ROLE, allow_permission
 from plane.utils.permissions.work_items import (
     can_create_work_items,
@@ -111,7 +112,7 @@ class IssueListEndpoint(BaseAPIView):
             is_active=True,
             project__guest_view_all_features=False,
         ).exists():
-            queryset = queryset.filter(created_by=request.user)
+            queryset = queryset.filter(guest_visible_q(request.user))
 
         # Apply filtering from filterset
         queryset = self.filter_queryset(queryset)
@@ -328,8 +329,8 @@ class IssueViewSet(BaseViewSet):
             ).exists()
             and not project.guest_view_all_features
         ):
-            issue_queryset = issue_queryset.filter(created_by=request.user)
-            filtered_issue_queryset = filtered_issue_queryset.filter(created_by=request.user)
+            issue_queryset = issue_queryset.filter(guest_visible_q(request.user))
+            filtered_issue_queryset = filtered_issue_queryset.filter(guest_visible_q(request.user))
 
         if group_by:
             if sub_group_by:
@@ -624,7 +625,7 @@ class IssueViewSet(BaseViewSet):
                 is_active=True,
             ).exists()
             and not project.guest_view_all_features
-            and not issue.created_by == request.user
+            and not guest_can_see(request.user, issue)
         ):
             return Response(
                 {"error": "You are not allowed to view this issue"},
@@ -966,8 +967,8 @@ class IssuePaginatedViewSet(BaseViewSet):
             is_active=True,
         )
         if project_member.exists() and not project.guest_view_all_features:
-            base_queryset = base_queryset.filter(created_by=request.user)
-            queryset = queryset.filter(created_by=request.user)
+            base_queryset = base_queryset.filter(guest_visible_q(request.user))
+            queryset = queryset.filter(guest_visible_q(request.user))
 
         # filtering issues by greater then updated_at given by the user
         if updated_at:
@@ -1099,8 +1100,8 @@ class IssueDetailEndpoint(BaseAPIView):
                     project__project_projectmember__is_active=True,
                     project__project_projectmember__role=ROLE.GUEST.value,
                     project__guest_view_all_features=False,
-                    created_by=self.request.user,
                 )
+                & guest_visible_q(self.request.user)
             )
             .values("id")
         )
@@ -1406,7 +1407,7 @@ class IssueDetailIdentifierEndpoint(BaseAPIView):
                 is_active=True,
             ).exists()
             and not project.guest_view_all_features
-            and not issue.created_by == request.user
+            and not guest_can_see(request.user, issue)
         ):
             return Response(
                 {"error": "You are not allowed to view this issue"},

@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404
 
 # Third party imports
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from plane.space.permissions import can_open_project
 from rest_framework.response import Response
 
 # Module imports
@@ -264,13 +264,15 @@ def public_team_page(token):
 
 
 class PublicTeamPageEndpoint(BaseAPIView):
-    """Read-only view of a page published through a public link. No Eaglelion account required."""
-
-    permission_classes = [AllowAny]
-    authentication_classes = []
+    """Read-only view of a page published through a link.
+    Only for someone logged in who is a member or guest of its project."""
 
     def get(self, request, token):
         page = public_team_page(token)
+        if not can_open_project(request.user, page.project_id, page.workspace_id):
+            return Response(
+                {"error": "You need to be invited to this project to open this page."}, status=status.HTTP_403_FORBIDDEN
+            )
         return Response(
             {
                 "name": page.name,
@@ -286,11 +288,13 @@ class PublicTeamPageEndpoint(BaseAPIView):
 
 
 class PublicTeamPageAssetEndpoint(BaseAPIView):
-    """An image of a teamspace page published through a public link (only the page's own images). No account needed."""
-
-    permission_classes = [AllowAny]
-    authentication_classes = []
+    """An image of a teamspace page published through a link (only the page's own images).
+    Only for members and guests of its project."""
 
     def get(self, request, token, asset_id):
         page = public_team_page(token)
+        if not can_open_project(request.user, page.project_id, page.workspace_id):
+            return Response(
+                {"error": "You need to be invited to this project to open this page."}, status=status.HTTP_403_FORBIDDEN
+            )
         return public_page_asset_response(request, page.workspace_id, page.description_html, asset_id)

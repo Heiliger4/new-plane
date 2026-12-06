@@ -3,6 +3,7 @@ import { redirect } from "react-router";
 import { SitesProjectPublishService } from "@plane/services";
 import type { TProjectPublishSettings } from "@plane/types";
 // components
+import { BoardAccessGate } from "@/components/account/board-access-gate";
 import { LogoSpinner } from "@/components/common/logo-spinner";
 import type { Route } from "./+types/page";
 
@@ -25,7 +26,10 @@ export const clientLoader = async ({ params, request }: Route.ClientLoaderArgs) 
 
   try {
     response = await publishService.retrieveSettingsByProjectId(workspaceSlug, projectId);
-  } catch {
+  } catch (error) {
+    // published boards need a login and an invitation to the project
+    const status = (error as { status?: number } | undefined)?.status;
+    if (status === 401 || status === 403) return { denied: true, path: url.pathname + url.search };
     throw redirect("/404");
   }
 
@@ -42,7 +46,8 @@ export const clientLoader = async ({ params, request }: Route.ClientLoaderArgs) 
   }
 };
 
-export default function IssuesPage() {
+export default function IssuesPage({ loaderData }: Route.ComponentProps) {
+  if (loaderData?.denied) return <BoardAccessGate path={loaderData.path} />;
   return (
     <div className="flex h-screen min-h-[500px] w-full items-center justify-center">
       <LogoSpinner />

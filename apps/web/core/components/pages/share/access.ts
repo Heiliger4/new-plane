@@ -7,7 +7,7 @@ const PROJECT_PAGE_DESCRIPTIONS: Record<TProjectPageShareLevel, string> = {
   private: "Only you can see this page.",
   specific_users: "Only you and the people you pick can see it.",
   project: "Everyone in the project can see it.",
-  public: "Everyone in the project, plus anyone with the link can read it without a Eaglelion account.",
+  public: "Everyone in the project, plus its invited guests with the link. They log in to read it.",
 };
 
 /** Same tiers and icons as teamspace pages, without the teamspace tier. */

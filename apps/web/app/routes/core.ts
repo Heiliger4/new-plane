@@ -39,7 +39,7 @@ export const coreRoutes: RouteConfigEntry[] = [
   // Invitations
   layout("./(all)/invitations/layout.tsx", [route("invitations", "./(all)/invitations/page.tsx")]),
 
-  // Public teamspace page shared through a link (no account required)
+  // Teamspace and project pages shared through a link (login and project membership required)
   layout("./(all)/team-pages/layout.tsx", [route("team-pages/:token", "./(all)/team-pages/[token]/page.tsx")]),
   layout("./(all)/shared-pages/layout.tsx", [route("shared-pages/:token", "./(all)/shared-pages/[token]/page.tsx")]),
 

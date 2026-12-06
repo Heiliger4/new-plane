@@ -17,7 +17,7 @@ const PAGE_ACCESS_LABELS: Record<string, string> = {
   teamspace: "teamspace members",
   project: "the whole project",
   specific_users: "specific people",
-  public: "anyone with the link",
+  public: "project members and guests with the link",
 };
 
 export const ProjectTeamspaceActivity = observer(function ProjectTeamspaceActivity(props: Props) {

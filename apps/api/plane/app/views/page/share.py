@@ -20,7 +20,7 @@ from django.shortcuts import get_object_or_404
 
 # Third party imports
 from rest_framework import serializers, status
-from rest_framework.permissions import AllowAny
+from plane.space.permissions import can_open_project
 from rest_framework.response import Response
 
 # Module imports
@@ -227,16 +227,19 @@ def public_project_page(token):
     )
 
 
-class PublicProjectPageEndpoint(BaseAPIView):
-    """Read-only view of a project page published through a public link. No account required."""
+NOT_INVITED = "You need to be invited to this project to open this page."
 
-    permission_classes = [AllowAny]
-    authentication_classes = []
+
+class PublicProjectPageEndpoint(BaseAPIView):
+    """Read-only view of a project page published through a link.
+    Only for someone logged in who is a member or guest of its project."""
 
     def get(self, request, token):
         page = public_project_page(token)
         if page is None:
             return Response({"error": "Page not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_open_project(request.user, page.projects.values_list("id", flat=True).first(), page.workspace_id):
+            return Response({"error": NOT_INVITED}, status=status.HTTP_403_FORBIDDEN)
         project = page.projects.filter(archived_at__isnull=True).first()
         return Response(
             {
@@ -252,13 +255,13 @@ class PublicProjectPageEndpoint(BaseAPIView):
 
 
 class PublicProjectPageAssetEndpoint(BaseAPIView):
-    """An image of a project page published through a public link (only the page's own images). No account required."""
-
-    permission_classes = [AllowAny]
-    authentication_classes = []
+    """An image of a project page published through a link (only the page's own images).
+    Only for someone logged in who is a member or guest of its project."""
 
     def get(self, request, token, asset_id):
         page = public_project_page(token)
         if page is None:
             return Response({"error": "Page not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_open_project(request.user, page.projects.values_list("id", flat=True).first(), page.workspace_id):
+            return Response({"error": NOT_INVITED}, status=status.HTTP_403_FORBIDDEN)
         return public_page_asset_response(request, page.workspace_id, page.description_html, asset_id)

@@ -116,6 +116,13 @@ class TestProjectPageSharing:
         assert token
         assert owner.patch(url, {"access_level": "public"}, format="json").data["secret_token"] == token
 
+        # the link only opens for someone logged in who is invited to the project
+        assert api_client.get(f"/api/public/pages/{token}/").status_code == status.HTTP_401_UNAUTHORIZED
+        stranger = User.objects.create(email=f"s-{uuid.uuid4().hex[:6]}@other.com", username=uuid.uuid4().hex)
+        refused = client_for(stranger).get(f"/api/public/pages/{token}/")
+        assert refused.status_code == status.HTTP_403_FORBIDDEN
+        api_client = client_for(setup["outsider"])
+
         public = api_client.get(f"/api/public/pages/{token}/")
         assert public.status_code == status.HTTP_200_OK
         assert public.data["name"] == "Plan"
@@ -148,6 +155,8 @@ class TestProjectPageSharing:
         token = owner.patch(
             share_url(workspace, setup["project"], page), {"access_level": "public"}, format="json"
         ).data["secret_token"]
+        assert api_client.get(f"/api/public/pages/{token}/assets/{shown.id}/").status_code == 401
+        api_client = client_for(setup["outsider"])
 
         with mock.patch(
             "plane.utils.public_page_assets.S3Storage.generate_presigned_url", return_value="https://files.test/shown"

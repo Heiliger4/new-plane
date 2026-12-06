@@ -1,5 +1,7 @@
 from django.urls import path
 
+from plane.app.views.issue.guest_share import WorkItemGuestShareEndpoint
+
 from plane.app.views import (
     BulkCreateIssueLabelsEndpoint,
     BulkDeleteIssuesEndpoint,
@@ -30,6 +32,16 @@ from plane.app.views import (
 )
 
 urlpatterns = [
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/guest-shares/",
+        WorkItemGuestShareEndpoint.as_view(),
+        name="work-item-guest-shares",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/guest-shares/<uuid:guest_id>/",
+        WorkItemGuestShareEndpoint.as_view(),
+        name="work-item-guest-share",
+    ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/issues/list/",
         IssueListEndpoint.as_view(),

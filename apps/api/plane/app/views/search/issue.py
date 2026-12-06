@@ -6,6 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_visible_q
 from .base import BaseAPIView
 from plane.db.models import Issue, ProjectMember, IssueRelation
 from plane.utils.issue_search import search_issues
@@ -137,7 +138,7 @@ class IssueSearchEndpoint(BaseAPIView):
         if ProjectMember.objects.filter(
             project_id=project_id, member=self.request.user, is_active=True, role=5
         ).exists():
-            issues = issues.filter(created_by=self.request.user)
+            issues = issues.filter(guest_visible_q(self.request.user))
 
         return Response(
             issues.values(

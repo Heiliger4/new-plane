@@ -16,6 +16,7 @@ import { CommentReactions } from "../comment-reaction";
 import { CommentCardEditForm } from "./edit-form";
 import { EmojiReactionButton, EmojiReactionPicker } from "@plane/propel/emoji-reaction";
 import { Avatar, Tooltip } from "@plane/ui";
+import { GuestBadge, useIsProjectGuest } from "@/components/guests/guest-badge";
 import { useMember } from "@/hooks/store/use-member";
 
 export type TCommentCardDisplayProps = {
@@ -61,6 +62,8 @@ export const CommentCardDisplay = observer(function CommentCardDisplay(props: TC
     ? comment?.actor_detail?.first_name + `Bot`
     : (userDetails?.display_name ?? comment?.actor_detail?.display_name);
   const avatarUrl = userDetails?.avatar_url ?? comment?.actor_detail?.avatar_url;
+  // comments from outside the company stand out
+  const { isGuest } = useIsProjectGuest(comment?.actor, projectId);
 
   const userReactions = activityOperations.userReactions(comment.id);
 
@@ -100,7 +103,10 @@ export const CommentCardDisplay = observer(function CommentCardDisplay(props: TC
   const shouldRenderReactions = hasReactions && !disabled;
 
   return (
-    <div id={commentBlockId} className="relative flex flex-col gap-2">
+    <div
+      id={commentBlockId}
+      className={cn("relative flex flex-col gap-2", isGuest && "rounded-md border-l-2 border-warning-strong pl-2")}
+    >
       {showAccessSpecifier && (
         <div className="absolute top-2.5 right-2.5 z-[1] text-tertiary">
           {comment.access === EIssueCommentAccessSpecifier.INTERNAL ? (
@@ -114,6 +120,7 @@ export const CommentCardDisplay = observer(function CommentCardDisplay(props: TC
         <Avatar size="sm" name={displayName} src={getFileURL(avatarUrl)} className="shrink-0" />
         <div className="flex flex-1 flex-wrap items-center gap-1">
           <div className="text-caption-sm-medium">{displayName}</div>
+          <GuestBadge userId={comment?.actor} projectId={projectId} />
           <div className="text-caption-sm-regular text-tertiary">
             commented{" "}
             <Tooltip

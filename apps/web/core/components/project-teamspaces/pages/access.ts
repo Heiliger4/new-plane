@@ -30,7 +30,7 @@ export const TEAM_PAGE_ACCESS_OPTIONS: {
   {
     key: "public",
     label: "Public link",
-    description: "Anyone with the link can read it, without a Eaglelion account.",
+    description: "Project members and invited guests with the link can read it after logging in.",
     icon: Globe2,
   },
 ];

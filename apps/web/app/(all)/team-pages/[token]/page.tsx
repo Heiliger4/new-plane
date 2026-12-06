@@ -23,6 +23,7 @@ function PublicTeamPage({ params }: Route.ComponentProps) {
       page={page}
       breadcrumbs={[page?.workspace_name, page?.project_name, page?.team_name]}
       hasError={!!error}
+      errorMessage={(error as { error?: string } | undefined)?.error}
     />
   );
 }

@@ -1,5 +1,4 @@
 # third party
-from rest_framework.permissions import AllowAny
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -7,10 +6,11 @@ from plane.db.models import DeployBoard, Project
 
 from .base import BaseAPIView
 from plane.space.serializer.project import ProjectLiteSerializer
+from plane.space.permissions import PublishedBoardAccess
 
 
 class ProjectMetaDataEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor):
         try:

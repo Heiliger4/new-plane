@@ -37,8 +37,11 @@ import { useProjectState } from "@/hooks/store/use-project-state";
 // components
 import { IssueParentSelectRoot } from "@/components/issues/parent-select-root";
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
+import { WorkItemGuestShare } from "@/components/guests/work-item-guest-share";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
-import { Rocket } from "lucide-react";
+import { Rocket, UserCheck } from "lucide-react";
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
+import { useUserPermissions } from "@/hooks/store/user";
 import { IssueTimeTrackingCard } from "@/components/performance/issue-detail/issue-time-tracking-card";
 import { IssueCycleSelect } from "./cycle-select";
 import { IssueLabel } from "./label";
@@ -69,6 +72,14 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug);
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
+  // members and admins share work items with guests; guests don't see who else it's shared with
+  const { allowPermissions } = useUserPermissions();
+  const canSeeGuests = allowPermissions(
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    EUserPermissionsLevel.PROJECT,
+    workspaceSlug,
+    projectId
+  );
   const cannotAdminEdit = !isEditable || !isProjectAdmin;
   // each property follows its own box on the teamspace's Permissions page (their own work items or others');
   // project admins set dates, the estimate and the priority whatever their teamspace allows
@@ -305,6 +316,18 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                 disabled={!canChange("labels")}
               />
             </SidebarPropertyListItem>
+
+            {/* people from outside the company see only the work items they created or that are shared with them */}
+            {canSeeGuests && (
+              <SidebarPropertyListItem icon={UserCheck} label="Guests">
+                <WorkItemGuestShare
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
+                  issueId={issueId}
+                  disabled={!isEditable}
+                />
+              </SidebarPropertyListItem>
+            )}
           </div>
           <IssueTimeTrackingCard
             workspaceSlug={workspaceSlug}

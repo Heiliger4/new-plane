@@ -161,3 +161,4 @@ from .deadline import (
     DelayDecisionKind,
     OPEN_CASE_STATUSES,
 )
+from .guest_share import WorkItemGuestShare

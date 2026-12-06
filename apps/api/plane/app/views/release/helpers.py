@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_visible_q
 from plane.db.models import Issue, Project, ProjectMember, ProjectRelease, ProjectReleaseIssue, ProjectReleaseLabel
 from plane.db.models.project import ROLE
 from plane.db.models.state import StateGroup
@@ -60,7 +61,7 @@ def scope_issue_queryset(release, user=None):
         issue_releases__deleted_at__isnull=True,
     ).distinct()
     if user is not None and is_project_guest(user, release.project_id) and not release.project.guest_view_all_features:
-        queryset = queryset.filter(created_by=user)
+        queryset = queryset.filter(guest_visible_q(user))
     return queryset
 
 

@@ -151,7 +151,9 @@ class TestPublicBoardVotes:
         quiet = Issue.objects.create(name="Nobody voted", project=project, state=todo)
         voted = Issue.objects.create(name="Someone voted", project=project, state=todo)
         IssueVote.objects.create(issue=voted, actor=create_user, vote=1, project=project, workspace=project.workspace)
+        ProjectMember.objects.get_or_create(project=project, member=create_user, defaults={"role": 20})
         visitor = APIClient()
+        visitor.force_authenticate(user=create_user)
 
         listed = visitor.get(f"/api/public/anchor/{board.anchor}/issues/")
         assert listed.status_code == 200, listed.data
@@ -189,7 +191,9 @@ class TestPublicBoardComments:
         )
         todo = State.objects.create(name="Todo", group="unstarted", project=project, default=True)
         issue = Issue.objects.create(name="Commented", project=project, state=todo)
+        ProjectMember.objects.get_or_create(project=project, member=create_user, defaults={"role": 20})
         visitor = APIClient()
+        visitor.force_authenticate(user=create_user)
         visitor.force_authenticate(user=create_user)
         mention = f'<mention-component entity_name="user_mention" entity_identifier="{create_user.id}">'
         body = {"comment_html": f"<p>{mention}</mention-component></p>"}

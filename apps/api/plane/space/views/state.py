@@ -3,16 +3,16 @@ from django.db.models import Q
 
 # Third Party imports
 from rest_framework import status
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 # Module imports
 from .base import BaseAPIView
 from plane.db.models import DeployBoard, State
+from plane.space.permissions import PublishedBoardAccess
 
 
 class ProjectStatesEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor):
         deploy_board = DeployBoard.objects.filter(anchor=anchor).first()

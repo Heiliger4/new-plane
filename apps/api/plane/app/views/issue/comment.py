@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework import status
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_can_see
 from .. import BaseViewSet
 from plane.app.serializers import IssueCommentSerializer, CommentReactionSerializer
 from plane.app.permissions import allow_permission, ROLE
@@ -69,7 +70,7 @@ class IssueCommentViewSet(BaseViewSet):
                 is_active=True,
             ).exists()
             and not project.guest_view_all_features
-            and not issue.created_by == request.user
+            and not guest_can_see(request.user, issue)
         ):
             return Response(
                 {"error": "You are not allowed to comment on the issue"},

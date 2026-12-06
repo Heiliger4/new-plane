@@ -28,6 +28,7 @@ from rest_framework.response import Response
 from plane.app.permissions import WorkspaceEntityPermission, WorkspaceViewerPermission
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_visible_q
 from plane.app.serializers import (
     IssueActivitySerializer,
     ProjectMemberSerializer,
@@ -70,7 +71,10 @@ def visible_issue_ids(user, slug):
         .filter(
             Q(project__project_projectmember__role__gt=5)
             | Q(project__project_projectmember__role=5, project__guest_view_all_features=True)
-            | Q(project__project_projectmember__role=5, project__guest_view_all_features=False, created_by=user),
+            | (
+                Q(project__project_projectmember__role=5, project__guest_view_all_features=False)
+                & guest_visible_q(user)
+            ),
             project__project_projectmember__member=user,
             project__project_projectmember__is_active=True,
         )

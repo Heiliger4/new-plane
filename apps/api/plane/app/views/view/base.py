@@ -19,6 +19,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_visible_q
 from plane.app.permissions import allow_permission, ROLE
 from plane.app.serializers import IssueViewSerializer, ViewIssueListSerializer
 from plane.db.models import (
@@ -153,10 +154,12 @@ class WorkspaceViewIssuesViewSet(BaseViewSet):
                 project__project_projectmember__role=5,
                 project__guest_view_all_features=True,
             )
-            | Q(
-                project__project_projectmember__role=5,
-                project__guest_view_all_features=False,
-                created_by=self.request.user,
+            | (
+                Q(
+                    project__project_projectmember__role=5,
+                    project__guest_view_all_features=False,
+                )
+                & guest_visible_q(self.request.user)
             )
             |
             # For other roles (role > 5), show all issues

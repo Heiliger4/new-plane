@@ -26,6 +26,7 @@ export default function PublicProjectPage({ params }: Route.ComponentProps) {
       page={page}
       breadcrumbs={[page?.workspace_name, page?.project_name]}
       hasError={!!error}
+      errorMessage={(error as { error?: string } | undefined)?.error}
     />
   );
 }

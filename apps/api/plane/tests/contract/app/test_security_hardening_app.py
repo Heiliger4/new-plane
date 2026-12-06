@@ -446,8 +446,12 @@ def published(workspace, create_user):
 class TestAccessControlFixes:
     @pytest.mark.django_db
     def test_visitors_cannot_delete_or_change_files_they_didnt_upload(self, published):
-        stranger = client_for(make_user("visitor"))
         url = f"/api/public/assets/v2/anchor/{published['board'].anchor}/{published['asset'].pk}/"
+        assert client_for(make_user("outsider")).delete(url).status_code == 403  # not invited to the project
+        # an invited guest still can't touch a file someone else uploaded
+        visitor = make_user("visitor")
+        ProjectMember.objects.create(project=published["project"], member=visitor, role=5, is_active=True)
+        stranger = client_for(visitor)
         assert stranger.delete(url).status_code == 404
         assert stranger.patch(url, {"attributes": {"name": "pwned"}}, format="json").status_code == 404
         restore = f"/api/public/assets/v2/anchor/{published['board'].anchor}/restore/{published['asset'].pk}/"
