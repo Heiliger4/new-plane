@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ListChecks, Rocket, Users, Zap } from "lucide-react";
+import { ListChecks, Rocket, Users, Workflow, Zap } from "lucide-react";
 // plane imports
 import type { ISvgIcons } from "@plane/propel/icons";
 import {
@@ -29,6 +29,7 @@ export const PROJECT_SETTINGS_ICONS: Record<TProjectSettingsTabs, LucideIcon | R
   features_releases: Rocket,
   features_plan: ListChecks,
   states: StatePropertyIcon,
+  workflows: Workflow,
   labels: LabelPropertyIcon,
   estimates: EstimatePropertyIcon,
   automations: Zap,

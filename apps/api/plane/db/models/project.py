@@ -108,6 +108,8 @@ class Project(BaseModel):
     release_view = models.BooleanField(default=False)
     # the project plan: phases of deliverables and its weekly status updates
     plan_view = models.BooleanField(default=False)
+    # the workflow: feature steps done by teamspaces, team labels for states, and sending work back
+    workflow_view = models.BooleanField(default=False, db_default=False)
     # The order of the state groups (keys of StateGroup, triage left out) in this project's states settings and in
     # its work items grouped by state; empty means the standard order
     state_group_order = models.JSONField(default=list, blank=True)

@@ -45,6 +45,7 @@ export type TProjectSettingsTabs =
   | "features_releases"
   | "features_plan"
   | "states"
+  | "workflows"
   | "labels"
   | "estimates"
   | "automations";

@@ -13,6 +13,7 @@ import usePeekOverviewOutsideClickDetector from "@/hooks/use-peek-overview-outsi
 // local imports
 import type { TIssueOperations } from "../issue-detail";
 import { WorkItemDeadlinePanel } from "@/components/deadlines/work-item-deadline";
+import { WorkItemWorkflowPanel } from "@/components/project-workflow/work-item-panel";
 import { IssueActivity } from "../issue-detail/issue-activity";
 import { IssueDetailWidgets } from "../issue-detail-widgets";
 import { IssuePeekOverviewError } from "./error";
@@ -184,6 +185,13 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
 
                     <WorkItemDeadlinePanel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
+                    <WorkItemWorkflowPanel
+                      workspaceSlug={workspaceSlug}
+                      projectId={projectId}
+                      issueId={issueId}
+                      disabled={disabled || is_archived}
+                    />
+
                     <div className="py-2">
                       <IssueDetailWidgets
                         workspaceSlug={workspaceSlug}
@@ -226,6 +234,13 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                         />
 
                         <WorkItemDeadlinePanel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+
+                        <WorkItemWorkflowPanel
+                          workspaceSlug={workspaceSlug}
+                          projectId={projectId}
+                          issueId={issueId}
+                          disabled={disabled || is_archived}
+                        />
 
                         <div className="py-2">
                           <IssueDetailWidgets
