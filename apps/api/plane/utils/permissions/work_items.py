@@ -29,6 +29,11 @@ PERMISSION_KEYS = (
     "move_others",
     "delete_own",
     "delete_others",
+    # importing from Excel: new work items (into the Backlog), and updates to their own / others' work items. Off
+    # unless a teamspace turns them on; each update still needs the edit boxes of the fields it changes.
+    "import_create",
+    "import_edit_own",
+    "import_edit_others",
 )
 # Viewing can't be switched off yet: hiding work items would mean filtering every list, board, search and dashboard
 ALWAYS_ON = ("view_own", "view_others")
@@ -102,6 +107,8 @@ PROJECT_ADMIN_FIELDS = {"start_date", "start_time", "target_date", "target_time"
 IDENTITY_FIELDS = {"id", "project_id"}
 
 CREATE_DENIED = "Your teamspace can't create work items. Ask an admin to allow it in Settings > Teamspaces."
+IMPORT_CREATE_DENIED = "Your teamspace can't import new work items. Ask an admin to allow it in Settings > Teamspaces."
+IMPORT_EDIT_DENIED = "Your teamspace can't update this work item by import. Ask an admin in Settings > Teamspaces."
 PROJECT_ADMIN_DENIED = "Only project admins can change a work item's modules or releases."
 EDIT_DENIED = "Your teamspace can only move work items (change their state, assignees or order), not edit them."
 EDIT_OTHERS_DENIED = "Your teamspace can't edit work items created by others. Ask an admin in Settings > Teamspaces."

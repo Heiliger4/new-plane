@@ -511,6 +511,9 @@
       },
       "announcement": {
         "title": "Oznámení"
+      },
+      "qa": {
+        "title": "Issue tracker"
       }
     },
     "empty_state": {

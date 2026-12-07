@@ -30,6 +30,8 @@ export interface IPartialProject {
   inbox_view: boolean;
   teamspace_view?: boolean;
   release_view?: boolean;
+  /** QA testing: test cases, test runs and defects in Project → QA */
+  qa_view?: boolean;
   /** the order of the state groups in this project (settings and work items grouped by state); empty is the standard order */
   state_group_order?: TStateGroups[];
   guest_view_all_features?: boolean;

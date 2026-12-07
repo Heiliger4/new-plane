@@ -351,6 +351,13 @@
         "toggle_title": "Activer les pages",
         "toggle_description": "Les membres du projet pourront créer et modifier des pages."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Versions",
         "short_title": "Versions",

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Rocket } from "lucide-react";
+import { ClipboardCheck, Rocket } from "lucide-react";
 import { observer } from "mobx-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
@@ -12,6 +12,7 @@ import { AlertModalCore } from "@plane/ui";
 import { SettingsBoxedControlItem } from "@/components/settings/boxed-control-item";
 import { SettingsHeading } from "@/components/settings/heading";
 // hooks
+import { useQaTrackers } from "@/components/qa/workspace-settings";
 import { useProject } from "@/hooks/store/use-project";
 // plane web imports
 import { UpgradeBadge } from "@/components/workspace/upgrade-badge";
@@ -79,6 +80,15 @@ const PROJECT_FEATURES_LIST = {
     isPro: false,
     isEnabled: true,
   },
+  qa: {
+    key: "qa",
+    property: "qa_view",
+    title: "Issue tracker",
+    description: "Track issues, test cases, test runs and reports, with the trackers your workspace sets up.",
+    icon: <ClipboardCheck className="h-5 w-5 flex-shrink-0 text-tertiary" />,
+    isPro: false,
+    isEnabled: true,
+  },
   teamspaces: {
     key: "teamspaces",
     property: "teamspace_view",
@@ -101,6 +111,19 @@ export const ProjectFeaturesList = observer(function ProjectFeaturesList(props: 
   const { workspaceSlug, projectId, isAdmin } = props;
   // store hooks
   const { t } = useTranslation();
+  // the Issue tracker names this workspace's own trackers (they are set per workspace)
+  const { data: trackers } = useQaTrackers(workspaceSlug);
+  const trackerNames = (trackers ?? []).map((tracker) => tracker.name);
+  const featureDescription = (item: TFeatureItem) => {
+    if (item.key === "qa" && trackerNames.length) {
+      const names =
+        trackerNames.length === 1
+          ? trackerNames[0]
+          : `${trackerNames.slice(0, -1).join(", ")} and ${trackerNames[trackerNames.length - 1]}`;
+      return `Issues, test cases, test runs and reports for ${names}.`;
+    }
+    return translated(`${item.key}_description`, item.description);
+  };
   const { getProjectById, updateProject } = useProject();
   // states
   const [pendingIrreversibleFeature, setPendingIrreversibleFeature] = useState<TFeatureItem | null>(null);
@@ -154,6 +177,12 @@ export const ProjectFeaturesList = observer(function ProjectFeaturesList(props: 
     await updateProjectPromise;
   };
 
+  // a feature with no translation (Issue tracker, Releases) shows its own title and description
+  const translated = (key: string, fallback: string) => {
+    const text = t(key);
+    return text && text !== key ? text : fallback;
+  };
+
   return (
     <>
       <div>
@@ -165,7 +194,7 @@ export const ProjectFeaturesList = observer(function ProjectFeaturesList(props: 
                 <SettingsBoxedControlItem
                   title={
                     <span className="flex items-center gap-2">
-                      {t(featureItem.key)}
+                      {translated(featureItem.key, featureItem.title)}
                       {featureItem.isPro && (
                         <Tooltip tooltipContent="Pro feature" position="top">
                           <UpgradeBadge className="rounded-sm" />
@@ -173,7 +202,7 @@ export const ProjectFeaturesList = observer(function ProjectFeaturesList(props: 
                       )}
                     </span>
                   }
-                  description={t(`${featureItem.key}_description`)}
+                  description={featureDescription(featureItem)}
                   control={
                     <ProjectFeatureToggle
                       workspaceSlug={workspaceSlug}

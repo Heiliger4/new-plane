@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 // types
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
@@ -16,6 +16,7 @@ import { CountChip } from "@/components/common/count-chip";
 import { PageHead } from "@/components/core/page-title";
 import { MemberListFiltersDropdown } from "@/components/project/dropdowns/filters/member-list";
 import { WorkspaceMembersList } from "@/components/workspace/settings/members-list";
+import { useWorkspaceRoles } from "@/components/workspace-roles/use-workspace-roles";
 import { GOLD_TEXT } from "@/components/branding/eaglelion";
 import { SettingsBrandBand } from "@/components/settings/heading";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
@@ -43,6 +44,15 @@ const WorkspaceMembersSettingsPage = observer(function WorkspaceMembersSettingsP
   } = useMember();
   const { currentWorkspace } = useWorkspace();
   const { t } = useTranslation();
+  // the roles filter lists every workspace role (Admin, C-Suite, Director, custom ones), matched by who holds it
+  const { data: workspaceRoles } = useWorkspaceRoles(workspaceSlug);
+  const roleOptions = useMemo(
+    () => (workspaceRoles?.roles ?? []).map((role) => ({ value: role.id, label: role.name })),
+    [workspaceRoles]
+  );
+  useEffect(() => {
+    filtersStore.setRoleAssignments(workspaceRoles?.assignments ?? {});
+  }, [filtersStore, workspaceRoles]);
 
   // derived values
   const canPerformWorkspaceAdminActions = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE);
@@ -143,6 +153,7 @@ const WorkspaceMembersSettingsPage = observer(function WorkspaceMembersSettingsP
                 appliedFilters={appliedRoleFilters}
                 handleUpdate={handleRoleFilterUpdate}
                 memberType="workspace"
+                roleOptions={roleOptions}
               />
               {canPerformWorkspaceAdminActions && (
                 <CustomMenu

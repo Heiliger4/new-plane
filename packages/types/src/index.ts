@@ -34,6 +34,7 @@ export * from "./payment";
 export * from "./pragmatic";
 export * from "./project";
 export * from "./project-teamspace";
+export * from "./qa";
 export * from "./performance";
 export * from "./kpi-framework";
 export * from "./workspace-role";

@@ -106,6 +106,8 @@ class Project(BaseModel):
     intake_view = models.BooleanField(default=False)
     teamspace_view = models.BooleanField(default=False)
     release_view = models.BooleanField(default=False)
+    # QA testing: test cases, test runs and defects, in Project → QA
+    qa_view = models.BooleanField(default=False)
     # The order of the state groups (keys of StateGroup, triage left out) in this project's states settings and in
     # its work items grouped by state; empty means the standard order
     state_group_order = models.JSONField(default=list, blank=True)

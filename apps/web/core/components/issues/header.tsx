@@ -1,7 +1,7 @@
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 // icons
-import { Circle } from "lucide-react";
+import { Circle, FileSpreadsheet } from "lucide-react";
 // plane imports
 import {
   EUserPermissions,
@@ -58,7 +58,7 @@ export const IssuesHeader = observer(function IssuesHeader() {
 
   const issuesCount = getGroupIssueCount(undefined, undefined, false);
   // people whose teamspace can't create work items don't get the button
-  const { canCreateWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
+  const { canCreateWorkItems, canImportWorkItems } = useFeaturePermissions(workspaceSlug?.toString());
   // nothing is created in a project on hold
   const isFrozen = useIsProjectFrozen(projectId?.toString());
   const canUserCreateIssue =
@@ -118,6 +118,19 @@ export const IssuesHeader = observer(function IssuesHeader() {
             canUserCreateIssue={canUserCreateIssue}
           />
         </div>
+        {canImportWorkItems &&
+          !isFrozen &&
+          allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT) && (
+            <Button
+              variant="secondary"
+              size="lg"
+              prependIcon={<FileSpreadsheet className="h-3.5 w-3.5" />}
+              onClick={() => router.push(`/${workspaceSlug}/projects/${projectId}/issues/import`)}
+              className="hidden md:flex"
+            >
+              Import
+            </Button>
+          )}
         {canUserCreateIssue && (
           <Button
             variant="primary"

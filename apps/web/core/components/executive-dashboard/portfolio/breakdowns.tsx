@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { orderBy } from "lodash-es";
 // services
 import type { TPortfolioOverview } from "@/services/executive-dashboard.service";
@@ -251,7 +252,9 @@ export function Allocation(props: { data: TPortfolioOverview; actions: TPortfoli
     ["desc"]
   );
   const seats = rows.reduce((sum, row) => sum + row.people, 0);
-  const shown = rows.slice(0, 11);
+  // the first 11; "and N more projects" opens the rest in place
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? rows : rows.slice(0, 11);
   const max = Math.max(...shown.map((row) => row.people), 1);
   const ratio = people.total > 0 ? seats / people.total : 0;
   return (
@@ -278,8 +281,15 @@ export function Allocation(props: { data: TPortfolioOverview; actions: TPortfoli
           </button>
         ))}
       </div>
-      {rows.length > shown.length && (
-        <p className="pd-faint mt-3 text-12">and {plural(rows.length - shown.length, "more project")}</p>
+      {rows.length > 11 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((value) => !value)}
+          aria-expanded={showAll}
+          className="pd-faint mt-3 text-12 underline-offset-2 hover:underline"
+        >
+          {showAll ? "Show fewer" : `and ${plural(rows.length - shown.length, "more project")}`}
+        </button>
       )}
       <p className="pd-muted mt-6 text-14 leading-6">
         {ratio >= 1.5
