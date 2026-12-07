@@ -19,7 +19,7 @@ export function SettingsBrandBand({ className, children }: { className?: string;
   return (
     <div
       className={cn(
-        "relative isolate w-full overflow-hidden rounded-2xl border border-subtle bg-layer-1 px-5 py-4 md:px-6",
+        "relative isolate z-10 w-full overflow-hidden rounded-2xl border border-subtle bg-layer-1 px-5 py-4 md:px-6",
         className
       )}
       style={{

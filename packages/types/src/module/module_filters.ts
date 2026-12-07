@@ -25,6 +25,8 @@ export type TModuleFilters = {
   start_date?: string[] | null;
   status?: string[] | null;
   target_date?: string[] | null;
+  /** the project's labels: a module with any of them */
+  labels?: string[] | null;
 };
 
 export type TModuleFiltersByState = {

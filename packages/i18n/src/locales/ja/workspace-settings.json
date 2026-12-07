@@ -511,6 +511,9 @@
       },
       "announcement": {
         "title": "お知らせ"
+      },
+      "qa": {
+        "title": "Issue tracker"
       }
     },
     "empty_state": {

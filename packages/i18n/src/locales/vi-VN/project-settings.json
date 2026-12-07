@@ -351,6 +351,13 @@
         "toggle_title": "Bật trang",
         "toggle_description": "Thành viên dự án sẽ có thể tạo và chỉnh sửa trang."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Bản phát hành",
         "short_title": "Bản phát hành",

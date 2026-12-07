@@ -94,6 +94,13 @@ export const PROJECT_SETTINGS: Record<TProjectSettingsTabs, TProjectSettingsItem
     access: [EUserProjectRoles.ADMIN],
     highlight: (pathname: string, baseUrl: string) => pathname === `${baseUrl}/features/plan/`,
   },
+  features_qa: {
+    key: "features_qa",
+    i18n_label: "project_settings.features.qa.short_title",
+    href: `/features/qa`,
+    access: [EUserProjectRoles.ADMIN],
+    highlight: (pathname: string, baseUrl: string) => pathname === `${baseUrl}/features/qa/`,
+  },
   states: {
     key: "states",
     i18n_label: "common.states",
@@ -144,6 +151,7 @@ export const GROUPED_PROJECT_SETTINGS: Record<PROJECT_SETTINGS_CATEGORY, TProjec
     PROJECT_SETTINGS["features_teamspaces"],
     PROJECT_SETTINGS["features_releases"],
     PROJECT_SETTINGS["features_plan"],
+    PROJECT_SETTINGS["features_qa"],
   ],
   [PROJECT_SETTINGS_CATEGORY.WORK_STRUCTURE]: [
     PROJECT_SETTINGS["states"],

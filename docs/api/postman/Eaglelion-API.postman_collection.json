@@ -26232,6 +26232,2477 @@
           ]
         },
         {
+          "name": "qa",
+          "item": [
+            {
+              "name": "DELETE /api/workspaces/:slug/projects/:project_id/qa/bugs/:bug_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/bugs/:bug_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "bugs", ":bug_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "bug_id",
+                      "value": "{{bugId}}"
+                    }
+                  ]
+                },
+                "description": "One bug with its status history. PATCH changes its details, and/or moves it to another status ({status_id,\nnote}) (members). DELETE removes it (project admins, or the QA who reported it)."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/projects/:project_id/qa/cases/:case_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/cases/:case_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "cases", ":case_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "runs", ":run_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/evidence/:evidence_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/evidence/:evidence_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "runs",
+                    ":run_id",
+                    "results",
+                    ":case_id",
+                    "evidence",
+                    ":evidence_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    },
+                    {
+                      "key": "evidence_id",
+                      "value": "{{evidenceId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/projects/:project_id/qa/services/:service_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/services/:service_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "services",
+                    ":service_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "service_id",
+                      "value": "{{serviceId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/projects/:project_id/qa/services/:service_id/sections/:section_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/services/:service_id/sections/:section_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "services",
+                    ":service_id",
+                    "sections",
+                    ":section_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "service_id",
+                      "value": "{{serviceId}}"
+                    },
+                    {
+                      "key": "section_id",
+                      "value": "{{sectionId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/qa/defect-statuses/:status_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/defect-statuses/:status_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "defect-statuses", ":status_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "status_id",
+                      "value": "{{statusId}}"
+                    }
+                  ]
+                },
+                "description": "Delete a status. When defects are at it, ?replace_with=<status id> names the status they move to. Deleting\nthe default makes the replacement (or the first status left) the default."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/qa/options/:option_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/options/:option_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "options", ":option_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "option_id",
+                      "value": "{{optionId}}"
+                    }
+                  ]
+                },
+                "description": "Delete a value. When cases or bugs use a severity or priority, ?replace_with=<key> names the value they\nchange to. Deleting a label leaves the project labels already made from it."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/qa/result-values/:value_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/result-values/:value_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "result-values", ":value_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "value_id",
+                      "value": "{{valueId}}"
+                    }
+                  ]
+                },
+                "description": "Delete a result value. When results use it, ?replace_with=<key> names the value they change to, in every\nrun of every project (closed runs too)."
+              }
+            },
+            {
+              "name": "DELETE /api/workspaces/:slug/qa/trackers/:tracker_id/",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/trackers/:tracker_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "trackers", ":tracker_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "tracker_id",
+                      "value": "{{trackerId}}"
+                    }
+                  ]
+                },
+                "description": "A tracker goes only when it holds no issues or test cases, and is not the workspace's last one."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/bugs/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/bugs/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "bugs", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "QA bugs, kept in QA (not work items). GET ?module= lists them (?source=exploratory for the defects found outside\nthe test cases). POST raises one, from a failed case (run_id + case_id) or found outside the test cases."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/bugs/:bug_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/bugs/:bug_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "bugs", ":bug_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "bug_id",
+                      "value": "{{bugId}}"
+                    }
+                  ]
+                },
+                "description": "One bug with its status history. PATCH changes its details, and/or moves it to another status ({status_id,\nnote}) (members). DELETE removes it (project admins, or the QA who reported it)."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/cases/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/cases/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "cases", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Test cases. ?module= or ?service= limits them; ?search= matches title or number."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/cases/:case_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/cases/:case_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "cases", ":case_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/export/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/export/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "export", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "One module's test cases as a workbook (?module=), one tab per service. ?run=<id> adds that run's results,\nremarks and QA, and its Overall_Tracker and Test Report tabs. The file can be edited and imported again."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/import/template/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/import/template/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "import", "template", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The empty test case workbook to fill in, in the layout the import reads."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/intake-trackers/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/intake-trackers/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "intake-trackers", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The project's trackers a work item can be sent to, with whether the person decides each one's intake."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/issues-report/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/issues-report/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "issues-report", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The report of a tracker's issues in the project (?tracker=, ?module= to narrow it): how many are open and\nresolved, by status, severity, priority, assignee, module and environment, and opened against resolved per week\nfor the last eight weeks. Every tracker has it, with or without test cases."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/modules/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/modules/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "modules", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The modules QA works in: the project's own modules (created in the Modules tab, never here), with their\nservice and case counts and current run."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/requests/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/requests/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "requests", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "A tracker's intake: work items sent to it to be tested. GET lists the tracker's (?tracker=, ?status=), or with\n?issue=<id> every request of one work item across the trackers (for the work item's page). POST sends a work item\n({issue_id, tracker_id, note}): any member of the project may."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/runs/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "runs", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "runs", ":run_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "runs",
+                    ":run_id",
+                    "results",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    }
+                  ]
+                },
+                "description": "The cases of a run with their results.\nFilters: ?service=, ?result= (a value, or blocked / not_passed), ?qa= (a user id, or me), ?search=."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "runs",
+                    ":run_id",
+                    "results",
+                    ":case_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "Record a case's result in a run. The first result recorded in a planned run starts the run."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/evidence/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/evidence/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "runs",
+                    ":run_id",
+                    "results",
+                    ":case_id",
+                    "evidence",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "The evidence on a case's result in a run: Jam recording links ({url}) and images ({asset_id}, uploaded first)."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/summary/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/summary/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "runs",
+                    ":run_id",
+                    "summary",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    }
+                  ]
+                },
+                "description": "What the Overview shows for a run."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/services/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/services/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "services", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The services of a module (?module=). ?run=<id> adds each service's counts in that run."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/settings/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/settings/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "settings", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The settings a project works with in a tracker (?tracker=): its own case ID prefix and trackers, and the tracker's\nrules (read-only here; they are changed in the workspace settings). Members read them; project admins change the\nprefix and choose the project's trackers ({\"tracker_ids\": [...]})."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/trackers-report/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/trackers-report/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "trackers-report", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Every tracker of the project at a glance (those whose report the person may see): its issues, open and resolved\nand by severity, and for a tracker with test cases what its latest runs have tested, passed, failed and blocked."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/qa/trackers/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/trackers/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "trackers", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The trackers of the workspace, each marked whether this project uses it. A tracker tied to teamspaces follows\nthem: on wherever one is enabled. PUT {\"tracker_ids\": [...]} sets the project's other trackers (project admins);\nthe project keeps at least one."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/qa/defect-statuses/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/defect-statuses/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "defect-statuses", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The steps of a defect's life, in order, with how many defects are at each one."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/qa/options/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/options/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "options", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's severities, priorities or labels (?kind=severity|priority|label), in order."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/qa/result-values/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/result-values/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "result-values", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The result values a QA can record, in order, with how many results use each one."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/qa/settings/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/settings/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "settings", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's QA rules: bug fields, evidence and time tracking, for all its projects."
+              }
+            },
+            {
+              "name": "GET /api/workspaces/:slug/qa/trackers/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/trackers/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "trackers", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's trackers (QA, Security, Call center, its own), in order. Admins add one."
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/bugs/:bug_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/bugs/:bug_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "bugs", ":bug_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "bug_id",
+                      "value": "{{bugId}}"
+                    }
+                  ]
+                },
+                "description": "One bug with its status history. PATCH changes its details, and/or moves it to another status ({status_id,\nnote}) (members). DELETE removes it (project admins, or the QA who reported it).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/cases/:case_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/cases/:case_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "cases", ":case_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/requests/:request_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/requests/:request_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "requests",
+                    ":request_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "request_id",
+                      "value": "{{requestId}}"
+                    }
+                  ]
+                },
+                "description": "One request. PATCH {action}:\n- accept {module_id, service_id, run_id?, assigned_qa_id?, due_date?, note?} and decline {note?}: by those who\n  may edit the tracker's Intake. In a tracker with test cases it becomes a case of the service, in its\n  \"From intake\" section, and joins the run when one is chosen;\n- done {outcome: passed|failed|blocked, note?, run_id?}: by its QA, or those who may edit the Intake;\n- reopen: back to waiting, by those who may edit the Intake.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "runs", ":run_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "runs",
+                    ":run_id",
+                    "results",
+                    ":case_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "Record a case's result in a run. The first result recorded in a planned run starts the run.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/services/:service_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/services/:service_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "services",
+                    ":service_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "service_id",
+                      "value": "{{serviceId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/services/:service_id/sections/:section_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/services/:service_id/sections/:section_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "services",
+                    ":service_id",
+                    "sections",
+                    ":section_id",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "service_id",
+                      "value": "{{serviceId}}"
+                    },
+                    {
+                      "key": "section_id",
+                      "value": "{{sectionId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/projects/:project_id/qa/settings/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/settings/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "settings", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The settings a project works with in a tracker (?tracker=): its own case ID prefix and trackers, and the tracker's\nrules (read-only here; they are changed in the workspace settings). Members read them; project admins change the\nprefix and choose the project's trackers ({\"tracker_ids\": [...]}).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/qa/defect-statuses/:status_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/defect-statuses/:status_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "defect-statuses", ":status_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "status_id",
+                      "value": "{{statusId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/qa/options/:option_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/options/:option_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "options", ":option_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "option_id",
+                      "value": "{{optionId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/qa/result-values/:value_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/result-values/:value_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "result-values", ":value_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "value_id",
+                      "value": "{{valueId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/qa/settings/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/settings/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "settings", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's QA rules: bug fields, evidence and time tracking, for all its projects.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PATCH /api/workspaces/:slug/qa/trackers/:tracker_id/",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/trackers/:tracker_id/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "trackers", ":tracker_id", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "tracker_id",
+                      "value": "{{trackerId}}"
+                    }
+                  ]
+                },
+                "description": "This enables timezone conversion according\nto the user set timezone",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/bugs/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/bugs/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "bugs", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "QA bugs, kept in QA (not work items). GET ?module= lists them (?source=exploratory for the defects found outside\nthe test cases). POST raises one, from a failed case (run_id + case_id) or found outside the test cases.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/cases/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/cases/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "cases", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Test cases. ?module= or ?service= limits them; ?search= matches title or number.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/import/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/import/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "import", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Import a workbook. Send the file again with \"options\" (JSON):\n{\"module_id\": the project module the workbook becomes (a workbook is one module),\n \"tabs\": [...] or null, \"names\": {tab: service name}, \"qa_users\": {QA name: user id}, \"run_name\": \"\" or a name}",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/import/preview/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/import/preview/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "import", "preview", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Read a workbook and report what an import would bring in. Nothing is saved.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/requests/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/requests/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "requests", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "A tracker's intake: work items sent to it to be tested. GET lists the tracker's (?tracker=, ?status=), or with\n?issue=<id> every request of one work item across the trackers (for the work item's page). POST sends a work item\n({issue_id, tracker_id, note}): any member of the project may.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/runs/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "runs", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/evidence/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/runs/:run_id/results/:case_id/evidence/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "runs",
+                    ":run_id",
+                    "results",
+                    ":case_id",
+                    "evidence",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "run_id",
+                      "value": "{{runId}}"
+                    },
+                    {
+                      "key": "case_id",
+                      "value": "{{caseId}}"
+                    }
+                  ]
+                },
+                "description": "The evidence on a case's result in a run: Jam recording links ({url}) and images ({asset_id}, uploaded first).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/services/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/services/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "services", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The services of a module (?module=). ?run=<id> adds each service's counts in that run.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/qa/services/:service_id/sections/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/services/:service_id/sections/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "qa",
+                    "services",
+                    ":service_id",
+                    "sections",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    },
+                    {
+                      "key": "service_id",
+                      "value": "{{serviceId}}"
+                    }
+                  ]
+                },
+                "description": "Checks the tracker's tab permissions before the view runs: writes need edit on qa_edit_tab, reads need view on\nqa_view_tab. The tracker comes from the object the URL names (issue, run, service, case), the body's service, or\nthe request's tracker.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/defect-statuses/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/defect-statuses/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "defect-statuses", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The steps of a defect's life, in order, with how many defects are at each one.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/defect-statuses/order/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/defect-statuses/order/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "defect-statuses", "order", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Put the statuses in a new order: {\"ids\": [every status id, in order]}.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/options/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/options/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "options", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's severities, priorities or labels (?kind=severity|priority|label), in order.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/options/order/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/options/order/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "options", "order", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Put one list in a new order: {\"kind\": ..., \"ids\": [every id of that list, in order]}.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/result-values/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/result-values/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "result-values", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The result values a QA can record, in order, with how many results use each one.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/result-values/order/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/result-values/order/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "result-values", "order", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Put the result values in a new order: {\"ids\": [every value's id, in order]}.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/trackers/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/trackers/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "trackers", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "The workspace's trackers (QA, Security, Call center, its own), in order. Admins add one.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/qa/trackers/order/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/qa/trackers/order/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "qa", "trackers", "order", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    }
+                  ]
+                },
+                "description": "Put the trackers in a new order: {\"ids\": [every tracker id, in order]}.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "PUT /api/workspaces/:slug/projects/:project_id/qa/trackers/",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/qa/trackers/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "qa", "trackers", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The trackers of the workspace, each marked whether this project uses it. A tracker tied to teamspaces follows\nthem: on wherever one is enabled. PUT {\"tracker_ids\": [...]} sets the project's other trackers (project admins);\nthe project keeps at least one.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
           "name": "quick links",
           "item": [
             {
@@ -33613,6 +36084,44 @@
               }
             },
             {
+              "name": "GET /api/workspaces/:slug/projects/:project_id/work-items/import/template/",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/work-items/import/template/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "work-items",
+                    "import",
+                    "template",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "The sheet to fill in. ?items=1 fills it with the project's work items, to edit and import again."
+              }
+            },
+            {
               "name": "GET /api/workspaces/:slug/work-items/:project_identifier-:issue_identifier/",
               "request": {
                 "method": "GET",
@@ -33642,6 +36151,98 @@
                   ]
                 },
                 "description": "This enables timezone conversion according\nto the user set timezone"
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/work-items/import/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/work-items/import/",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "workspaces", ":slug", "projects", ":project_id", "work-items", "import", ""],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "Import the file: rows without an ID become new work items in the Backlog; rows with an ID update those work items.\nRows with problems are left out (the preview lists them).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "POST /api/workspaces/:slug/projects/:project_id/work-items/import/preview/",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/workspaces/:slug/projects/:project_id/work-items/import/preview/",
+                  "host": ["{{baseUrl}}"],
+                  "path": [
+                    "api",
+                    "workspaces",
+                    ":slug",
+                    "projects",
+                    ":project_id",
+                    "work-items",
+                    "import",
+                    "preview",
+                    ""
+                  ],
+                  "variable": [
+                    {
+                      "key": "slug",
+                      "value": "{{workspaceSlug}}"
+                    },
+                    {
+                      "key": "project_id",
+                      "value": "{{projectId}}"
+                    }
+                  ]
+                },
+                "description": "What importing the file would do, row by row. Nothing is saved.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               }
             }
           ]

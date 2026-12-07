@@ -167,6 +167,11 @@ export const coreRoutes: RouteConfigEntry[] = [
               "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/issues/(list)/page.tsx"
             ),
           ]),
+          // Import work items from Excel (new ones go to the Backlog)
+          route(
+            ":workspaceSlug/projects/:projectId/issues/import",
+            "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/issues/import/page.tsx"
+          ),
           // Issue Detail
           route(
             ":workspaceSlug/projects/:projectId/issues/:issueId",
@@ -328,6 +333,62 @@ export const coreRoutes: RouteConfigEntry[] = [
             ),
           ]),
 
+          // QA testing: overview, test cases, test runs, defects, import
+          layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/layout.tsx", [
+            route(
+              ":workspaceSlug/projects/:projectId/qa",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/cases",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/cases/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/cases/:caseId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/cases/[caseId]/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/runs",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/runs/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/runs/new",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/runs/new/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/runs/:runId/edit",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/runs/[runId]/edit/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/defects",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/defects/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/defects/new",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/defects/new/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/defects/bugs/:bugId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/defects/bugs/[bugId]/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/defects/:runId/:caseId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/defects/[runId]/[caseId]/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/report",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/report/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/intake",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/intake/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/import",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/import/page.tsx"
+            ),
+          ]),
+
           // Intake list
           layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/intake/layout.tsx", [
             route(
@@ -437,6 +498,11 @@ export const coreRoutes: RouteConfigEntry[] = [
             ":workspaceSlug/settings/announcement",
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/announcement/page.tsx"
           ),
+          route(":workspaceSlug/settings/qa", "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/qa/page.tsx"),
+          route(
+            ":workspaceSlug/settings/qa/:trackerId",
+            "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/qa/[trackerId]/page.tsx"
+          ),
         ]),
 
         // --------------------------------------------------------------------
@@ -489,6 +555,10 @@ export const coreRoutes: RouteConfigEntry[] = [
             route(
               ":workspaceSlug/settings/projects/:projectId/features/plan",
               "./(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/features/plan/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/settings/projects/:projectId/features/qa",
+              "./(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/features/qa/page.tsx"
             ),
             // Project States
             route(

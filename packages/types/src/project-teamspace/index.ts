@@ -13,7 +13,11 @@ export type TWorkItemPermissionKey =
   | "move_own"
   | "move_others"
   | "delete_own"
-  | "delete_others";
+  | "delete_others"
+  /** importing from Excel: new work items (into the Backlog), and updates to their own / others' work items */
+  | "import_create"
+  | "import_edit_own"
+  | "import_edit_others";
 
 /** Work item properties with their own boxes; a property follows its group (edit, or move for state and assignees) */
 export type TWorkItemProperty =

@@ -190,6 +190,7 @@ class ProjectViewSet(BaseViewSet):
             "release_view",
             "plan_view",
             "workflow_view",
+            "qa_view",
             "state_group_order",
             "guest_view_all_features",
             "project_lead",

@@ -4,6 +4,7 @@ import {
   BookMarked,
   Bell,
   Building,
+  ClipboardCheck,
   CreditCard,
   KeyRound,
   Megaphone,
@@ -34,4 +35,5 @@ export const WORKSPACE_SETTINGS_ICONS: Record<TWorkspaceSettingsTabs, LucideIcon
   security: ShieldCheck,
   notifications: Bell,
   announcement: Megaphone,
+  qa: ClipboardCheck,
 };

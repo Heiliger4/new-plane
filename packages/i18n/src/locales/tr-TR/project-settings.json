@@ -351,6 +351,13 @@
         "toggle_title": "Sayfaları etkinleştir",
         "toggle_description": "Proje üyeleri sayfalar oluşturabilir ve düzenleyebilir."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Sürümler",
         "short_title": "Sürümler",

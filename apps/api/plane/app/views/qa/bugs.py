@@ -1,0 +1,429 @@
+# Django imports
+from django.utils import timezone
+
+# Third party imports
+from rest_framework import status
+from rest_framework.exceptions import NotFound
+from rest_framework.response import Response
+
+# Module imports
+from plane.app.permissions import ROLE, allow_permission
+from plane.app.serializers.qa import QaBugCreateSerializer, QaBugUpdateSerializer
+from plane.db.models import (
+    GlobalTeam,
+    Issue,
+    ProjectMember,
+    QaBug,
+    QaDefectStatus,
+    QaOption,
+    QaService,
+    QaTestCase,
+    QaTestResult,
+    QaTestRun,
+)
+from plane.qa.bugs import change_status, create_bug, missing_fields
+from plane.qa.config import ensure_defect_statuses, get_tracker_settings, options_by_key
+from plane.qa.workflow import Workflow, require_change, require_set
+
+from .. import BaseAPIView
+from .helpers import (
+    evidence_images,
+    QaTabAccessMixin,
+    active_member_ids,
+    get_module,
+    get_qa_project,
+    get_qa_settings,
+    get_tracker,
+    serialize_evidence,
+    serialize_status,
+)
+
+
+def serialize_bug(bug, prefix, identifier):
+    result = bug.test_result
+    issue = bug.issue if bug.issue_id and bug.issue and bug.issue.deleted_at is None else None
+    source = (
+        bug.source_issue if bug.source_issue_id and bug.source_issue and bug.source_issue.deleted_at is None else None
+    )
+    return {
+        "id": str(bug.id),
+        "key": f"{bug.tracker.prefix}-{bug.number}",
+        "tracker_id": str(bug.tracker_id),
+        "number": bug.number,
+        "title": bug.title,
+        "description": bug.description,
+        "assignee_ids": [str(a.id) for a in bug.assignees.all()],
+        "labels": list(bug.labels or []),
+        # a bug raised before QA kept its own bugs was a work item: that work item, for reference
+        "issue": (
+            {"id": str(issue.id), "key": f"{identifier}-{issue.sequence_id}", "sequence_id": issue.sequence_id}
+            if issue
+            else None
+        ),
+        "module_id": str(bug.module_id) if bug.module_id else None,
+        "service_id": str(bug.service_id) if bug.service_id else None,
+        "service_name": bug.service.name if bug.service_id and bug.service else "",
+        "source": "test_case" if result is not None else "exploratory",
+        "case": (
+            {
+                "run_id": str(result.run_id),
+                "run_name": result.run.name,
+                "case_id": str(result.case_id),
+                "key": f"{prefix}{result.case.number}",
+                "title": result.case.title,
+            }
+            if result is not None
+            else None
+        ),
+        "severity": bug.severity,
+        "priority": bug.priority,
+        "status": serialize_status(bug.status),
+        "found_in_build": bug.found_in_build,
+        "environment": bug.environment,
+        "steps": bug.steps,
+        "expected_result": bug.expected_result,
+        "actual_result": bug.actual_result,
+        "reported_by_id": str(bug.created_by_id) if bug.created_by_id else None,
+        "team_id": str(bug.team_id) if bug.team_id else None,
+        "created_at": bug.created_at,
+        "updated_at": bug.updated_at,
+        "evidence": [serialize_evidence(e) for e in bug.evidence.all()],
+        # raised from a work item (Add to defect): that work item and the test cases it covers
+        "source_issue": (
+            {
+                "id": str(source.id),
+                "key": f"{identifier}-{source.sequence_id}",
+                "name": source.name,
+            }
+            if source
+            else None
+        ),
+        "cases": [
+            {"id": str(c.id), "key": f"{prefix}{c.number}", "title": c.title, "service_id": str(c.service_id)}
+            for c in sorted(bug.cases.all(), key=lambda c: c.number)
+        ],
+    }
+
+
+def bug_queryset(project):
+    return (
+        QaBug.objects.filter(project=project)
+        .select_related(
+            "issue",
+            "source_issue",
+            "tracker",
+            "service",
+            "status",
+            "test_result",
+            "test_result__run",
+            "test_result__case",
+        )
+        .prefetch_related("evidence", "assignees", "cases")
+    )
+
+
+def defect_button_error(project, issue):
+    """Why "Add to defect" isn't offered on this work item (the project's Issue tracker settings), or None."""
+    settings = get_qa_settings(project)
+    if not settings.defect_from_work_item:
+        return "Raising defects from work items is turned off in this project's Issue tracker settings."
+    states = settings.defect_from_work_item_state_ids or []
+    if states and str(issue.state_id) not in states:
+        return "Defects can't be raised from work items in this state."
+    return None
+
+
+def work_item_and_cases(project, data, service, test_result):
+    """
+    The work item a defect is raised from and the test cases it covers (Add to defect), checked: (issue, cases, None),
+    or (None, [], an error dict).
+    """
+    issue, cases = None, []
+    if data.get("source_issue_id"):
+        issue = Issue.issue_objects.filter(project=project, pk=data["source_issue_id"]).first()
+        if issue is None:
+            return None, [], {"source_issue_id": ["This work item is not in the project."]}
+        error = defect_button_error(project, issue)
+        if error:
+            return None, [], {"error": error}
+    case_ids = {str(case_id) for case_id in data.get("case_ids") or []}
+    if case_ids:
+        if test_result is not None:
+            return None, [], {"case_ids": ["A bug from a failed case covers that case only."]}
+        if service is None:
+            return None, [], {"case_ids": ["Choose the service the test cases are in."]}
+        cases = list(QaTestCase.objects.filter(project=project, service=service, pk__in=case_ids))
+        if len(cases) != len(case_ids):
+            return None, [], {"case_ids": ["Choose test cases of the service."]}
+    return issue, cases, None
+
+
+def check_team(project, data):
+    """The body's team_id as one of the workspace's teamspaces: an error dict, or None."""
+    team_id = data.get("team_id")
+    if team_id and not GlobalTeam.objects.filter(workspace_id=project.workspace_id, pk=team_id).exists():
+        return {"team_id": ["Choose a teamspace of this workspace."]}
+    return None
+
+
+def default_team(project, tracker, user):
+    """A new issue starts with its reporter's teamspace among those tied to the tracker."""
+    return (
+        GlobalTeam.objects.filter(qa_trackers=tracker, team_members__member=user, team_members__deleted_at__isnull=True)
+        .values_list("id", flat=True)
+        .first()
+    )
+
+
+def check_lists(project, tracker, data):
+    """Severity, priority, labels and assignees must be the tracker's and the project's: an error dict, or None."""
+    severities = options_by_key(tracker, QaOption.Kind.SEVERITY)
+    priorities = options_by_key(tracker, QaOption.Kind.PRIORITY)
+    labels = options_by_key(tracker, QaOption.Kind.LABEL)
+    if data.get("severity") and data["severity"] not in severities:
+        return {"severity": ["Choose one of the tracker's severities."]}
+    if data.get("priority") and data["priority"] not in priorities:
+        return {"priority": ["Choose one of the tracker's priorities."]}
+    if any(key not in labels for key in data.get("labels", [])):
+        return {"labels": ["Choose labels from the tracker's list."]}
+    assignees = {str(i) for i in data.get("assignee_ids", [])}
+    if assignees - active_member_ids(project.id, assignees):
+        return {"assignee": ["Each assignee must be a member of the project."]}
+    return None
+
+
+class QaBugEndpoint(QaTabAccessMixin, BaseAPIView):
+    """
+    QA bugs, kept in QA (not work items). GET ?module= lists them (?source=exploratory for the defects found outside
+    the test cases). POST raises one, from a failed case (run_id + case_id) or found outside the test cases.
+    """
+
+    qa_edit_tab = "issues"
+    qa_view_tab = "issues"
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        project = get_qa_project(slug, project_id)
+        tracker = get_tracker(project, request)
+        bugs = bug_queryset(project).filter(tracker=tracker)
+        if request.query_params.get("module"):
+            bugs = bugs.filter(module=get_module(project, request.query_params["module"]))
+        if request.query_params.get("source") == "exploratory":
+            bugs = bugs.filter(test_result__isnull=True)
+        if request.query_params.get("status"):
+            bugs = bugs.filter(status_id=request.query_params["status"])
+        ensure_defect_statuses(tracker)
+        prefix = get_qa_settings(project).case_id_prefix
+        return Response([serialize_bug(b, prefix, project.identifier) for b in bugs])
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def post(self, request, slug, project_id):
+        project = get_qa_project(slug, project_id)
+        prefix = get_qa_settings(project).case_id_prefix
+        serializer = QaBugCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        test_result = None
+        if data.get("run_id"):
+            run = QaTestRun.objects.filter(project=project, pk=data["run_id"]).first()
+            test_result = (
+                QaTestResult.objects.filter(run=run, case_id=data["case_id"])
+                .select_related("case__service", "run")
+                .first()
+                if run
+                else None
+            )
+            if test_result is None:
+                raise NotFound("This case is not in the test run.")
+            if test_result.run.status == QaTestRun.Status.CLOSED:
+                return Response(
+                    {"error": "This test run is closed. Raise the issue outside the test cases instead."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if QaBug.objects.filter(test_result=test_result).exists():
+                return Response({"error": "This failed case already has a bug."}, status=status.HTTP_400_BAD_REQUEST)
+            module, service = test_result.run.module, test_result.case.service
+            tracker = test_result.run.tracker
+        else:
+            tracker = get_tracker(project, request)
+            module = get_module(project, data["module_id"]) if data.get("module_id") else None
+            service = None
+            if data.get("service_id"):
+                service = QaService.objects.filter(project=project, pk=data["service_id"]).first()
+                if service is None or service.tracker_id != tracker.id or (module and service.module_id != module.id):
+                    return Response({"service_id": ["This service is not in the module."]}, status=400)
+                module = module or service.module
+
+        source_issue, cases, error = work_item_and_cases(project, data, service, test_result)
+        if error:
+            return Response(error, status=status.HTTP_400_BAD_REQUEST)
+        settings = get_tracker_settings(tracker)
+        error = check_lists(project, tracker, data) or check_team(project, data)
+        if error:
+            return Response(error, status=status.HTTP_400_BAD_REQUEST)
+        # a status other than the default must be one the reporter's teamspace may set
+        start_status = None
+        if data.get("status_id"):
+            start_status = QaDefectStatus.objects.filter(tracker=tracker, pk=data["status_id"]).first()
+            if start_status is None:
+                return Response({"status_id": ["Choose one of the tracker's defect statuses."]}, status=400)
+            if not start_status.is_default:
+                require_set(Workflow(project, request.user), start_status)
+        severities = options_by_key(tracker, QaOption.Kind.SEVERITY)
+        carried = test_result.evidence.count() if test_result is not None and settings.evidence_carry_to_bug else 0
+        data["evidence_assets"] = evidence_images(project, data.get("evidence_asset_ids"), settings)
+        missing = missing_fields(
+            settings,
+            data,
+            carried + len(data.get("evidence_urls", [])) + len(data["evidence_assets"]),
+            {key for key, option in severities.items() if option.needs_evidence},
+        )
+        if missing:
+            return Response(missing, status=status.HTTP_400_BAD_REQUEST)
+
+        bug = create_bug(
+            project,
+            request.user,
+            data,
+            tracker=tracker,
+            module=module,
+            service=service,
+            test_result=test_result,
+            carry_evidence=settings.evidence_carry_to_bug,
+            source_issue=source_issue,
+            cases=cases,
+        )
+        team_id = data.get("team_id") if "team_id" in data else default_team(project, tracker, request.user)
+        if team_id:
+            QaBug.objects.filter(pk=bug.pk).update(team_id=team_id)
+        if start_status is not None and start_status.id != bug.status_id:
+            change_status(bug, start_status, request.user, "")
+        bug = bug_queryset(project).get(pk=bug.pk)
+        return Response(serialize_bug(bug, prefix, project.identifier), status=status.HTTP_201_CREATED)
+
+
+def serialize_history(bug):
+    return [
+        {
+            "id": str(change.id),
+            "from_name": change.from_name,
+            "to_name": change.to_name,
+            "to_color": change.to_status.color if change.to_status else None,
+            "note": change.note,
+            "actor_id": str(change.created_by_id) if change.created_by_id else None,
+            "created_at": change.created_at,
+        }
+        for change in bug.status_changes.select_related("to_status").order_by("created_at")
+    ]
+
+
+EDITABLE = [
+    "description",
+    "steps",
+    "expected_result",
+    "actual_result",
+    "severity",
+    "priority",
+    "labels",
+    "found_in_build",
+    "environment",
+]
+
+
+class QaBugDetailEndpoint(QaTabAccessMixin, BaseAPIView):
+    """
+    One bug with its status history. PATCH changes its details, and/or moves it to another status ({status_id,
+    note}) (members). DELETE removes it (project admins, or the QA who reported it).
+    """
+
+    qa_edit_tab = "issues"
+    qa_view_tab = "issues"
+
+    def _detail(self, project, bug, user):
+        data = serialize_bug(bug, get_qa_settings(project).case_id_prefix, project.identifier)
+        data["history"] = serialize_history(bug)
+        # what this person may do with it, by the tracker's workflow
+        workflow = Workflow(project, user)
+        data["can_change"] = workflow.can_change(bug.status)
+        data["allowed_status_ids"] = workflow.allowed_status_ids(ensure_defect_statuses(bug.tracker), bug.status)
+        return data
+
+    def _bug(self, project, bug_id):
+        bug = bug_queryset(project).filter(pk=bug_id).first()
+        if bug is None:
+            raise NotFound("Bug not found.")
+        ensure_defect_statuses(bug.tracker)
+        return bug
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, bug_id):
+        project = get_qa_project(slug, project_id)
+        return Response(self._detail(project, self._bug(project, bug_id), request.user))
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def patch(self, request, slug, project_id, bug_id):
+        project = get_qa_project(slug, project_id)
+        bug = self._bug(project, bug_id)
+        serializer = QaBugUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        error = check_lists(project, bug.tracker, data) or check_team(project, data)
+        if error:
+            return Response(error, status=status.HTTP_400_BAD_REQUEST)
+        new_status = None
+        if data.get("status_id"):
+            new_status = QaDefectStatus.objects.filter(tracker=bug.tracker, pk=data["status_id"]).first()
+            if new_status is None:
+                return Response({"status_id": ["Choose one of the tracker's defect statuses."]}, status=400)
+        # the workflow: who may change it where it is, and who may move it where it goes
+        workflow = Workflow(project, request.user)
+        require_change(workflow, bug.status)
+        if new_status is not None and new_status.id != bug.status_id:
+            require_set(workflow, new_status)
+        if "team_id" in data:
+            bug.team_id = data["team_id"]
+            bug.save(update_fields=["team", "updated_at"])
+
+        fields = [key for key in EDITABLE if key in data]
+        for key in fields:
+            setattr(bug, key, data[key].strip() if isinstance(data[key], str) else data[key])
+        if "name" in data:
+            bug.title = data["name"]
+            fields.append("title")
+        if fields:
+            bug.updated_by = request.user
+            bug.save(update_fields=[*fields, "updated_by", "updated_at"])
+        if "assignee_ids" in data:
+            bug.assignees.set(data["assignee_ids"])
+
+        case_updated = False
+        note = data.get("note", "")
+        if new_status is not None and (new_status.id != bug.status_id or note.strip()):
+            case_updated = change_status(bug, new_status, request.user, note)
+        bug = bug_queryset(project).get(pk=bug.pk)
+        return Response({**self._detail(project, bug, request.user), "case_updated": case_updated})
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def delete(self, request, slug, project_id, bug_id):
+        project = get_qa_project(slug, project_id)
+        bug = self._bug(project, bug_id)
+        is_admin = ProjectMember.objects.filter(
+            project=project, member=request.user, role=ROLE.ADMIN.value, is_active=True
+        ).exists()
+        if not is_admin and bug.created_by_id != request.user.id:
+            return Response({"error": "Only a project admin or the QA who reported it can delete a bug."}, status=403)
+        # the failed case is free for a new bug; the bug's evidence goes with it
+        QaBug.objects.filter(pk=bug.pk).update(test_result=None, deleted_at=timezone.now())
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class QaWorkItemDefectsEndpoint(BaseAPIView):
+    """The defects raised from a work item (Add to defect), in every tracker of the project, newest first."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id, issue_id):
+        project = get_qa_project(slug, project_id)
+        prefix = get_qa_settings(project).case_id_prefix
+        bugs = bug_queryset(project).filter(source_issue_id=issue_id).order_by("-created_at")
+        return Response([serialize_bug(b, prefix, project.identifier) for b in bugs])

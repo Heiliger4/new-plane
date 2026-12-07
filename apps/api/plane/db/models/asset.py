@@ -44,6 +44,8 @@ class FileAsset(BaseModel):
         PROJECT_LOGO = "PROJECT_LOGO"
         DRAFT_ISSUE_ATTACHMENT = "DRAFT_ISSUE_ATTACHMENT"
         DRAFT_ISSUE_DESCRIPTION = "DRAFT_ISSUE_DESCRIPTION"
+        # an image of a QA test result or issue (Issue tracker evidence)
+        QA_EVIDENCE = "QA_EVIDENCE"
 
     attributes = models.JSONField(default=dict)
     asset = models.FileField(upload_to=get_upload_path, max_length=800)

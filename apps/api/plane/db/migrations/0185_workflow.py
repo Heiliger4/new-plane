@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('db', '0183_issue_state_changed_at'),
+        ('db', '0184_project_plan'),
     ]
 
     operations = [

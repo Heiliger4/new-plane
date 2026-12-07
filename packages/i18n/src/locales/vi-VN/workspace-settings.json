@@ -511,6 +511,9 @@
       },
       "announcement": {
         "title": "Thông báo"
+      },
+      "qa": {
+        "title": "Issue tracker"
       }
     },
     "empty_state": {

@@ -128,6 +128,25 @@ from .kpi import (
 )
 
 from .release import ProjectRelease, ProjectReleaseIssue, ProjectReleaseLabel
+from .qa import (
+    QaBug,
+    QaBugStatusChange,
+    QaCategory,
+    QaDefectStatus,
+    QaEvidence,
+    QaOption,
+    QaProjectSettings,
+    QaResult,
+    QaResultValue,
+    QaSection,
+    QaService,
+    QaTestCase,
+    QaTestResult,
+    QaTestRun,
+    QaTracker,
+    QaRequest,
+    QaWorkspaceSettings,
+)
 from .user_audit import UserAuditLog
 from .telegram import TelegramConnection
 

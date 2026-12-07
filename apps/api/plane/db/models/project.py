@@ -110,6 +110,8 @@ class Project(BaseModel):
     plan_view = models.BooleanField(default=False)
     # the workflow: feature steps done by teamspaces, team labels for states, and sending work back
     workflow_view = models.BooleanField(default=False, db_default=False)
+    # QA testing: test cases, test runs and defects, in Project → QA
+    qa_view = models.BooleanField(default=False)
     # The order of the state groups (keys of StateGroup, triage left out) in this project's states settings and in
     # its work items grouped by state; empty means the standard order
     state_group_order = models.JSONField(default=list, blank=True)

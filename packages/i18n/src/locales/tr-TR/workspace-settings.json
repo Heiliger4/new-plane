@@ -511,6 +511,9 @@
       },
       "announcement": {
         "title": "Duyuru"
+      },
+      "qa": {
+        "title": "Issue tracker"
       }
     },
     "empty_state": {

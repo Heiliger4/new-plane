@@ -351,6 +351,13 @@
         "toggle_title": "ページを有効にする",
         "toggle_description": "プロジェクトメンバーはページを作成および編集できるようになります。"
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "リリース",
         "short_title": "リリース",

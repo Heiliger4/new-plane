@@ -18,6 +18,8 @@ type Props = {
   appliedFilters: string[] | null;
   handleUpdate: (role: string) => void;
   memberType: "project" | "workspace";
+  /** the workspace's roles (Admin, C-Suite, Director, custom ones…), listed instead of the base levels */
+  roleOptions?: IRoleOption[];
 };
 
 const PROJECT_ROLE_OPTIONS: IRoleOption[] = [
@@ -38,14 +40,21 @@ const RoleFilterGroup = observer(function RoleFilterGroup({
   appliedFilters,
   handleUpdate,
   memberType,
+  options,
 }: {
   appliedFilters: string[] | null;
   handleUpdate: (role: string) => void;
   memberType: "project" | "workspace";
+  options?: IRoleOption[];
 }) {
   const [isExpanded, setIsExpanded] = useState(true);
   const appliedFiltersCount = appliedFilters?.length ?? 0;
-  const roleOptions = memberType === "project" ? PROJECT_ROLE_OPTIONS : WORKSPACE_ROLE_OPTIONS;
+  const roleOptions =
+    memberType === "project"
+      ? PROJECT_ROLE_OPTIONS
+      : options?.length
+        ? [...options, { value: "suspended", label: "Suspended" }]
+        : WORKSPACE_ROLE_OPTIONS;
 
   return (
     <div className="space-y-2">
@@ -75,19 +84,24 @@ const RoleFilterGroup = observer(function RoleFilterGroup({
 });
 
 export const MemberListFilters = observer(function MemberListFilters(props: Props) {
-  const { appliedFilters, handleUpdate, memberType } = props;
+  const { appliedFilters, handleUpdate, memberType, roleOptions } = props;
 
   return (
     <div className="space-y-4">
       {/* Role Filter Group */}
-      <RoleFilterGroup appliedFilters={appliedFilters} handleUpdate={handleUpdate} memberType={memberType} />
+      <RoleFilterGroup
+        appliedFilters={appliedFilters}
+        handleUpdate={handleUpdate}
+        memberType={memberType}
+        options={roleOptions}
+      />
     </div>
   );
 });
 
 // Dropdown component for member list filters
 export const MemberListFiltersDropdown = observer(function MemberListFiltersDropdown(props: Props) {
-  const { appliedFilters, handleUpdate, memberType } = props;
+  const { appliedFilters, handleUpdate, memberType, roleOptions } = props;
 
   const appliedFiltersCount = appliedFilters?.length ?? 0;
 
@@ -106,7 +120,12 @@ export const MemberListFiltersDropdown = observer(function MemberListFiltersDrop
       }
       placement="bottom-start"
     >
-      <MemberListFilters appliedFilters={appliedFilters} handleUpdate={handleUpdate} memberType={memberType} />
+      <MemberListFilters
+        appliedFilters={appliedFilters}
+        handleUpdate={handleUpdate}
+        memberType={memberType}
+        roleOptions={roleOptions}
+      />
     </CustomMenu>
   );
 });
