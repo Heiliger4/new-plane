@@ -14,11 +14,13 @@ import { ExistingIssuesListModal } from "@/components/core/modals/existing-issue
 import { DateDropdown } from "@/components/dropdowns/date";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ModuleDropdown } from "@/components/dropdowns/module/dropdown";
+import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 // hooks
 import { useModule } from "@/hooks/store/use-module";
 import { useProject } from "@/hooks/store/use-project";
 import { useAppRouter } from "@/hooks/use-app-router";
 // services
+import { IssueService } from "@/services/issue";
 import { ProjectReleaseService } from "@/services/project-release.service";
 // local imports
 import { PlanDeliverableModal } from "../deliverable-modal";
@@ -38,6 +40,7 @@ import { DeliverableRemarks } from "./remarks";
 type Props = { workspaceSlug: string; projectId: string; deliverableId: string };
 
 const releaseService = new ProjectReleaseService();
+const issueService = new IssueService();
 const payloadDate = (date: Date | null) => (date ? (renderFormattedPayloadDate(date) ?? null) : null);
 const KIND_LABEL: Record<TPlanScopeEntry["kind"], string> = {
   module: "Module",
@@ -113,13 +116,26 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
       projectIdentifier: item.project_identifier,
       sequenceId: item.sequence_id,
     });
-  const stateDot = (item: TPlanScopeItem) => (
-    <span
-      className={cn("h-2 w-2 flex-shrink-0 rounded-full", {
-        "bg-success-primary": item.state_group === "completed",
-        "bg-warning-primary": item.state_group === "started",
-        "bg-layer-3": item.state_group !== "completed" && item.state_group !== "started",
-      })}
+  // a work item's state, changed in place
+  const changeState = async (item: TPlanScopeItem, stateId: string) => {
+    if (stateId === item.state_id) return;
+    try {
+      await issueService.patchIssue(workspaceSlug, item.project_id, item.id, { state_id: stateId });
+      await mutate();
+    } catch (reason) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "State not changed", message: getPlanErrorMessage(reason) });
+    }
+  };
+  const stateControl = (item: TPlanScopeItem) => (
+    <StateDropdown
+      value={item.state_id}
+      projectId={item.project_id}
+      onChange={(stateId) => void changeState(item, stateId)}
+      disabled={!(canEdit || canKeep)}
+      buttonVariant="border-with-text"
+      buttonClassName="h-6 text-11"
+      className="flex-shrink-0"
+      dropdownArrow
     />
   );
 
@@ -252,11 +268,10 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
                           <span className="text-11 text-tertiary">{KIND_LABEL[entry.kind]}</span>
                           {single ? (
                             <>
-                              {stateDot(single)}
                               <Link href={itemHref(single)} className="font-medium text-primary hover:underline">
                                 {entry.name}
                               </Link>
-                              <span className="text-11 text-tertiary">{single.state_name}</span>
+                              {stateControl(single)}
                             </>
                           ) : (
                             <span className="text-tertiary">{entry.name}</span>
@@ -291,19 +306,19 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
                     {open && entry.kind !== "issue" && (
                       <div className="space-y-1 pb-2 pl-6">
                         {items.map((item) => (
-                          <Link
+                          <div
                             key={item.id}
-                            href={itemHref(item)}
                             className="flex items-center gap-2 rounded py-0.5 pr-3 text-12 hover:bg-layer-1"
                           >
-                            {stateDot(item)}
-                            <span className="font-mono text-tertiary">{item.identifier}</span>
-                            <span className="flex-grow truncate text-secondary hover:text-primary">{item.name}</span>
+                            <Link href={itemHref(item)} className="flex min-w-0 flex-grow items-center gap-2">
+                              <span className="font-mono text-tertiary">{item.identifier}</span>
+                              <span className="truncate text-secondary hover:text-primary">{item.name}</span>
+                            </Link>
                             {item.shared && (
                               <span className="rounded bg-layer-2 px-1 text-11 text-tertiary">shared</span>
                             )}
-                            <span className="text-11 text-tertiary">{item.state_name}</span>
-                          </Link>
+                            {stateControl(item)}
+                          </div>
                         ))}
                         {items.length === 0 && <div className="text-12 text-tertiary">No work items in it yet.</div>}
                       </div>
@@ -363,12 +378,14 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
             deliverable={data}
             onChange={() => void mutate()}
           />
-          <DeliverableRemarks
-            workspaceSlug={workspaceSlug}
-            projectId={projectId}
-            deliverable={data}
-            onChange={() => void mutate()}
-          />
+          <div id="remarks" className="scroll-mt-4">
+            <DeliverableRemarks
+              workspaceSlug={workspaceSlug}
+              projectId={projectId}
+              deliverable={data}
+              onChange={() => void mutate()}
+            />
+          </div>
         </div>
 
         {/* properties */}

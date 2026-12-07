@@ -31,6 +31,8 @@ type BaseProps = {
   /** "field" fills its form column; "inline" sizes to its text, for toolbars and filters */
   variant?: "field" | "inline";
   className?: string;
+  /** the options come from a search the caller runs; the list is not filtered here */
+  onSearch?: (query: string) => void;
 };
 
 type Props = BaseProps & { value: string; onChange: (value: string) => void };
@@ -71,9 +73,10 @@ function QaDropdown(
     setQuery,
   });
   const words = query.trim().toLowerCase();
-  const shown = words
-    ? options.filter((o) => o.label.toLowerCase().includes(words) || o.hint?.toLowerCase().includes(words))
-    : options;
+  const shown =
+    words && !props.onSearch
+      ? options.filter((o) => o.label.toLowerCase().includes(words) || o.hint?.toLowerCase().includes(words))
+      : options;
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the keys open, move through and close the list
@@ -122,7 +125,10 @@ function QaDropdown(
                   ref={inputRef}
                   className="w-full bg-transparent py-1 text-12 text-secondary placeholder:text-placeholder focus:outline-none"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    props.onSearch?.(e.target.value);
+                  }}
                   placeholder="Search"
                   onKeyDown={searchInputKeyDown}
                 />
@@ -156,7 +162,8 @@ function QaDropdown(
               </div>
             </div>
           </Combobox.Options>,
-          document.body
+          // inside a dialog the list goes in its panel, so a pick is not a click outside the dialog
+          referenceElement?.closest<HTMLElement>('[id^="headlessui-dialog-panel"]') ?? document.body
         )}
     </Combobox>
   );

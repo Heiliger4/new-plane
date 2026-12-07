@@ -45,6 +45,10 @@ class QaTracker(WorkspaceBaseModel):
     description = models.CharField(max_length=255, blank=True, default="")
     color = models.CharField(max_length=7, default="#A03A43")
     has_test_cases = models.BooleanField(default=False)
+    # a help desk (Call center): an inbox with queues and SLA timers, a conversation per ticket, macros and a FAQ
+    is_helpdesk = models.BooleanField(default=False, db_default=False)
+    # per priority key: {"first_response": minutes, "resolve": minutes}
+    sla = models.JSONField(default=dict, blank=True)
     # the teamspaces that work this tracker: it is on in every project where one of them is enabled. With none, each
     # project turns it on by hand.
     teams = models.ManyToManyField("db.GlobalTeam", blank=True, related_name="qa_trackers")
@@ -532,8 +536,17 @@ class QaBug(ProjectBaseModel):
     status = models.ForeignKey(QaDefectStatus, on_delete=models.SET_NULL, null=True, blank=True, related_name="bugs")
     # the teamspace that has it now: QA while it is tested, a dev teamspace while it is fixed
     team = models.ForeignKey("db.GlobalTeam", on_delete=models.SET_NULL, null=True, blank=True, related_name="qa_bugs")
+    # every teamspace it is assigned to; team keeps the first of them
+    teams = models.ManyToManyField("db.GlobalTeam", blank=True, related_name="qa_assigned_bugs")
     found_in_build = models.CharField(max_length=255, blank=True, default="")
     environment = models.CharField(max_length=64, blank=True, default="")
+    # a help desk ticket: who called, how, and their account
+    caller_name = models.CharField(max_length=255, blank=True, default="", db_default="")
+    caller_phone = models.CharField(max_length=64, blank=True, default="", db_default="")
+    caller_channel = models.CharField(max_length=32, blank=True, default="", db_default="")
+    caller_account = models.CharField(max_length=64, blank=True, default="", db_default="")
+    # the first reply to the caller (the first-response SLA stops there)
+    first_response_at = models.DateTimeField(null=True, blank=True)
     steps = models.TextField(blank=True, default="")
     expected_result = models.TextField(blank=True, default="")
     actual_result = models.TextField(blank=True, default="")
@@ -624,3 +637,67 @@ class QaRequest(ProjectBaseModel):
 
     def __str__(self):
         return f"{self.issue_id} -> {self.tracker_id} ({self.status})"
+
+
+class QaTicketMessage(ProjectBaseModel):
+    """A help desk ticket's conversation: a reply to the caller, or an internal note only staff see."""
+
+    class Kind(models.TextChoices):
+        REPLY = "reply", "Reply"
+        NOTE = "note", "Internal note"
+
+    bug = models.ForeignKey(QaBug, on_delete=models.CASCADE, related_name="messages")
+    kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.REPLY)
+    body = models.TextField()
+
+    class Meta:
+        verbose_name = "QA Ticket Message"
+        verbose_name_plural = "QA Ticket Messages"
+        db_table = "qa_ticket_messages"
+        ordering = ("created_at",)
+
+    def __str__(self):
+        return f"{self.kind} <{self.bug_id}>"
+
+
+class QaMacro(WorkspaceBaseModel):
+    """A saved help desk answer: its text, and the status and priority it sets on the ticket."""
+
+    tracker = models.ForeignKey(QaTracker, on_delete=models.CASCADE, related_name="macros")
+    name = models.CharField(max_length=100)
+    kind = models.CharField(max_length=8, choices=QaTicketMessage.Kind.choices, default=QaTicketMessage.Kind.REPLY)
+    body = models.TextField(blank=True, default="")
+    status = models.ForeignKey(QaDefectStatus, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    priority = models.CharField(max_length=32, blank=True, default="")
+    sort_order = models.FloatField(default=65535)
+
+    class Meta:
+        verbose_name = "QA Macro"
+        verbose_name_plural = "QA Macros"
+        db_table = "qa_macros"
+        ordering = ("sort_order", "created_at")
+
+    def __str__(self):
+        return self.name
+
+
+class QaFaq(ProjectBaseModel):
+    """A help desk question and its answer, for a tracker in a project."""
+
+    tracker = models.ForeignKey(QaTracker, on_delete=models.CASCADE, related_name="faqs")
+    question = models.CharField(max_length=500)
+    answer = models.TextField(blank=True, default="")
+    # the group it shows under ("Cards", "PIN & OTP" ...); empty is Other
+    topic = models.CharField(max_length=64, blank=True, default="")
+    # how often an agent put the answer in a reply
+    use_count = models.PositiveIntegerField(default=0)
+    sort_order = models.FloatField(default=65535)
+
+    class Meta:
+        verbose_name = "QA FAQ"
+        verbose_name_plural = "QA FAQs"
+        db_table = "qa_faqs"
+        ordering = ("sort_order", "created_at")
+
+    def __str__(self):
+        return self.question[:60]

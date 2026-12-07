@@ -6,7 +6,7 @@ import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import { AlertModalCore, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
-import { renderFormattedDate } from "@plane/utils";
+import { cn, renderFormattedDate } from "@plane/utils";
 // components
 import { useGlobalTeams } from "@/components/project-teamspaces/global/use-global-teams";
 // services
@@ -24,6 +24,7 @@ import { QaOptionBadge } from "./option-badge";
 import { QaBugStatusControl, QaStatusHistory, QaStatusPill } from "./bug-status";
 import { QaEvidenceList } from "./evidence-list";
 import { useQaMembers, useQaPermissions } from "./use-qa";
+import { QaTicketView } from "./helpdesk/inbox";
 
 type Props = { workspaceSlug: string; projectId: string; bugId: string };
 
@@ -88,64 +89,78 @@ export const QaBugPage = observer(function QaBugPage(props: Props) {
     );
 
   const canDelete = isAdmin || bug.reported_by_id === currentUserId;
+  // a help desk ticket shows as a conversation with its caller
+  const helpdesk = !!trackerContext?.tracker?.is_helpdesk && trackerContext.tracker.id === bug.tracker_id;
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      {canEdit && (
+        <Button
+          variant="secondary"
+          size={helpdesk ? "sm" : undefined}
+          prependIcon={<Pencil className="h-3.5 w-3.5" />}
+          onClick={() => setEditing(true)}
+        >
+          Edit
+        </Button>
+      )}
+      {canDelete && (
+        <Button
+          variant="error-outline"
+          size={helpdesk ? "sm" : undefined}
+          prependIcon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => setDeleting(true)}
+        >
+          Delete
+        </Button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-page-x py-5">
+    <div
+      className={cn(
+        "mx-auto flex w-full flex-col gap-5 px-page-x py-5",
+        helpdesk ? "max-w-[1400px]" : "max-w-[1100px]"
+      )}
+    >
       <Link
         href={qaPath(workspaceSlug, projectId, "defects")}
         className="flex w-fit items-center gap-1.5 text-13 text-secondary hover:text-primary"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        Defects
+        {helpdesk ? "Tickets" : "Defects"}
       </Link>
 
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-subtle pb-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-13 text-tertiary">
-            <span className="font-medium text-secondary">{bug.key}</span>
-            <QaStatusPill status={bug.status} />
-            {bug.labels.map((key) => (
-              <QaOptionBadge
-                key={key}
-                kind="label"
-                value={key}
-                className="rounded-full border border-subtle px-2 py-0.5 text-12"
-              />
-            ))}
-            {bug.source_issue ? (
-              <Link
-                href={`/${workspaceSlug}/browse/${bug.source_issue.key}/`}
-                className="hover:text-primary hover:underline"
-              >
-                From {bug.source_issue.key}
-              </Link>
-            ) : (
-              <span>{bug.source === "exploratory" ? "Found outside the test cases" : "From a failed case"}</span>
-            )}
+      {!helpdesk && (
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-subtle pb-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-13 text-tertiary">
+              <span className="font-medium text-secondary">{bug.key}</span>
+              <QaStatusPill status={bug.status} />
+              {bug.labels.map((key) => (
+                <QaOptionBadge
+                  key={key}
+                  kind="label"
+                  value={key}
+                  className="rounded-full border border-subtle px-2 py-0.5 text-12"
+                />
+              ))}
+              {bug.source_issue ? (
+                <Link
+                  href={`/${workspaceSlug}/browse/${bug.source_issue.key}/`}
+                  className="hover:text-primary hover:underline"
+                >
+                  From {bug.source_issue.key}
+                </Link>
+              ) : (
+                <span>{bug.source === "exploratory" ? "Found outside the test cases" : "From a failed case"}</span>
+              )}
+            </div>
+            <h1 className="text-20 font-semibold text-primary">{bug.title}</h1>
           </div>
-          <h1 className="text-20 font-semibold text-primary">{bug.title}</h1>
+          {actions}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {canEdit && (
-            <Button
-              variant="secondary"
-              prependIcon={<Pencil className="h-3.5 w-3.5" />}
-              onClick={() => setEditing(true)}
-            >
-              Edit
-            </Button>
-          )}
-          {canDelete && (
-            <Button
-              variant="error-outline"
-              prependIcon={<Trash2 className="h-3.5 w-3.5" />}
-              onClick={() => setDeleting(true)}
-            >
-              Delete
-            </Button>
-          )}
-        </div>
-      </div>
+      )}
       <ModalCore
         isOpen={editing}
         handleClose={() => setEditing(false)}
@@ -182,87 +197,110 @@ export const QaBugPage = observer(function QaBugPage(props: Props) {
         }}
         isSubmitting={isDeleting}
         title={`Delete ${bug.key}?`}
-        content={<>The bug, its evidence and its history are removed. Its failed case can get a new bug.</>}
+        content={
+          helpdesk ? (
+            <>The ticket and its conversation are removed.</>
+          ) : (
+            <>The bug, its evidence and its history are removed. Its failed case can get a new bug.</>
+          )
+        }
         primaryButtonText={{ loading: "Deleting", default: "Delete" }}
         secondaryButtonText="Cancel"
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex min-w-0 flex-col gap-5">
-          {bug.description && <Field label="Description">{bug.description}</Field>}
-          {bug.steps && <Field label="Steps to reproduce">{bug.steps}</Field>}
-          {bug.expected_result && <Field label="Expected result">{bug.expected_result}</Field>}
-          {bug.actual_result && <Field label="Actual result">{bug.actual_result}</Field>}
-          {!bug.steps && !bug.expected_result && !bug.actual_result && (
-            <p className="text-13 text-tertiary">No steps or results were written for this bug.</p>
-          )}
+      {helpdesk ? (
+        <div className="flex h-[calc(100vh-210px)] min-h-[480px] overflow-hidden rounded-lg border border-subtle">
+          <QaTicketView
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            bugId={bug.id}
+            actions={actions}
+            onChanged={() => void mutate()}
+          />
         </div>
-        <aside className="flex flex-col gap-5">
-          <div className="rounded-lg border border-subtle p-3">
-            <QaBugStatusControl
-              workspaceSlug={workspaceSlug}
-              projectId={projectId}
-              bugId={bug.id}
-              status={bug.status}
-              disabled={!canEdit}
-              allowedStatusIds={bug.allowed_status_ids}
-              canChange={bug.can_change}
-              onChanged={(updated) => void mutate(updated, { revalidate: false })}
-            />
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-w-0 flex-col gap-5">
+            {bug.description && <Field label="Description">{bug.description}</Field>}
+            {bug.steps && <Field label="Steps to reproduce">{bug.steps}</Field>}
+            {bug.expected_result && <Field label="Expected result">{bug.expected_result}</Field>}
+            {bug.actual_result && <Field label="Actual result">{bug.actual_result}</Field>}
+            {!bug.steps && !bug.expected_result && !bug.actual_result && (
+              <p className="text-13 text-tertiary">No steps or results were written for this bug.</p>
+            )}
           </div>
-          <div className="rounded-lg bg-layer-1 px-3 py-2">
-            <Detail label="Severity">
-              <QaOptionBadge kind="severity" value={bug.severity} empty="Not set" />
-            </Detail>
-            <Detail label="Priority">
-              <QaOptionBadge kind="priority" value={bug.priority} empty="Not set" />
-            </Detail>
-            <Detail label="Team">{teams.find((t) => t.id === bug.team_id)?.name ?? "No team"}</Detail>
-            <Detail label="Assignees">
-              {bug.assignee_ids.length ? bug.assignee_ids.map((id) => nameOf(id)).join(", ") : "No one yet"}
-            </Detail>
-            {bug.service_name && <Detail label="Service">{bug.service_name}</Detail>}
-            {bug.cases.length > 0 && (
-              <Detail label="Test cases">
-                <span className="flex flex-col items-end gap-0.5">
-                  {bug.cases.map((c) => (
-                    <span key={c.id} className="max-w-56 truncate" title={c.title}>
-                      {c.key} · {c.title}
-                    </span>
-                  ))}
-                </span>
+          <aside className="flex flex-col gap-5">
+            <div className="rounded-lg border border-subtle p-3">
+              <QaBugStatusControl
+                workspaceSlug={workspaceSlug}
+                projectId={projectId}
+                bugId={bug.id}
+                status={bug.status}
+                disabled={!canEdit}
+                allowedStatusIds={bug.allowed_status_ids}
+                canChange={bug.can_change}
+                onChanged={(updated) => void mutate(updated, { revalidate: false })}
+              />
+            </div>
+            <div className="rounded-lg bg-layer-1 px-3 py-2">
+              <Detail label="Severity">
+                <QaOptionBadge kind="severity" value={bug.severity} empty="Not set" />
               </Detail>
-            )}
-            {bug.case && (
-              <Detail label="Failed case">
-                <Link
-                  className="text-accent-primary hover:underline"
-                  href={qaPath(workspaceSlug, projectId, `defects/${bug.case.run_id}/${bug.case.case_id}`)}
-                >
-                  {bug.case.key} · {bug.case.run_name}
-                </Link>
+              <Detail label="Priority">
+                <QaOptionBadge kind="priority" value={bug.priority} empty="Not set" />
               </Detail>
-            )}
-            {bug.found_in_build && <Detail label="Found in build">{bug.found_in_build}</Detail>}
-            {bug.environment && <Detail label="Environment">{bug.environment}</Detail>}
-            <Detail label="Reported">
-              {bug.reported_by_id ? nameOf(bug.reported_by_id) : "—"} · {renderFormattedDate(bug.created_at)}
-            </Detail>
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className="text-11 font-semibold tracking-wide text-tertiary uppercase">Evidence</span>
-            {bug.evidence.length ? (
-              <QaEvidenceList evidence={bug.evidence} />
-            ) : (
-              <p className="text-12 text-tertiary">No evidence.</p>
-            )}
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className="text-11 font-semibold tracking-wide text-tertiary uppercase">History</span>
-            <QaStatusHistory history={bug.history ?? []} nameOf={nameOf} />
-          </div>
-        </aside>
-      </div>
+              <Detail label="Team">
+                {teams
+                  .filter((t) => (bug.team_ids ?? [bug.team_id]).includes(t.id))
+                  .map((t) => t.name)
+                  .join(", ") || "No team"}
+              </Detail>
+              <Detail label="Assignees">
+                {bug.assignee_ids.length ? bug.assignee_ids.map((id) => nameOf(id)).join(", ") : "No one yet"}
+              </Detail>
+              {bug.service_name && <Detail label="Service">{bug.service_name}</Detail>}
+              {bug.cases.length > 0 && (
+                <Detail label="Test cases">
+                  <span className="flex flex-col items-end gap-0.5">
+                    {bug.cases.map((c) => (
+                      <span key={c.id} className="max-w-56 truncate" title={c.title}>
+                        {c.key} · {c.title}
+                      </span>
+                    ))}
+                  </span>
+                </Detail>
+              )}
+              {bug.case && (
+                <Detail label="Failed case">
+                  <Link
+                    className="text-accent-primary hover:underline"
+                    href={qaPath(workspaceSlug, projectId, `defects/${bug.case.run_id}/${bug.case.case_id}`)}
+                  >
+                    {bug.case.key} · {bug.case.run_name}
+                  </Link>
+                </Detail>
+              )}
+              {bug.found_in_build && <Detail label="Found in build">{bug.found_in_build}</Detail>}
+              {bug.environment && <Detail label="Environment">{bug.environment}</Detail>}
+              <Detail label="Reported">
+                {bug.reported_by_id ? nameOf(bug.reported_by_id) : "—"} · {renderFormattedDate(bug.created_at)}
+              </Detail>
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className="text-11 font-semibold tracking-wide text-tertiary uppercase">Evidence</span>
+              {bug.evidence.length ? (
+                <QaEvidenceList evidence={bug.evidence} />
+              ) : (
+                <p className="text-12 text-tertiary">No evidence.</p>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className="text-11 font-semibold tracking-wide text-tertiary uppercase">History</span>
+              <QaStatusHistory history={bug.history ?? []} nameOf={nameOf} />
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 });

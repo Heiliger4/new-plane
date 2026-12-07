@@ -192,7 +192,8 @@ class TestPlan:
             dev.post(f"{setup['base']}/deliverables/", {"name": "x", "phase_id": phase}, format="json").status_code
             == 403
         )
-        setup["admin"].patch(f"{setup['base']}/", {"manager_id": str(setup["dev"].id)}, format="json")
+        # a Project Manager of the project is the plan's PM
+        setup["project"].project_managers.add(setup["dev"])
         assert (
             dev.post(f"{setup['base']}/deliverables/", {"name": "x", "phase_id": phase}, format="json").status_code
             == 201
@@ -273,7 +274,8 @@ class TestStatusUpdates:
         from plane.bgtasks.project_plan_task import weekly_plan_updates
         from plane.utils.project_plan.plan import ADDIS_ABABA
 
-        setup["admin"].patch(f"{setup['base']}/", {"manager_id": str(setup["owner"].id)}, format="json")
+        setup["project"].project_managers.add(setup["owner"])
+        setup["admin"].get(f"{setup['base']}/")  # opening the plan makes it
         thursday = timezone.datetime(2026, 12, 10, 10, 0, tzinfo=ADDIS_ABABA)
         with mock.patch("django.utils.timezone.now", return_value=thursday):
             assert weekly_plan_updates()["reminded"] == 1

@@ -2,7 +2,7 @@
 The project plan's API: the plan (phases, deliverables and their numbers), a deliverable's scope, actions and remarks,
 the baseline, the weekly status updates, and the workspace portfolio.
 
-Who may do what: project members read the plan; project admins and the plan's manager (PM) change it; a deliverable's
+Who may do what: members read the plan; project admins and the project's managers (PMs) change it; a deliverable's
 owner sets its manual progress and pending reason and keeps its actions and remarks; an action's assignee ticks it.
 """
 
@@ -82,8 +82,9 @@ class PlanContext:
     @property
     def can_edit(self):
         if self._admin is None:
-            self._admin = is_project_admin(self.user, self.slug, self.project.id) or (
-                self.plan is not None and str(self.plan.manager_id) == str(self.user.id)
+            self._admin = (
+                is_project_admin(self.user, self.slug, self.project.id)
+                or self.project.project_managers.filter(pk=self.user.id).exists()
             )
         return self._admin
 
@@ -119,12 +120,7 @@ class ProjectPlanEndpoint(BaseAPIView):
             return denied
         if not ctx.can_edit:
             return _error(EDIT_DENIED, status.HTTP_403_FORBIDDEN)
-        if "manager_id" in request.data:
-            try:
-                ctx.plan.manager_id = _member_id(ctx.project, request.data.get("manager_id"))
-            except ValueError as error:
-                return _error(str(error))
-            ctx.plan.save(update_fields=["manager", "updated_at"])
+        # the PMs are the project's Project Managers, set in the project's member settings
         return Response(plan_data(ctx.plan, ctx.can_edit))
 
 
@@ -590,11 +586,11 @@ class PlanPortfolioEndpoint(BaseAPIView):
             .distinct("project_id")
         ):
             latest[str(update.project_id)] = update
-        from plane.db.models import ProjectPlan
-
-        managers = dict(
-            ProjectPlan.objects.filter(project_id__in=list(projects)).values_list("project_id", "manager_id")
-        )
+        managers = {}
+        for project_id, user_id in Project.project_managers.through.objects.filter(
+            project_id__in=list(projects)
+        ).values_list("project_id", "user_id"):
+            managers.setdefault(str(project_id), []).append(str(user_id))
         result = []
         for project_id, project in projects.items():
             rows_for = stats.get(project_id, {"rows": []})["rows"]
@@ -605,7 +601,7 @@ class PlanPortfolioEndpoint(BaseAPIView):
                     "project_id": project_id,
                     "name": project.name,
                     "identifier": project.identifier,
-                    "manager_id": str(managers.get(project.id)) if managers.get(project.id) else None,
+                    "manager_ids": managers.get(str(project.id), []),
                     "health": (update.health if update else "") or summary["suggested_health"],
                     "health_set": bool(update and update.health),
                     "progress": summary["progress"],

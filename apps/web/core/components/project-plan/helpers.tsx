@@ -1,5 +1,7 @@
 import { useParams } from "next/navigation";
-import type { TPlanDeliverableStatus, TPlanHealth } from "@plane/types";
+import { Clock } from "lucide-react";
+import { StateGroupIcon } from "@plane/propel/icons";
+import type { TPlanDeliverableStatus, TPlanHealth, TStateGroups } from "@plane/types";
 import { cn } from "@plane/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
@@ -26,18 +28,52 @@ export const HEALTH_META: Record<TPlanHealth, { label: string; chip: string; dot
 
 export const HEALTH_KEYS: TPlanHealth[] = ["on_track", "at_risk", "off_track"];
 
+const STATUS_GROUP: Record<Exclude<TPlanDeliverableStatus, "pending">, TStateGroups> = {
+  completed: "completed",
+  in_progress: "started",
+  not_started: "unstarted",
+};
+
+/** A deliverable's status as a pill with the work item state icon. */
 export function StatusChip(props: { status: TPlanDeliverableStatus; className?: string }) {
   const meta = STATUS_META[props.status];
   return (
     <span
       className={cn(
-        "inline-flex rounded px-1.5 py-0.5 text-11 font-medium whitespace-nowrap",
-        meta.chip,
+        "inline-flex items-center gap-1.5 rounded-full border border-subtle px-2 py-0.5 text-12 whitespace-nowrap text-primary",
         props.className
       )}
     >
+      {props.status === "pending" ? (
+        <Clock className="size-3.5 text-accent-primary" />
+      ) : (
+        <StateGroupIcon stateGroup={STATUS_GROUP[props.status]} className="size-3.5" />
+      )}
       {meta.label}
     </span>
+  );
+}
+
+/** A small ring filled to a percentage. */
+export function ProgressRing(props: { value: number; size?: number; className?: string }) {
+  const { value, size = 16 } = props;
+  const r = (size - 3) / 2;
+  const length = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className={cn("-rotate-90", props.className)}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={2} className="stroke-layer-3" />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeDasharray={length}
+        strokeDashoffset={length * (1 - Math.min(100, Math.max(0, value)) / 100)}
+        className={value >= 100 ? "stroke-success-primary" : "stroke-warning-primary"}
+      />
+    </svg>
   );
 }
 

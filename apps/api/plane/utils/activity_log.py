@@ -249,10 +249,14 @@ def _clip(value, depth=0):
     return str(value)[:MAX_VALUE_CHARS]
 
 
-def changes_from_body(body):
-    """[{field, value}] for the fields sent, secrets left out and large fields marked as changed."""
+def changes_from_body(body, before=None):
+    """
+    [{field, value, from?}] for the fields sent, secrets left out and large fields marked as changed. before: the
+    fields' values before the change (old_values), kept as "from" where they differ.
+    """
     if not isinstance(body, dict):
         return []
+    before = before or {}
     changes = []
     for key, value in list(body.items())[:40]:
         if SECRET_KEY.search(key):
@@ -260,8 +264,120 @@ def changes_from_body(body):
         if key in OPAQUE_FIELDS:
             changes.append({"field": key, "value": None, "opaque": True})
             continue
-        changes.append({"field": key, "value": _clip(value)})
+        change = {"field": key, "value": _clip(value)}
+        if key in before and _same(before[key], change["value"]) is False:
+            change["from"] = before[key]
+        changes.append(change)
     return changes
+
+
+def _same(old, new):
+    if isinstance(old, list) and isinstance(new, list):
+        return sorted(str(item) for item in old) == sorted(str(item) for item in new)
+    return str(old) == str(new)
+
+
+# the things whose fields are read before a change, to keep what they were
+def _resource_models():
+    from plane.db import models as m
+
+    return {
+        "issue": m.Issue,
+        "sub-work item": m.Issue,
+        "bug": m.QaBug,
+        "project": m.Project,
+        "cycle": m.Cycle,
+        "module": m.Module,
+        "page": m.Page,
+        "state": m.State,
+        "label": m.Label,
+        "run": m.QaTestRun,
+        "tracker": m.QaTracker,
+        "defect statuse": m.QaDefectStatus,
+        "release": m.ProjectRelease,
+        "view": m.IssueView,
+    }
+
+
+def _plain(value):
+    """A field's value as the log keeps it."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return _clip(value)
+    if isinstance(value, (list, tuple)):
+        return _clip([_plain(item) for item in value])
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return _clip(value) if isinstance(value, dict) else str(value)[:MAX_VALUE_CHARS]
+
+
+def _member_role_id(slug, user_id):
+    """A workspace member's role, as the id of the workspace's named role."""
+    from plane.db import models as m
+    from plane.utils.permissions.registry import BUILT_IN_KEY_BY_BASE
+
+    member = m.WorkspaceMember.objects.filter(workspace__slug=slug, member_id=user_id, is_active=True).first()
+    if member is None:
+        return None
+    if member.custom_role_id:
+        return str(member.custom_role_id)
+    role = m.WorkspaceRole.objects.filter(
+        workspace_id=member.workspace_id, key=BUILT_IN_KEY_BY_BASE.get(member.role)
+    ).first()
+    return str(role.id) if role else None
+
+
+def old_values(slug, info, body):
+    """{field: value} of the fields the body changes, as they are before the change (what is known of them)."""
+    if not isinstance(body, dict) or not info["resource_id"]:
+        return {}
+    fields = [key for key in list(body)[:40] if key not in OPAQUE_FIELDS and not SECRET_KEY.search(key)]
+    if not fields:
+        return {}
+    # a member's named role (Roles & permissions)
+    if info["resource_type"] == "member" and info["parent_noun"] == "roles":
+        return {"role_id": _member_role_id(slug, info["resource_id"])} if "role_id" in fields else {}
+    model = _resource_models().get(info["resource_type"])
+    if info["resource_type"] == "member":
+        from plane.db import models as members
+
+        model = members.ProjectMember if info["project_id"] else members.WorkspaceMember
+    if model is None:
+        return {}
+    manager = getattr(model, "all_objects", model.objects)
+    instance = manager.filter(pk=info["resource_id"]).first()
+    if instance is None:
+        return {}
+    from plane.db import models as m
+
+    before = {}
+    for key in fields:
+        try:
+            # a work item's people and labels live in their own tables, with removed rows kept
+            if model is m.Issue and key in ("assignee_ids", "label_ids"):
+                through, column = (
+                    (m.IssueAssignee, "assignee_id") if key == "assignee_ids" else (m.IssueLabel, "label_id")
+                )
+                before[key] = [
+                    str(i)
+                    for i in through.objects.filter(issue=instance, deleted_at__isnull=True).values_list(
+                        column, flat=True
+                    )
+                ]
+                continue
+            if key.endswith("_ids"):
+                relation = getattr(instance, key[:-4] + "s", None)
+                if relation is not None and hasattr(relation, "values_list"):
+                    before[key] = [str(i) for i in relation.values_list("id", flat=True)]
+                    continue
+            if hasattr(instance, key):
+                value = getattr(instance, key)
+                if not callable(value) and not hasattr(value, "_meta"):
+                    before[key] = _plain(value)
+        except Exception:
+            continue
+    return before
 
 
 def read_json_body(request):
@@ -312,6 +428,9 @@ def name_of(resource_type, resource_id):
             "teamspace": (m.ProjectTeam, "name"),
             "release": (m.ProjectRelease, "name"),
             "role": (m.WorkspaceRole, "name"),
+            "bug": (m.QaBug, "title"),
+            "run": (m.QaTestRun, "name"),
+            "tracker": (m.QaTracker, "name"),
         }
         if resource_type == "comment":
             comment = (

@@ -1,7 +1,7 @@
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 // icons
-import { Circle, FileSpreadsheet } from "lucide-react";
+import { Circle, Import as ImportIcon } from "lucide-react";
 // plane imports
 import {
   EUserPermissions,
@@ -16,6 +16,7 @@ import { NewTabIcon, WorkItemsIcon } from "@plane/propel/icons";
 import { Tooltip } from "@plane/propel/tooltip";
 import { EIssuesStoreType } from "@plane/types";
 import { Breadcrumbs, Header } from "@plane/ui";
+import { cn } from "@plane/utils";
 // components
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { CountChip } from "@/components/common/count-chip";
@@ -63,6 +64,10 @@ export const IssuesHeader = observer(function IssuesHeader() {
   const isFrozen = useIsProjectFrozen(projectId?.toString());
   const canUserCreateIssue =
     canCreateWorkItems &&
+    !isFrozen &&
+    allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT);
+  const canImport =
+    canImportWorkItems &&
     !isFrozen &&
     allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT);
 
@@ -118,31 +123,36 @@ export const IssuesHeader = observer(function IssuesHeader() {
             canUserCreateIssue={canUserCreateIssue}
           />
         </div>
-        {canImportWorkItems &&
-          !isFrozen &&
-          allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT) && (
-            <Button
-              variant="secondary"
-              size="lg"
-              prependIcon={<FileSpreadsheet className="h-3.5 w-3.5" />}
-              onClick={() => router.push(`/${workspaceSlug}/projects/${projectId}/issues/import`)}
-              className="hidden md:flex"
-            >
-              Import
-            </Button>
-          )}
-        {canUserCreateIssue && (
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={() => {
-              toggleCreateIssueModal(true, EIssuesStoreType.PROJECT);
-            }}
-            data-ph-element={WORK_ITEM_TRACKER_ELEMENTS.HEADER_ADD_BUTTON.WORK_ITEMS}
-          >
-            <div className="block sm:hidden">{t("issue.label", { count: 1 })}</div>
-            <div className="hidden sm:block">{t("issue.add.label")}</div>
-          </Button>
+        {(canUserCreateIssue || canImport) && (
+          <div className="flex items-center">
+            {canUserCreateIssue && (
+              <Button
+                variant="primary"
+                size="lg"
+                className={cn(canImport && "rounded-r-none")}
+                onClick={() => {
+                  toggleCreateIssueModal(true, EIssuesStoreType.PROJECT);
+                }}
+                data-ph-element={WORK_ITEM_TRACKER_ELEMENTS.HEADER_ADD_BUTTON.WORK_ITEMS}
+              >
+                <div className="block sm:hidden">{t("issue.label", { count: 1 })}</div>
+                <div className="hidden sm:block">{t("issue.add.label")}</div>
+              </Button>
+            )}
+            {canImport && (
+              <Tooltip tooltipContent="Import" position="bottom">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  aria-label="Import"
+                  className={cn("hidden px-2 md:flex", canUserCreateIssue && "rounded-l-none border-l border-white/30")}
+                  onClick={() => router.push(`/${workspaceSlug}/projects/${projectId}/issues/import`)}
+                >
+                  <ImportIcon className="h-3.5 w-3.5" />
+                </Button>
+              </Tooltip>
+            )}
+          </div>
         )}
       </Header.RightItem>
     </Header>

@@ -4,9 +4,10 @@ import Link from "next/link";
 import useSWR, { useSWRConfig } from "swr";
 import { Bug } from "lucide-react";
 // plane imports
-import { Button } from "@plane/propel/button";
+import { Button, getButtonStyling } from "@plane/propel/button";
+import { Tooltip } from "@plane/propel/tooltip";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
-import { sanitizeHTML } from "@plane/utils";
+import { cn, sanitizeHTML } from "@plane/utils";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
@@ -57,16 +58,45 @@ export const AddToDefectButton = observer(function AddToDefectButton(props: {
   const { canEdit } = useQaPermissions(workspaceSlug, projectId);
   const { mutate } = useSWRConfig();
   const [open, setOpen] = useState(false);
-  if (!enabled || !issue || !settings || !canEdit || !settings.defect_from_work_item) return null;
-  const states = settings.defect_from_work_item_state_ids ?? [];
-  if (states.length && !(issue.state_id && states.includes(issue.state_id))) return null;
+  const defects = useWorkItemDefects(workspaceSlug, projectId, issueId);
+  const count = defects?.length ?? 0;
+  if (!enabled || !issue) return null;
+  const states = settings?.defect_from_work_item_state_ids ?? [];
+  const canAdd =
+    !!settings &&
+    canEdit &&
+    settings.defect_from_work_item &&
+    (!states.length || (!!issue.state_id && states.includes(issue.state_id)));
+  // an open form stays open while the work item reloads
+  if (!canAdd && !count && !open) return null;
 
   return (
     <>
-      <Button variant="secondary" size="lg" disabled={disabled} onClick={() => setOpen(true)}>
-        <Bug className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />
-        <span className="text-body-xs-medium">Add to defect</span>
-      </Button>
+      <div className="flex items-stretch">
+        {canAdd && (
+          <Button
+            variant="secondary"
+            size="lg"
+            disabled={disabled}
+            className={cn(count > 0 && "rounded-r-none")}
+            onClick={() => setOpen(true)}
+          >
+            <Bug className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />
+            <span className="text-body-xs-medium">Add to defect</span>
+          </Button>
+        )}
+        {count > 0 && (
+          <Tooltip tooltipContent="Defects" position="bottom">
+            <Link
+              href={`${qaPath(workspaceSlug, projectId, "defects")}?work_item=${issueId}`}
+              className={cn(getButtonStyling("secondary", "lg"), "gap-1 px-2.5", canAdd && "rounded-l-none border-l-0")}
+            >
+              {!canAdd && <Bug className="h-3.5 w-3.5 flex-shrink-0 text-danger-primary" strokeWidth={2} />}
+              <span className="text-body-xs-medium tabular-nums">{count}</span>
+            </Link>
+          </Tooltip>
+        )}
+      </div>
       <ModalCore
         isOpen={open}
         handleClose={() => setOpen(false)}
@@ -112,17 +142,19 @@ export const WorkItemDefectsCard = observer(function WorkItemDefectsCard(props: 
 }) {
   const { workspaceSlug, projectId, issueId } = props;
   const defects = useWorkItemDefects(workspaceSlug, projectId, issueId);
+  const [showAll, setShowAll] = useState(false);
   if (!defects?.length) return null;
+  const shown = showAll ? defects : defects.slice(0, 3);
 
   return (
-    <div className="mt-4 rounded-lg border border-subtle p-3">
+    <div className="rounded-lg border border-subtle p-3">
       <span className="flex items-center gap-1.5 text-13 font-medium text-primary">
         <Bug className="size-3.5 text-danger-primary" />
         Defects
         <span className="font-normal text-12 text-tertiary">{defects.length}</span>
       </span>
       <ul className="mt-2 flex flex-col gap-1.5">
-        {defects.map((defect) => (
+        {shown.map((defect) => (
           <li key={defect.id}>
             <Link
               href={qaPath(workspaceSlug, projectId, `defects/bugs/${defect.id}`)}
@@ -145,6 +177,15 @@ export const WorkItemDefectsCard = observer(function WorkItemDefectsCard(props: 
           </li>
         ))}
       </ul>
+      {defects.length > 3 && (
+        <button
+          type="button"
+          onClick={() => setShowAll(!showAll)}
+          className="mt-1 px-1.5 text-12 text-tertiary hover:text-primary"
+        >
+          {showAll ? "See less" : `See more (${defects.length - 3})`}
+        </button>
+      )}
     </div>
   );
 });

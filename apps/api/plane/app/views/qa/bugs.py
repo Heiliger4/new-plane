@@ -85,6 +85,12 @@ def serialize_bug(bug, prefix, identifier):
         "actual_result": bug.actual_result,
         "reported_by_id": str(bug.created_by_id) if bug.created_by_id else None,
         "team_id": str(bug.team_id) if bug.team_id else None,
+        "team_ids": [str(team.id) for team in bug.teams.all()] or ([str(bug.team_id)] if bug.team_id else []),
+        "caller_name": bug.caller_name,
+        "caller_phone": bug.caller_phone,
+        "caller_channel": bug.caller_channel,
+        "caller_account": bug.caller_account,
+        "first_response_at": bug.first_response_at,
         "created_at": bug.created_at,
         "updated_at": bug.updated_at,
         "evidence": [serialize_evidence(e) for e in bug.evidence.all()],
@@ -118,7 +124,7 @@ def bug_queryset(project):
             "test_result__run",
             "test_result__case",
         )
-        .prefetch_related("evidence", "assignees", "cases")
+        .prefetch_related("evidence", "assignees", "cases", "teams")
     )
 
 
@@ -143,7 +149,8 @@ def work_item_and_cases(project, data, service, test_result):
         issue = Issue.issue_objects.filter(project=project, pk=data["source_issue_id"]).first()
         if issue is None:
             return None, [], {"source_issue_id": ["This work item is not in the project."]}
-        error = defect_button_error(project, issue)
+        # only linked from the tracker's form: the Add to defect rules (its state) don't apply
+        error = None if data.get("link_only") else defect_button_error(project, issue)
         if error:
             return None, [], {"error": error}
     case_ids = {str(case_id) for case_id in data.get("case_ids") or []}
@@ -158,12 +165,28 @@ def work_item_and_cases(project, data, service, test_result):
     return issue, cases, None
 
 
-def check_team(project, data):
-    """The body's team_id as one of the workspace's teamspaces: an error dict, or None."""
-    team_id = data.get("team_id")
-    if team_id and not GlobalTeam.objects.filter(workspace_id=project.workspace_id, pk=team_id).exists():
-        return {"team_id": ["Choose a teamspace of this workspace."]}
+def sent_team_ids(data):
+    """The teamspaces the body sets (team_ids, or the older single team_id), or None when it sets none."""
+    if "team_ids" in data:
+        return list(dict.fromkeys(str(team_id) for team_id in data["team_ids"]))
+    if "team_id" in data:
+        return [str(data["team_id"])] if data["team_id"] else []
     return None
+
+
+def check_team(project, data):
+    """The body's teamspaces as the workspace's: an error dict, or None."""
+    team_ids = sent_team_ids(data) or []
+    found = GlobalTeam.objects.filter(workspace_id=project.workspace_id, pk__in=team_ids).count()
+    if found != len(team_ids):
+        return {"team_ids": ["Choose teamspaces of this workspace."]}
+    return None
+
+
+def set_teams(bug, team_ids):
+    """Assign the bug to these teamspaces; team keeps the first."""
+    bug.teams.set(team_ids)
+    QaBug.objects.filter(pk=bug.pk).update(team_id=team_ids[0] if team_ids else None)
 
 
 def default_team(project, tracker, user):
@@ -294,9 +317,12 @@ class QaBugEndpoint(QaTabAccessMixin, BaseAPIView):
             source_issue=source_issue,
             cases=cases,
         )
-        team_id = data.get("team_id") if "team_id" in data else default_team(project, tracker, request.user)
-        if team_id:
-            QaBug.objects.filter(pk=bug.pk).update(team_id=team_id)
+        team_ids = sent_team_ids(data)
+        if team_ids is None:
+            default = default_team(project, tracker, request.user)
+            team_ids = [str(default)] if default else []
+        if team_ids:
+            set_teams(bug, team_ids)
         if start_status is not None and start_status.id != bug.status_id:
             change_status(bug, start_status, request.user, "")
         bug = bug_queryset(project).get(pk=bug.pk)
@@ -328,6 +354,10 @@ EDITABLE = [
     "labels",
     "found_in_build",
     "environment",
+    "caller_name",
+    "caller_phone",
+    "caller_channel",
+    "caller_account",
 ]
 
 
@@ -381,9 +411,9 @@ class QaBugDetailEndpoint(QaTabAccessMixin, BaseAPIView):
         require_change(workflow, bug.status)
         if new_status is not None and new_status.id != bug.status_id:
             require_set(workflow, new_status)
-        if "team_id" in data:
-            bug.team_id = data["team_id"]
-            bug.save(update_fields=["team", "updated_at"])
+        team_ids = sent_team_ids(data)
+        if team_ids is not None:
+            set_teams(bug, team_ids)
 
         fields = [key for key in EDITABLE if key in data]
         for key in fields:

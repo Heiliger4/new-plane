@@ -86,12 +86,15 @@ export const QaSettingsForm = observer(function QaSettingsForm(props: Props) {
     const ids = trackers.filter((t) => !t.by_teamspace && (t.id === trackerId ? on : t.enabled)).map((t) => t.id);
     try {
       await mutateTrackers(await qaService.setProjectTrackers(workspaceSlug, projectId, ids), { revalidate: false });
+      // a project's first tracker brings its settings
+      void mutate();
     } catch (error) {
       qaToastError(error);
     }
   };
 
-  if (!settings || !trackers) return <div className="py-6 text-13 text-tertiary">Loading…</div>;
+  // a project with no tracker yet has no tracker settings: only the trackers show
+  if (!trackers) return <div className="py-6 text-13 text-tertiary">Loading…</div>;
   const enabledCount = trackers.filter((t) => t.enabled).length;
 
   return (
@@ -128,42 +131,46 @@ export const QaSettingsForm = observer(function QaSettingsForm(props: Props) {
           )}
         </div>
       </Row>
-      <Row title="Add defect from work items">
-        <div className="flex flex-col gap-3">
-          <ToggleSwitch
-            value={settings.defect_from_work_item}
-            onChange={(on) => void saveDefectButton({ defect_from_work_item: on })}
-            label="Add defect from work items"
-          />
-          {settings.defect_from_work_item && (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-12 text-secondary">States</span>
-              <QaMultiSelect
-                className="max-w-md"
-                ariaLabel="States"
-                value={settings.defect_from_work_item_state_ids}
-                onChange={(ids) => void saveDefectButton({ defect_from_work_item_state_ids: ids })}
-                placeholder="Every state"
-                options={states.map((state) => ({
-                  value: state.id,
-                  label: state.name,
-                  icon: <StateGroupIcon stateGroup={state.group} color={state.color} className="size-3.5" />,
-                }))}
+      {settings && (
+        <>
+          <Row title="Add defect from work items">
+            <div className="flex flex-col gap-3">
+              <ToggleSwitch
+                value={settings.defect_from_work_item}
+                onChange={(on) => void saveDefectButton({ defect_from_work_item: on })}
+                label="Add defect from work items"
               />
+              {settings.defect_from_work_item && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-12 text-secondary">States</span>
+                  <QaMultiSelect
+                    className="max-w-md"
+                    ariaLabel="States"
+                    value={settings.defect_from_work_item_state_ids}
+                    onChange={(ids) => void saveDefectButton({ defect_from_work_item_state_ids: ids })}
+                    placeholder="Every state"
+                    options={states.map((state) => ({
+                      value: state.id,
+                      label: state.name,
+                      icon: <StateGroupIcon stateGroup={state.group} color={state.color} className="size-3.5" />,
+                    }))}
+                  />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </Row>
-      <Row title="Case ID prefix" description="Shown before each case number, like TC-7.">
-        <input
-          className={cn(inputClass, "w-32")}
-          value={prefix}
-          maxLength={12}
-          aria-label="Case ID prefix"
-          onChange={(e) => setPrefix(e.target.value)}
-          onBlur={() => void savePrefix()}
-        />
-      </Row>
+          </Row>
+          <Row title="Case ID prefix" description="Shown before each case number, like TC-7.">
+            <input
+              className={cn(inputClass, "w-32")}
+              value={prefix}
+              maxLength={12}
+              aria-label="Case ID prefix"
+              onChange={(e) => setPrefix(e.target.value)}
+              onBlur={() => void savePrefix()}
+            />
+          </Row>
+        </>
+      )}
     </section>
   );
 });

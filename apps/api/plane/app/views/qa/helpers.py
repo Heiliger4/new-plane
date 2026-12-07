@@ -144,6 +144,8 @@ def serialize_tracker(tracker):
         "description": tracker.description,
         "color": tracker.color,
         "has_test_cases": tracker.has_test_cases,
+        "is_helpdesk": tracker.is_helpdesk,
+        "sla": tracker.sla or {},
         "team_ids": [str(t) for t in tracker.teams.values_list("id", flat=True)],
         "permissions": tracker.permissions or {},
         "sort_order": tracker.sort_order,

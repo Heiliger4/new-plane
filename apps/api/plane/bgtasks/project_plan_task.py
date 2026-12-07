@@ -44,7 +44,7 @@ def _plans():
 
     return ProjectPlan.objects.filter(
         project__plan_view=True, project__archived_at__isnull=True, project__deleted_at__isnull=True
-    ).select_related("project", "project__workspace", "manager")
+    ).select_related("project", "project__workspace")
 
 
 @shared_task
@@ -60,10 +60,12 @@ def weekly_plan_updates():
     for plan in _plans():
         if (day, hour) >= (REMINDER_DAY, REMINDER_HOUR):
             update = draft_for_week(plan, week)
-            if update.status == PlanStatusUpdate.Status.DRAFT and plan.manager_id and not update.data.get("reminded"):
+            manager_ids = list(plan.project.project_managers.values_list("id", flat=True))
+            if update.status == PlanStatusUpdate.Status.DRAFT and manager_ids and not update.data.get("reminded"):
                 update.data["reminded"] = True
                 update.save(update_fields=["data", "updated_at"])
-                send_plan_reminder.delay(str(plan.manager_id), plan.project.name, plan_url(plan))
+                for manager_id in manager_ids:
+                    send_plan_reminder.delay(str(manager_id), plan.project.name, plan_url(plan))
                 counts["reminded"] += 1
             if (day, hour) >= (AUTO_PUBLISH_DAY, AUTO_PUBLISH_HOUR) and update.status == PlanStatusUpdate.Status.DRAFT:
                 publish(update, auto=True)

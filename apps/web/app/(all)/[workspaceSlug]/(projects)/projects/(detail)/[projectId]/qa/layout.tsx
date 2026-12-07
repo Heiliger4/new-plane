@@ -49,7 +49,9 @@ const QaTrackerPages = observer(function QaTrackerPages(props: { workspaceSlug: 
   const pathname = usePathname();
   const router = useAppRouter();
   const issuesOnly = !!tracker && !tracker.has_test_cases;
-  const onIssues = ["/qa/defects", "/qa/report", "/qa/intake"].some((path) => pathname.includes(path));
+  const onIssues = ["/qa/defects", "/qa/report", "/qa/intake", "/qa/inbox", "/qa/faq"].some((path) =>
+    pathname.includes(path)
+  );
   const tab = qaTabOfPath(pathname);
   const canView = (t: TQaTab) => tracker?.access?.[t]?.view !== false;
   // the first tab the person may view, for when they land on one they may not
@@ -65,9 +67,10 @@ const QaTrackerPages = observer(function QaTrackerPages(props: { workspaceSlug: 
   ).find(([t]) => (!issuesOnly || t === "issues" || t === "report" || t === "intake") && canView(t));
   const landed = tab === "overview" && !canView("overview");
   useEffect(() => {
-    if (issuesOnly && !onIssues) router.replace(`/${workspaceSlug}/projects/${projectId}/qa/defects`);
+    if (issuesOnly && !onIssues)
+      router.replace(`/${workspaceSlug}/projects/${projectId}/qa/${tracker?.is_helpdesk ? "inbox" : "defects"}`);
     else if (landed && firstTab) router.replace(`/${workspaceSlug}/projects/${projectId}/qa/${firstTab[1]}`);
-  }, [issuesOnly, onIssues, landed, firstTab, router, workspaceSlug, projectId]);
+  }, [issuesOnly, onIssues, landed, firstTab, router, workspaceSlug, projectId, tracker?.is_helpdesk]);
   if (isLoading || !tracker || (issuesOnly && !onIssues) || (landed && firstTab)) return null;
   if (!canView(tab))
     return (

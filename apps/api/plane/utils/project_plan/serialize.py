@@ -78,7 +78,8 @@ def plan_data(plan, can_edit):
     return {
         "id": str(plan.id),
         "project_id": str(plan.project_id),
-        "manager_id": _str(plan.manager_id),
+        # the project's Project Managers
+        "manager_ids": [str(user_id) for user_id in plan.project.project_managers.values_list("id", flat=True)],
         "baseline_at": plan.baseline_at,
         "phases": phases,
         "deliverables": deliverables,
@@ -137,6 +138,7 @@ def deliverable_detail(deliverable, permissions):
                 "name": issue.name,
                 "identifier": f"{issue.project.identifier}-{issue.sequence_id}",
                 "project_identifier": issue.project.identifier,
+                "project_id": str(issue.project_id),
                 "sequence_id": issue.sequence_id,
                 "state_id": str(issue.state_id) if issue.state_id else None,
                 "state_group": issue.state.group if issue.state else None,

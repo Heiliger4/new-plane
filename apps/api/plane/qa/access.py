@@ -1,6 +1,7 @@
 """
 Who may see and change each part of a tracker. A tracker keeps, per tab, the teamspaces that may view it and those
 that may edit it; an empty list means every project member. Admins (of the project or the workspace) always may.
+The intake is decided (accepted, declined, reopened) by the project's managers and admins only.
 """
 
 # Django imports
@@ -55,6 +56,10 @@ def is_admin(project, user):
     )
 
 
+def is_project_manager(project, user):
+    return project.project_managers.filter(pk=user.pk).exists()
+
+
 def user_team_ids(workspace_id, user):
     return {
         str(t)
@@ -80,6 +85,10 @@ def tracker_access(tracker, project, user, admin=None, teams=None):
         can_view = not view or bool(teams & view) or bool(teams & edit)
         can_edit = bool(teams & edit) if edit else can_view
         access[tab] = {"view": can_view, "edit": can_edit}
+    # the project's managers decide the intake, whatever the teamspaces
+    if "intake" in access:
+        manager = is_project_manager(project, user)
+        access["intake"] = {"view": access["intake"]["view"] or manager, "edit": manager}
     return access
 
 
@@ -89,5 +98,7 @@ def require_access(tracker, project, user, tab, edit=False):
         return
     allowed = tracker_access(tracker, project, user)[tab]
     if not allowed["edit" if edit else "view"]:
+        if tab == "intake" and edit:
+            raise PermissionDenied("Only the project's managers and admins decide the intake.")
         verb = "change" if edit else "see"
         raise PermissionDenied(f"Your teamspace can't {verb} {TABS[tab]} in {tracker.name}.")

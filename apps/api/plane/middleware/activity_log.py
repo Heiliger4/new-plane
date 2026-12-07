@@ -39,6 +39,8 @@ class ActivityLogMiddleware:
             info = parsed[2]
             if info["resource_id"] and request.method in ("DELETE", "PATCH", "PUT"):
                 before["resource_name"] = log.name_of(info["resource_type"], info["resource_id"])
+            if request.method in ("PATCH", "PUT"):
+                before["values"] = log.old_values(parsed[0], info, body)
             if info["parent_id"]:
                 before["parent_name"] = log.name_of(info["parent_type"], info["parent_id"])
             if info["project_id"]:
@@ -108,7 +110,7 @@ class ActivityLogMiddleware:
             verb=info["verb"][:64],
             project_id=info["project_id"],
             project_name=before.get("project_name", "")[:255],
-            changes=log.changes_from_body(body),
+            changes=log.changes_from_body(body, before.get("values")),
             method=request.method,
             path=request.path[:500],
             status_code=response.status_code,

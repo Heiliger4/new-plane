@@ -38,10 +38,6 @@ export class ProjectPlanService extends APIService {
     return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/`));
   }
 
-  setManager(workspaceSlug: string, projectId: string, managerId: string | null): Promise<TProjectPlan> {
-    return this.unwrap(this.patch(`${this.base(workspaceSlug, projectId)}/`, { manager_id: managerId }));
-  }
-
   setBaseline(workspaceSlug: string, projectId: string): Promise<TProjectPlan> {
     return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/baseline/`, {}));
   }

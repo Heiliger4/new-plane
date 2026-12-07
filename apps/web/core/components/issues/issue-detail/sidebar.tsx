@@ -37,7 +37,6 @@ import { useProjectState } from "@/hooks/store/use-project-state";
 // components
 import { IssueParentSelectRoot } from "@/components/issues/parent-select-root";
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
-import { WorkItemDefectsCard } from "@/components/qa/work-item-defects";
 import { WorkItemQaCard } from "@/components/qa/work-item-qa";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
 import { Rocket } from "lucide-react";
@@ -308,8 +307,6 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               />
             </SidebarPropertyListItem>
           </div>
-          {/* Add to defect, and the defects raised from it */}
-          <WorkItemDefectsCard workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
           <IssueTimeTrackingCard
             workspaceSlug={workspaceSlug}
             projectId={projectId}

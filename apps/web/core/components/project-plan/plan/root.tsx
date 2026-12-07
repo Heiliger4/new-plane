@@ -2,59 +2,57 @@ import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { ChevronDown, ChevronRight, Flag, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Flag, MessageSquare, MoreHorizontal, Plus } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { Tooltip } from "@plane/propel/tooltip";
 import type { TPlanDeliverable, TPlanPhase, TProjectPlan } from "@plane/types";
 import { AlertModalCore, CustomMenu, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 // components
-import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 // local imports
 import { PlanDeliverableModal } from "../deliverable-modal";
 import {
   HealthChip,
   PlanProgress,
+  ProgressRing,
   StatusChip,
   getPlanErrorMessage,
   planKey,
   planService,
   shortDate,
-  useMemberName,
 } from "../helpers";
+import { PlanManagers, ZoomAvatar } from "./plan-managers";
 import { PlanPhaseModal } from "./phase-modal";
 import { PlanTimeline } from "./timeline";
 
 type Props = { workspaceSlug: string; projectId: string };
 
-function Stat(props: { label: string; value: string | number; note?: string; tone?: "danger" }) {
+/** One figure in the totals strip; its detail shows on hover. */
+function Stat(props: { value: string | number; label: string; title?: string; tone?: "danger" }) {
   return (
-    <div className="min-w-32 flex-1 rounded-md border border-subtle bg-layer-1 px-4 py-3">
-      <div className="text-12 text-tertiary">{props.label}</div>
-      <div className={cn("text-20 font-semibold text-primary", { "text-danger-primary": props.tone === "danger" })}>
+    <div title={props.title} className="flex items-baseline gap-1.5 px-4 py-2 first:pl-0">
+      <span
+        className={cn("text-16 font-semibold text-primary tabular-nums", {
+          "text-danger-primary": props.tone === "danger",
+        })}
+      >
         {props.value}
-      </div>
-      {props.note && <div className="text-11 text-tertiary">{props.note}</div>}
+      </span>
+      <span className="text-12 text-tertiary">{props.label}</span>
     </div>
   );
 }
 
-const phaseSummary = (rows: TPlanDeliverable[]) => {
-  if (!rows.length) return { text: "No deliverables", progress: 0 };
-  const done = rows.filter((row) => row.status === "completed").length;
-  const late = rows.filter((row) => row.overdue_days > 0).length;
-  const progress = Math.round(rows.reduce((sum, row) => sum + row.progress, 0) / rows.length);
-  if (done === rows.length) return { text: `${rows.length} · all completed`, progress };
-  return {
-    text: [`${rows.length}`, `${done} completed`, late ? `${late} overdue` : ""].filter(Boolean).join(" · "),
-    progress,
-  };
-};
+const phaseSummary = (rows: TPlanDeliverable[]) => ({
+  done: rows.filter((row) => row.status === "completed").length,
+  late: rows.filter((row) => row.overdue_days > 0).length,
+  progress: rows.length ? Math.round(rows.reduce((sum, row) => sum + row.progress, 0) / rows.length) : 0,
+});
 
 export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
   const { workspaceSlug, projectId } = props;
-  const memberName = useMemberName();
   const [view, setView] = useState<"table" | "timeline">("table");
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [modal, setModal] = useState<{ phaseId?: string } | null>(null);
@@ -155,33 +153,19 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
             <span>{summary.deliverables} deliverables</span>
             <span>·</span>
             <span className="flex items-center gap-1">
-              PM
-              <MemberDropdown
-                showUserDetails
-                projectId={projectId}
-                value={plan.manager_id}
-                multiple={false}
-                disabled={!canEdit}
-                onChange={(managerId) =>
-                  void run(() =>
-                    planService.setManager(workspaceSlug, projectId, managerId === plan.manager_id ? null : managerId)
-                  )
-                }
-                buttonVariant="transparent-with-text"
-                placeholder="None"
-              />
+              <PlanManagers workspaceSlug={workspaceSlug} projectId={projectId} managerIds={plan.manager_ids} />
             </span>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-md border border-subtle p-0.5">
+          <div className="flex h-7 items-center rounded-md border border-subtle p-0.5">
             {(["table", "timeline"] as const).map((value) => (
               <button
                 key={value}
                 type="button"
                 onClick={() => setView(value)}
                 aria-pressed={view === value}
-                className={cn("rounded px-2 py-0.5 text-12 text-tertiary capitalize", {
+                className={cn("h-full rounded px-2 text-12 text-tertiary capitalize", {
                   "bg-layer-1 text-primary": view === value,
                 })}
               >
@@ -189,18 +173,26 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
               </button>
             ))}
           </div>
-          <Link href={`/${workspaceSlug}/projects/${projectId}/plan/updates`}>
-            <Button variant="secondary" size="sm">
-              Status updates
+          <Link href={`/${workspaceSlug}/projects/${projectId}/plan/updates`} className="flex">
+            <Button variant="secondary" size="sm" className="h-7">
+              Updates
             </Button>
           </Link>
           {canEdit && (
             <>
-              <Button variant="secondary" size="sm" prependIcon={<Flag />} onClick={() => setBaselineOpen(true)}>
-                {plan.baseline_at ? "Re-baseline" : "Set baseline"}
-              </Button>
-              <Button variant="primary" size="sm" prependIcon={<Plus />} onClick={() => setModal({})}>
-                Add deliverable
+              <Tooltip tooltipContent={plan.baseline_at ? "Re-baseline" : "Set baseline"} position="bottom">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label={plan.baseline_at ? "Re-baseline" : "Set baseline"}
+                  className="h-7 w-7 justify-center px-0"
+                  onClick={() => setBaselineOpen(true)}
+                >
+                  <Flag className="size-3.5" />
+                </Button>
+              </Tooltip>
+              <Button variant="primary" size="sm" className="h-7" prependIcon={<Plus />} onClick={() => setModal({})}>
+                Deliverable
               </Button>
             </>
           )}
@@ -208,21 +200,23 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
       </div>
 
       {/* totals */}
-      <div className="flex flex-wrap gap-3 px-page-x py-4">
-        <Stat label="Overall" value={`${summary.progress}%`} />
-        <Stat label="Completed" value={summary.completed} note={`of ${summary.deliverables}`} />
-        <Stat
-          label="In progress"
-          value={summary.in_progress}
-          note={summary.pending ? `${summary.pending} waiting outside` : undefined}
-        />
-        <Stat
-          label="Overdue"
-          value={summary.overdue}
-          note={summary.overdue ? `longest: +${summary.longest_overdue_days} days` : undefined}
-          tone={summary.overdue ? "danger" : undefined}
-        />
-        <Stat label="New requirements" value={summary.new_requirements} note="after the baseline" />
+      <div className="px-page-x">
+        <div className="mt-4 mb-3 flex flex-wrap items-center divide-x divide-subtle border-b border-subtle pb-3">
+          <Stat value={`${summary.progress}%`} label="overall" />
+          <Stat value={`${summary.completed}/${summary.deliverables}`} label="done" />
+          <Stat
+            value={summary.in_progress}
+            label="in progress"
+            title={summary.pending ? `${summary.pending} waiting outside` : undefined}
+          />
+          <Stat
+            value={summary.overdue}
+            label="overdue"
+            title={summary.overdue ? `Longest +${summary.longest_overdue_days}d` : undefined}
+            tone={summary.overdue ? "danger" : undefined}
+          />
+          <Stat value={summary.new_requirements} label="new" title="Added after the baseline" />
+        </div>
       </div>
 
       {view === "timeline" ? (
@@ -234,11 +228,11 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
               <thead>
                 <tr className="border-b border-subtle bg-layer-1 text-left text-12 text-tertiary">
                   <th className="px-3 py-2 font-medium">Deliverable</th>
-                  <th className="w-36 px-3 py-2 font-medium">Owner</th>
-                  <th className="w-32 px-3 py-2 font-medium">Due</th>
+                  <th className="w-20 px-3 py-2 font-medium">Owner</th>
+                  <th className="w-28 px-3 py-2 font-medium">Due</th>
                   <th className="w-32 px-3 py-2 font-medium">Progress</th>
-                  <th className="w-28 px-3 py-2 font-medium">Status</th>
-                  <th className="w-64 px-3 py-2 font-medium">Latest remark</th>
+                  <th className="w-36 px-3 py-2 font-medium">Status</th>
+                  <th className="w-10 px-3 py-2" aria-label="Remark" />
                 </tr>
               </thead>
               {plan.phases.map((phase) => {
@@ -248,7 +242,7 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
                 return (
                   <tbody key={phase.id} className="border-b border-subtle last:border-b-0">
                     <tr className="bg-layer-1/50">
-                      <td colSpan={6} className="px-3 py-2">
+                      <td colSpan={6} className="px-3 py-1.5">
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
@@ -261,14 +255,15 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
                             ) : (
                               <ChevronDown className="h-3.5 w-3.5 text-tertiary" />
                             )}
+                            <ProgressRing value={info.progress} />
                             <span className="font-medium text-primary">{phase.name}</span>
-                            <span className="text-12 text-tertiary">{info.text}</span>
+                            <span className="text-12 text-tertiary tabular-nums">
+                              {info.done}/{rows.length}
+                            </span>
+                            {info.late > 0 && <span className="text-12 text-danger-primary">{info.late} late</span>}
                           </button>
                           {rows.length > 0 && (
-                            <PlanProgress
-                              value={info.progress}
-                              status={info.progress === 100 ? "completed" : "in_progress"}
-                            />
+                            <span className="text-12 text-secondary tabular-nums">{info.progress}%</span>
                           )}
                           {canEdit && (
                             <CustomMenu
@@ -295,36 +290,54 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
                     {!isClosed &&
                       rows.map((row) => (
                         <tr key={row.id} className="border-t border-subtle hover:bg-layer-1">
-                          <td className="px-3 py-2 pl-8">
-                            <Link href={deliverableHref(row.id)} className="font-medium text-primary hover:underline">
-                              {row.name}
-                            </Link>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-11 text-tertiary">
-                              {row.is_manual ? (
-                                <span>manual</span>
-                              ) : (
-                                <span>
-                                  {(row.scope ?? []).map((entry) => entry.name).join(" + ") || "No scope yet"}
-                                  {" · "}
-                                  {row.items_done}/{row.items_total} done
-                                </span>
+                          <td className="px-3 py-2 pl-9">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <Link
+                                href={deliverableHref(row.id)}
+                                className="truncate font-medium text-primary hover:underline"
+                              >
+                                {row.name}
+                              </Link>
+                              {!row.is_manual && (
+                                <Tooltip
+                                  tooltipContent={
+                                    (row.scope ?? []).map((entry) => entry.name).join(" + ") || "No scope"
+                                  }
+                                  position="top"
+                                >
+                                  <span className="flex-shrink-0 text-11 text-tertiary tabular-nums">
+                                    {row.items_done}/{row.items_total}
+                                  </span>
+                                </Tooltip>
                               )}
                               {row.added_after_baseline && (
-                                <span className="rounded bg-accent-subtle px-1 text-accent-primary">
-                                  New requirement
+                                <span
+                                  title="Added after the baseline"
+                                  className="flex-shrink-0 rounded-sm bg-accent-subtle px-1 text-11 text-accent-primary"
+                                >
+                                  New
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-3 py-2 text-secondary">{memberName(row.owner_id) || "—"}</td>
                           <td className="px-3 py-2">
-                            <div className={cn("text-secondary", { "text-danger-primary": row.overdue_days > 0 })}>
-                              {row.due_date ? shortDate(row.due_date) : "No date"}
-                            </div>
+                            {row.owner_id ? (
+                              <ZoomAvatar userId={row.owner_id} />
+                            ) : (
+                              <span className="text-tertiary">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span className={cn("text-secondary", { "text-danger-primary": row.overdue_days > 0 })}>
+                              {row.due_date ? shortDate(row.due_date) : "—"}
+                            </span>
                             {(row.overdue_days > 0 || row.slip_days > 0) && (
-                              <div className="text-11 text-danger-primary">
-                                {row.overdue_days > 0 ? `+${row.overdue_days} days` : `slipped ${row.slip_days} days`}
-                              </div>
+                              <span
+                                className="ml-1.5 text-11 text-danger-primary"
+                                title={row.overdue_days > 0 ? "Overdue" : "Slipped from the baseline"}
+                              >
+                                +{row.overdue_days > 0 ? row.overdue_days : row.slip_days}d
+                              </span>
                             )}
                           </td>
                           <td className="px-3 py-2">
@@ -333,8 +346,18 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
                           <td className="px-3 py-2">
                             <StatusChip status={row.status} />
                           </td>
-                          <td className="px-3 py-2 text-12 text-secondary">
-                            <span className="line-clamp-2">{row.pending_reason || row.latest_remark || ""}</span>
+                          <td className="px-3 py-2">
+                            {(row.pending_reason || row.latest_remark) && (
+                              <Tooltip tooltipContent={row.pending_reason || row.latest_remark} position="left">
+                                <Link
+                                  href={`${deliverableHref(row.id)}#remarks`}
+                                  className="flex text-tertiary hover:text-primary"
+                                  aria-label="Updates"
+                                >
+                                  <MessageSquare className="size-3.5" />
+                                </Link>
+                              </Tooltip>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -346,7 +369,7 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
                             className="flex items-center gap-1 text-12 text-tertiary hover:text-primary"
                             onClick={() => setModal({ phaseId: phase.id })}
                           >
-                            <Plus className="h-3 w-3" /> Add deliverable
+                            <Plus className="h-3 w-3" /> Deliverable
                           </button>
                         </td>
                       </tr>
@@ -363,12 +386,11 @@ export const ProjectPlanRoot = observer(function ProjectPlanRoot(props: Props) {
                 className="flex items-center gap-1 hover:text-primary"
                 onClick={() => setPhaseModal({})}
               >
-                <Plus className="h-3 w-3" /> Add phase
+                <Plus className="h-3 w-3" /> Phase
               </button>
             ) : (
               <span />
             )}
-            <span>Progress comes from each deliverable's scope. Manual rows are set by their owner.</span>
           </div>
         </div>
       )}

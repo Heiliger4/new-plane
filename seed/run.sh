@@ -9,6 +9,7 @@
 #   seed/run.sh deadlines --workspace SLUG sample missed-deadline cases (seed_deadlines; --clear removes them)
 #   seed/run.sh pictures [--all]           profile pictures for people without one (seed_profile_pictures)
 #   seed/run.sh qa --project CBESA         QA test cases and runs from seed/data/qa (seed_qa; --clear removes them)
+#   seed/run.sh work_item_defects --project CBESA [--item 117]   five defects raised from one work item
 #   seed/run.sh dummy                      random demo data, asked for interactively (create_dummy_data)
 #   seed/run.sh workspace SLUG             a workspace's starter project, which new workspaces get by themselves
 #   seed/run.sh all                        every seed above but dummy (cleanup can't tell it from real data)
@@ -69,6 +70,7 @@ case "$command" in
   deadlines) manage seed_deadlines "$@" ;;
   pictures) manage seed_profile_pictures "$@" ;;
   qa) manage seed_qa "$@" ;;
+  work_item_defects) manage seed_work_item_defects "$@" ;;
   dummy) manage create_dummy_data "$@" ;;
   workspace) workspace "$@" ;;
   all)

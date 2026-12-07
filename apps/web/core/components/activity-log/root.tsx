@@ -446,7 +446,15 @@ function Entry(props: { entry: TActivityEntry; isLast: boolean; sameMoment?: boo
             {changes.map((change) => (
               <div key={change.field} className="contents">
                 <dt className="text-tertiary">{change.label}</dt>
-                <dd className="min-w-0 text-primary">
+                <dd className="flex min-w-0 flex-wrap items-center gap-1.5 text-primary">
+                  {change.from !== undefined && (
+                    <>
+                      <span className="text-secondary line-through decoration-[var(--border-strong)]">
+                        <ChangeValue change={{ ...change, value: change.from }} />
+                      </span>
+                      <span className="text-tertiary">→</span>
+                    </>
+                  )}
                   <ChangeValue change={change} />
                 </dd>
               </div>

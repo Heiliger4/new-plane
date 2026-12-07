@@ -1,5 +1,10 @@
 import { API_BASE_URL } from "@plane/constants";
 import type {
+  TQaFaq,
+  TQaHelpdeskQueue,
+  TQaInbox,
+  TQaMacro,
+  TQaTicketThread,
   TQaBug,
   TQaIntakeTracker,
   TQaIssuesReport,
@@ -503,6 +508,68 @@ export class QaService extends APIService {
     form.append("file", file);
     form.append("options", JSON.stringify(options));
     return this.unwrap(this.post(this.url(workspaceSlug, projectId, "import/"), form));
+  }
+
+  // help desk (a tracker with is_helpdesk)
+  inbox(workspaceSlug: string, projectId: string, queue: TQaHelpdeskQueue): Promise<TQaInbox> {
+    return this.unwrap(this.get(this.url(workspaceSlug, projectId, `helpdesk/inbox/?queue=${queue}`)));
+  }
+
+  ticketThread(workspaceSlug: string, projectId: string, bugId: string): Promise<TQaTicketThread> {
+    return this.unwrap(this.get(this.url(workspaceSlug, projectId, `helpdesk/tickets/${bugId}/`)));
+  }
+
+  sendTicketMessage(
+    workspaceSlug: string,
+    projectId: string,
+    bugId: string,
+    data: { kind: "reply" | "note"; body: string; macro_id?: string }
+  ): Promise<TQaTicketThread> {
+    return this.unwrap(this.post(this.url(workspaceSlug, projectId, `helpdesk/tickets/${bugId}/`), data));
+  }
+
+  listMacros(workspaceSlug: string, projectId: string): Promise<TQaMacro[]> {
+    return this.unwrap(this.get(this.url(workspaceSlug, projectId, "helpdesk/macros/")));
+  }
+
+  createMacro(workspaceSlug: string, projectId: string, data: Partial<TQaMacro>): Promise<TQaMacro> {
+    return this.unwrap(this.post(this.url(workspaceSlug, projectId, "helpdesk/macros/"), data));
+  }
+
+  updateMacro(workspaceSlug: string, projectId: string, id: string, data: Partial<TQaMacro>): Promise<TQaMacro> {
+    return this.unwrap(this.patch(this.url(workspaceSlug, projectId, `helpdesk/macros/${id}/`), data));
+  }
+
+  deleteMacro(workspaceSlug: string, projectId: string, id: string): Promise<void> {
+    return this.unwrap(this.delete(this.url(workspaceSlug, projectId, `helpdesk/macros/${id}/`)));
+  }
+
+  listFaq(workspaceSlug: string, projectId: string): Promise<TQaFaq[]> {
+    return this.unwrap(this.get(this.url(workspaceSlug, projectId, "helpdesk/faq/")));
+  }
+
+  createFaq(workspaceSlug: string, projectId: string, data: Partial<TQaFaq>): Promise<TQaFaq> {
+    return this.unwrap(this.post(this.url(workspaceSlug, projectId, "helpdesk/faq/"), data));
+  }
+
+  updateFaq(workspaceSlug: string, projectId: string, id: string, data: Partial<TQaFaq>): Promise<TQaFaq> {
+    return this.unwrap(this.patch(this.url(workspaceSlug, projectId, `helpdesk/faq/${id}/`), data));
+  }
+
+  deleteFaq(workspaceSlug: string, projectId: string, id: string): Promise<void> {
+    return this.unwrap(this.delete(this.url(workspaceSlug, projectId, `helpdesk/faq/${id}/`)));
+  }
+
+  orderFaq(workspaceSlug: string, projectId: string, ids: string[]): Promise<TQaFaq[]> {
+    return this.unwrap(this.post(this.url(workspaceSlug, projectId, "helpdesk/faq/order/"), { ids }));
+  }
+
+  renameFaqTopic(workspaceSlug: string, projectId: string, from: string, to: string): Promise<TQaFaq[]> {
+    return this.unwrap(this.post(this.url(workspaceSlug, projectId, "helpdesk/faq/topics/"), { from, to }));
+  }
+
+  faqUsed(workspaceSlug: string, projectId: string, id: string): Promise<void> {
+    return this.unwrap(this.post(this.url(workspaceSlug, projectId, `helpdesk/faq/${id}/used/`), {}));
   }
 }
 

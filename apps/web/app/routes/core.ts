@@ -384,6 +384,14 @@ export const coreRoutes: RouteConfigEntry[] = [
               "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/intake/page.tsx"
             ),
             route(
+              ":workspaceSlug/projects/:projectId/qa/inbox",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/inbox/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/qa/faq",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/faq/page.tsx"
+            ),
+            route(
               ":workspaceSlug/projects/:projectId/qa/import",
               "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/qa/import/page.tsx"
             ),

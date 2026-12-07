@@ -237,8 +237,14 @@ class QaBugCreateSerializer(serializers.Serializer):
         child=serializers.CharField(max_length=32), required=False, default=list, max_length=50
     )
     assignee_ids = serializers.ListField(child=serializers.UUIDField(), required=False, default=list, max_length=50)
-    # the teamspace that has it now (QA, Backend ...)
+    # the teamspace that has it now (QA, Backend ...); team_ids for several
     team_id = serializers.UUIDField(required=False, allow_null=True)
+    # a help desk ticket: who called, how, and their account
+    caller_name = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    caller_phone = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    caller_channel = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    caller_account = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    team_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=20)
     # the status it starts at (the tracker's default when not sent)
     status_id = serializers.UUIDField(required=False, allow_null=True)
     # images uploaded as QA evidence (file assets), added to the bug
@@ -250,6 +256,8 @@ class QaBugCreateSerializer(serializers.Serializer):
     evidence_urls = serializers.ListField(child=serializers.URLField(max_length=1000), required=False, default=list)
     # raised from a work item (Add to defect): that work item, and the service's test cases it covers
     source_issue_id = serializers.UUIDField(required=False, allow_null=True)
+    # the work item only linked from the tracker's own form, not raised from it: its state doesn't matter
+    link_only = serializers.BooleanField(required=False, default=False)
     case_ids = serializers.ListField(child=serializers.UUIDField(), required=False, default=list, max_length=500)
 
     def validate_name(self, value):
@@ -326,8 +334,14 @@ class QaBugUpdateSerializer(serializers.Serializer):
     priority = serializers.CharField(max_length=32, required=False, allow_blank=True)
     labels = serializers.ListField(child=serializers.CharField(max_length=32), required=False, max_length=50)
     assignee_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=50)
-    # the teamspace that has it now (QA, Backend ...)
+    # the teamspace that has it now (QA, Backend ...); team_ids for several
     team_id = serializers.UUIDField(required=False, allow_null=True)
+    # a help desk ticket: who called, how, and their account
+    caller_name = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    caller_phone = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    caller_channel = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    caller_account = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    team_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=20)
     found_in_build = serializers.CharField(max_length=255, required=False, allow_blank=True)
     environment = serializers.CharField(max_length=64, required=False, allow_blank=True)
     status_id = serializers.UUIDField(required=False)
@@ -364,7 +378,7 @@ class QaTrackerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = QaTracker
-        fields = ["name", "prefix", "description", "color", "has_test_cases"]
+        fields = ["name", "prefix", "description", "color", "has_test_cases", "is_helpdesk", "sla"]
 
     def validate_name(self, value):
         value = " ".join(value.split())
@@ -377,6 +391,26 @@ class QaTrackerSerializer(serializers.ModelSerializer):
         if not re.fullmatch(r"[A-Z][A-Z0-9]{0,7}", value):
             raise serializers.ValidationError("Use 1 to 8 letters or digits, starting with a letter, like SEC.")
         return value
+
+    def validate_sla(self, value):
+        """{priority key: {first_response, resolve}} in whole minutes; an empty time means none."""
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Send the SLA times by priority.")
+        cleaned = {}
+        for key, times in value.items():
+            if not isinstance(times, dict):
+                raise serializers.ValidationError("Send each priority's times as first_response and resolve.")
+            row = {}
+            for name in ("first_response", "resolve"):
+                minutes = times.get(name)
+                if minutes in (None, ""):
+                    continue
+                if not isinstance(minutes, int) or isinstance(minutes, bool) or not 0 < minutes <= 60 * 24 * 90:
+                    raise serializers.ValidationError("Times are whole minutes, up to 90 days.")
+                row[name] = minutes
+            if row:
+                cleaned[str(key)[:32]] = row
+        return cleaned
 
     def validate_color(self, value):
         if not HEX_COLOR.match(value):

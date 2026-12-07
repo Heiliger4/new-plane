@@ -70,6 +70,25 @@ class TestRecording:
         state_change = next(change for change in update["changes"] if change["field"] == "state_id")
         assert state_change["label"] == "State"
         assert state_change["value"][0]["name"] == "Done"
+        # and says what it was before: Todo → Done
+        assert state_change["from"][0]["name"] == "Todo"
+
+    @pytest.mark.django_db
+    def test_a_members_role_change_reads_from_and_to(self, workspace, create_user, session_client):
+        from plane.utils.permissions.access import ensure_roles
+
+        roles = {role.key: role for role in ensure_roles(workspace.id)}
+        person = User.objects.create(email=f"{uuid4().hex}@example.com", username=uuid4().hex, display_name="tewodros")
+        WorkspaceMember.objects.create(workspace=workspace, member=person, role=15)
+        url = f"/api/workspaces/{workspace.slug}/roles/members/{person.id}/"
+        changed = session_client.put(url, {"role_id": str(roles["guest"].id)}, format="json")
+        assert changed.status_code == 200, changed.data
+
+        entry = WorkspaceActivityLog.objects.get(workspace=workspace, resource_type="member")
+        today = timezone.localtime(entry.created_at, timezone.get_fixed_timezone(180)).date().isoformat()
+        day = session_client.get(log_url(workspace), {"date": today}).data
+        role = next(c for e in day["entries"] if e["id"] == entry.id for c in e["changes"] if c["field"] == "role_id")
+        assert (role["label"], role["from"], role["value"]) == ("Role", [roles["member"].name], [roles["guest"].name])
 
     @pytest.mark.django_db
     def test_reads_and_personal_preferences_are_not_activity(self, workspace, project, session_client):

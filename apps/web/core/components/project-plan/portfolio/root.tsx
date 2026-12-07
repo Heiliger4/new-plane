@@ -88,7 +88,12 @@ export const PlanPortfolioRoot = observer(function PlanPortfolioRoot(props: Prop
                     >
                       {row.name}
                     </Link>
-                    <div className="text-11 text-tertiary">{memberName(row.manager_id) || "No PM"}</div>
+                    <div className="text-11 text-tertiary">
+                      {row.manager_ids
+                        .map((id) => memberName(id))
+                        .filter(Boolean)
+                        .join(", ") || "No PM"}
+                    </div>
                   </td>
                   <td className="px-3 py-2">
                     <HealthChip health={row.health} />

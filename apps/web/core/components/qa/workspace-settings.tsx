@@ -136,7 +136,7 @@ function IconButton(props: {
  * Drag to reorder a list: rows take item(index) (drop target) and a DragHandle (six dots) that starts the drag. The
  * handle also moves its row with the arrow keys.
  */
-function useSortable(onMove: (from: number, to: number) => void) {
+export function useSortable(onMove: (from: number, to: number) => void) {
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const end = () => {
@@ -182,7 +182,7 @@ function useSortable(onMove: (from: number, to: number) => void) {
   return { item, handle };
 }
 
-function DragHandle(props: ReturnType<ReturnType<typeof useSortable>["handle"]>) {
+export function DragHandle(props: ReturnType<ReturnType<typeof useSortable>["handle"]>) {
   return (
     <button
       type="button"
@@ -1342,7 +1342,54 @@ const EMPTY_TRACKER: TQaTrackerFormData = {
   color: STATUS_COLORS[0],
   has_test_cases: false,
   team_ids: [],
+  is_helpdesk: false,
+  sla: {},
 };
+
+const SLA_PRIORITIES = ["urgent", "high", "medium", "low"];
+
+/** Minutes to the first reply and to solving, per priority (an empty time means none). */
+function SlaTable(props: {
+  sla: NonNullable<TQaTrackerFormData["sla"]>;
+  onChange: (sla: NonNullable<TQaTrackerFormData["sla"]>) => void;
+}) {
+  const { sla, onChange } = props;
+  const keys = [...SLA_PRIORITIES, ...Object.keys(sla).filter((k) => !SLA_PRIORITIES.includes(k))];
+  const setTime = (key: string, name: "first_response" | "resolve", raw: string) => {
+    const minutes = raw === "" ? undefined : Math.max(1, Math.round(Number(raw)));
+    onChange({ ...sla, [key]: { ...sla[key], [name]: minutes } });
+  };
+  return (
+    <table className="w-full text-13">
+      <thead>
+        <tr className="text-left text-11 text-tertiary">
+          <th className="pb-1 font-medium">SLA</th>
+          <th className="pb-1 font-medium">First reply (min)</th>
+          <th className="pb-1 font-medium">Solve (min)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {keys.map((key) => (
+          <tr key={key}>
+            <td className="py-1 pr-2 text-secondary capitalize">{key}</td>
+            {(["first_response", "resolve"] as const).map((name) => (
+              <td key={name} className="py-1 pr-2">
+                <input
+                  type="number"
+                  min={1}
+                  className={cn(inputClass, "h-7")}
+                  aria-label={`${key} ${name === "first_response" ? "first reply" : "solve"}`}
+                  value={sla[key]?.[name] ?? ""}
+                  onChange={(e) => setTime(key, name, e.target.value)}
+                />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 /** A tracker's own fields: name, prefix, what it tracks, colour, teamspaces and whether it has test cases. */
 function TrackerFields(props: {
@@ -1420,6 +1467,16 @@ function TrackerFields(props: {
         />
         <span>Has test cases and test runs</span>
       </div>
+      <div className="flex items-center gap-2 text-13 text-primary">
+        <ToggleSwitch
+          value={!!form.is_helpdesk}
+          onChange={(v) => setForm({ ...form, is_helpdesk: v })}
+          label="Help desk"
+        />
+        <span>Help desk</span>
+      </div>
+      {form.is_helpdesk && <SlaTable sla={form.sla ?? {}} onChange={(sla) => setForm({ ...form, sla })} />}
+      <FieldError message={errors.sla} />
     </>
   );
 }
@@ -1427,7 +1484,7 @@ function TrackerFields(props: {
 const trackerErrors = (error: unknown) => {
   const data = (error ?? {}) as Record<string, string[] | string>;
   const fieldErrors: Record<string, string> = {};
-  for (const key of ["name", "prefix", "color", "team_ids"])
+  for (const key of ["name", "prefix", "color", "team_ids", "sla"])
     if (Array.isArray(data[key])) fieldErrors[key] = (data[key] as string[])[0];
   return fieldErrors;
 };
@@ -1439,6 +1496,8 @@ const formOf = (item: TQaTracker): TQaTrackerFormData => ({
   color: item.color,
   has_test_cases: item.has_test_cases,
   team_ids: item.team_ids ?? [],
+  is_helpdesk: !!item.is_helpdesk,
+  sla: item.sla ?? {},
 });
 
 export const useQaTrackers = (workspaceSlug: string) =>

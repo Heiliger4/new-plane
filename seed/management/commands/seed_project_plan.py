@@ -286,8 +286,8 @@ class Command(BaseCommand):
         project.plan_view = True
         project.save(update_fields=["plan_view"])
         plan = plan_for(project, create=True)
-        plan.manager = pm
-        plan.save(update_fields=["manager"])
+        # the plan's PM is the project's Project Manager
+        project.project_managers.add(pm)
         phases = {phase.name: phase for phase in plan.phases.all()}
         modules = {module.name: module for module in Module.objects.filter(project=project)}
         releases = {release.name: release for release in ProjectRelease.objects.filter(project=project)}

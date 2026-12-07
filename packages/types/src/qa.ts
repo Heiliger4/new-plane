@@ -336,6 +336,10 @@ export type TQaTracker = {
   description: string;
   color: string;
   has_test_cases: boolean;
+  /** a help desk (Call center): inbox with queues and SLA timers, ticket conversations, macros and a FAQ */
+  is_helpdesk?: boolean;
+  /** the help desk's first-response and resolve times in minutes, by priority key */
+  sla?: Record<string, { first_response?: number; resolve?: number }>;
   /** the teamspaces that work it: it is on in every project where one of them is enabled */
   team_ids: string[];
   /** per tab, the teamspaces that may view and edit it; an empty list is every project member */
@@ -357,7 +361,7 @@ export type TQaTab = "overview" | "cases" | "runs" | "issues" | "report" | "inta
 
 export type TQaTrackerFormData = Pick<
   TQaTracker,
-  "name" | "prefix" | "description" | "color" | "has_test_cases" | "team_ids"
+  "name" | "prefix" | "description" | "color" | "has_test_cases" | "team_ids" | "is_helpdesk" | "sla"
 > & { permissions?: TQaTracker["permissions"] };
 
 /** An issue of a tracker (a QA bug, a security finding ...): kept in the tracker, not a work item. Shown as BUG-12. */
@@ -384,13 +388,20 @@ export type TQaBug = {
   priority: string;
   status: TQaStatusRef | null;
   found_in_build: string;
+  /** a help desk ticket: who called, how, and their account */
+  caller_name?: string;
+  caller_phone?: string;
+  caller_channel?: string;
+  caller_account?: string;
   environment: string;
   steps: string;
   expected_result: string;
   actual_result: string;
   reported_by_id: string | null;
-  /** the teamspace that has it now (QA while tested, a dev teamspace while fixed) */
+  /** the teamspace that has it now (QA while tested, a dev teamspace while fixed): the first of team_ids */
   team_id?: string | null;
+  /** every teamspace it is assigned to */
+  team_ids?: string[];
   /** the detail: what the person may do by the tracker's workflow */
   can_change?: boolean;
   allowed_status_ids?: string[];
@@ -421,19 +432,26 @@ export type TQaBugFormData = {
   /** a QA priority key of the workspace */
   priority: string;
   assignee_ids: string[];
-  /** the teamspace that has it (QA, Backend ...): the assignees come from it */
-  team_id?: string | null;
+  /** the teamspaces that have it (QA, Backend ...): the assignees come from them */
+  team_ids?: string[];
   /** a new issue: the status it starts at (the tracker's default when not sent) */
   status_id?: string | null;
   /** keys of the workspace's QA labels */
   labels: string[];
   found_in_build: string;
+  /** a help desk ticket: who called, how, and their account */
+  caller_name?: string;
+  caller_phone?: string;
+  caller_channel?: string;
+  caller_account?: string;
   environment: string;
   evidence_urls: string[];
   /** images uploaded as evidence (file asset ids) */
   evidence_asset_ids?: string[];
   /** Add to defect: the work item it is raised from */
   source_issue_id?: string | null;
+  /** the work item only linked from the tracker's form (its state isn't checked) */
+  link_only?: boolean;
   /** Add to defect: the service's test cases it covers */
   case_ids?: string[];
 };
@@ -512,3 +530,72 @@ export type TQaRequestAction =
   | { action: "done"; outcome: "passed" | "failed" | "blocked"; note?: string; run_id?: string | null }
   | { action: "reopen" };
 export type TQaIntakeTracker = { id: string; name: string; color: string; decides: boolean };
+
+/** A help desk ticket's timers: when its first reply and its resolution are due, and how close it is. */
+export type TQaSla = {
+  first_response_due: string | null;
+  resolve_due: string | null;
+  due_at: string | null;
+  state: "ok" | "warn" | "breached" | "met" | null;
+};
+
+export type TQaHelpdeskQueue = "open" | "unassigned" | "mine" | "urgent" | "breaching" | "solved" | "all";
+
+export type TQaTicket = {
+  id: string;
+  key: string;
+  title: string;
+  priority: string;
+  status: TQaStatusRef | null;
+  solved: boolean;
+  assignee_ids: string[];
+  caller_name: string;
+  caller_channel: string;
+  caller_phone: string;
+  /** a reply has gone to the caller */
+  replied: boolean;
+  created_at: string;
+  updated_at: string;
+  sla: TQaSla;
+};
+
+export type TQaInbox = { counts: Record<TQaHelpdeskQueue, number>; tickets: TQaTicket[] };
+
+export type TQaTicketMessage = {
+  id: string;
+  kind: "reply" | "note";
+  body: string;
+  created_at: string;
+  created_by_id: string | null;
+};
+
+export type TQaTicketThread = {
+  messages: TQaTicketMessage[];
+  sla: TQaSla;
+  solved: boolean;
+  /** the caller's other tickets (same phone or account) */
+  caller_tickets: { id: string; key: string; title: string; status: TQaStatusRef | null; created_at: string }[];
+};
+
+/** A saved help desk answer: its text, and the status and priority it sets. */
+export type TQaMacro = {
+  id: string;
+  name: string;
+  kind: "reply" | "note";
+  body: string;
+  status_id: string | null;
+  priority: string;
+  sort_order: number;
+};
+
+export type TQaFaq = {
+  id: string;
+  question: string;
+  answer: string;
+  /** the group it shows under; empty is Other */
+  topic: string;
+  /** how often an agent put the answer in a reply */
+  use_count: number;
+  sort_order: number;
+  updated_at: string;
+};

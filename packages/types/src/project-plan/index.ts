@@ -46,7 +46,8 @@ export type TPlanDeliverable = {
 export type TProjectPlan = {
   id: string;
   project_id: string;
-  manager_id: string | null;
+  /** the project's Project Managers */
+  manager_ids: string[];
   baseline_at: string | null;
   phases: TPlanPhase[];
   deliverables: TPlanDeliverable[];
@@ -61,6 +62,7 @@ export type TPlanScopeItem = {
   name: string;
   identifier: string;
   project_identifier: string;
+  project_id: string;
   sequence_id: number;
   state_id: string | null;
   state_group: string | null;
@@ -159,7 +161,7 @@ export type TPlanPortfolioProject = {
   project_id: string;
   name: string;
   identifier: string;
-  manager_id: string | null;
+  manager_ids: string[];
   health: TPlanHealth;
   health_set: boolean;
   progress: number;

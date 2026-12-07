@@ -13,17 +13,15 @@ import { cn, generateWorkItemLink } from "@plane/utils";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
-import { useProject } from "@/hooks/store/use-project";
 // local imports
 import { featureWorkflowKey, workflowService } from "./helpers";
+import { useWorkflowVisible } from "./view-state";
 import { WorkflowSendBackModal } from "./send-back-modal";
 
 type Props = { workspaceSlug: string; projectId: string; issueId: string; disabled: boolean };
 
 const STEP_LOOK = {
   done: "border-success-primary bg-success-primary text-on-color",
-  now: "border-accent-strong bg-surface-1 text-accent-primary",
-  next: "border-subtle bg-surface-1 text-placeholder",
 };
 
 function Stepper(props: { steps: TFeatureWorkflowStep[] }) {
@@ -33,20 +31,18 @@ function Stepper(props: { steps: TFeatureWorkflowStep[] }) {
         {props.steps.map((step, position) => (
           <li key={step.id} className={cn("flex items-start", position < props.steps.length - 1 && "flex-1")}>
             <div className="flex w-[88px] flex-shrink-0 flex-col items-center gap-1 text-center">
-              <span
-                className={cn(
-                  "flex size-7 items-center justify-center rounded-full border-2 text-12 font-bold",
-                  STEP_LOOK[step.status]
-                )}
-              >
-                {step.status === "done" ? (
+              {step.status === "done" ? (
+                <span className={cn("flex size-7 items-center justify-center rounded-full border-2", STEP_LOOK.done)}>
                   <Check className="size-4" strokeWidth={3} />
-                ) : step.status === "now" ? (
-                  "●"
-                ) : (
-                  ""
-                )}
-              </span>
+                </span>
+              ) : (
+                <span
+                  className="flex size-7 items-center justify-center"
+                  title={step.status === "now" ? "Now" : "Next"}
+                >
+                  <StateGroupIcon stateGroup={step.status === "now" ? "started" : "backlog"} className="size-6" />
+                </span>
+              )}
               <span className="text-12 font-semibold text-primary">{step.name}</span>
               <span className="line-clamp-2 text-11 text-tertiary">{step.team_names.join(" · ") || "—"}</span>
             </div>
@@ -68,15 +64,14 @@ function Stepper(props: { steps: TFeatureWorkflowStep[] }) {
 
 export const WorkItemWorkflowPanel = observer(function WorkItemWorkflowPanel(props: Props) {
   const { workspaceSlug, projectId, issueId, disabled } = props;
-  const { getProjectById } = useProject();
   const {
     issue: { getIssueById },
     fetchIssue,
     fetchSubIssues,
   } = useIssueDetail();
-  const project = getProjectById(projectId);
   const issue = getIssueById(issueId);
-  const enabled = !!project?.workflow_view;
+  // guests never see it
+  const enabled = useWorkflowVisible(workspaceSlug, projectId);
   // the key follows this item's state, so moving it here shows the next steps starting
   const { data, mutate } = useSWR(
     enabled ? [featureWorkflowKey(issueId), issue?.state_id] : null,

@@ -1772,12 +1772,14 @@ class TestIntake:
         assert sent.data["status"] == "pending" and sent.data["issue"]["name"] == "New login page"
         assert sender.post(url, {"issue_id": str(issue.id), "tracker_id": str(qa.id)}, format="json").status_code == 400
         detail = qa_url(workspace, project, f"requests/{sent.data['id']}/")
-        # only those who decide the intake accept it
+        # only the project's managers (and admins) decide the intake: the teamspace allowed to edit it no longer does
         module = make_module(project)
         service = make_service(project, module=module)
         accept = {"action": "accept", "module_id": str(module.id), "service_id": str(service.id),
                   "assigned_qa_id": str(members["qa2"].id), "due_date": "2026-12-20"}  # fmt: skip
         assert sender.patch(detail, accept, format="json").status_code == 403
+        assert client_for(members["qa"]).patch(detail, accept, format="json").status_code == 403
+        project.project_managers.add(members["qa"])
         accepted = client_for(members["qa"]).patch(detail, accept, format="json")
         assert accepted.status_code == 200, accepted.data
         assert accepted.data["status"] == "accepted" and accepted.data["module"]["name"] == module.name

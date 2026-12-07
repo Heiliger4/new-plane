@@ -7,12 +7,11 @@ import { EIssueLayoutTypes, EIssuesStoreType } from "@plane/types";
 import { Spinner } from "@plane/ui";
 // components
 import { ProjectWorkflowLayout } from "@/components/project-workflow/board-layout";
-import { isWorkflowLayout } from "@/components/project-workflow/view-state";
+import { isWorkflowLayout, useWorkflowVisible } from "@/components/project-workflow/view-state";
 import { ProjectLevelWorkItemFiltersHOC } from "@/components/work-item-filters/filters-hoc/project-level";
 import { WorkItemFiltersRow } from "@/components/work-item-filters/filters-row";
 // hooks
 import { useIssues } from "@/hooks/store/use-issues";
-import { useProject } from "@/hooks/store/use-project";
 import { IssuesStoreContext } from "@/hooks/use-issue-layout-store";
 // local imports
 import { IssuePeekOverview } from "../../peek-overview";
@@ -50,8 +49,7 @@ export const ProjectLayoutRoot = observer(function ProjectLayoutRoot() {
   const workItemFilters = projectId ? issuesFilter?.getIssueFilters(projectId) : undefined;
   const activeLayout = workItemFilters?.displayFilters?.layout;
   // the Workflow layout: features by step, when the project uses workflows
-  const { getProjectById } = useProject();
-  const showWorkflow = !!getProjectById(projectId)?.workflow_view && isWorkflowLayout(projectId);
+  const showWorkflow = useWorkflowVisible(workspaceSlug, projectId) && isWorkflowLayout(projectId);
 
   useSWR(
     workspaceSlug && projectId ? `PROJECT_ISSUES_${workspaceSlug}_${projectId}` : null,

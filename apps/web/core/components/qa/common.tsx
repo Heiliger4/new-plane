@@ -164,7 +164,7 @@ export const qaTabOfPath = (pathname: string): TQaTab => {
   const part = pathname.split("/qa")[1]?.split("/")[1] ?? "";
   if (part === "cases" || part === "import") return "cases";
   if (part === "runs") return "runs";
-  if (part === "defects") return "issues";
+  if (part === "defects" || part === "inbox" || part === "faq") return "issues";
   if (part === "report") return "report";
   if (part === "intake") return "intake";
   return "overview";
@@ -179,11 +179,19 @@ export function QaTabs(props: { workspaceSlug: string; projectId: string }) {
   const tabs = (
     tracker?.has_test_cases
       ? TABS
-      : [
-          { key: "defects", label: "Issues", tab: "issues" as const },
-          { key: "report", label: "Report", tab: "report" as const },
-          { key: "intake", label: "Intake", tab: "intake" as const },
-        ]
+      : tracker?.is_helpdesk
+        ? [
+            { key: "inbox", label: "Inbox", tab: "issues" as const },
+            { key: "defects", label: "Tickets", tab: "issues" as const },
+            { key: "faq", label: "FAQ", tab: "issues" as const },
+            { key: "report", label: "Report", tab: "report" as const },
+            { key: "intake", label: "Intake", tab: "intake" as const },
+          ]
+        : [
+            { key: "defects", label: "Issues", tab: "issues" as const },
+            { key: "report", label: "Report", tab: "report" as const },
+            { key: "intake", label: "Intake", tab: "intake" as const },
+          ]
   ).filter((t) => tracker?.access?.[t.tab]?.view !== false);
   return (
     <nav className="-mb-px flex gap-1 px-page-x" aria-label="Issue tracker">

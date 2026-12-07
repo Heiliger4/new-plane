@@ -20,8 +20,9 @@ import { ProjectTeamspaceService } from "@/services/project-teamspace.service";
 import { qaService } from "@/services/qa.service";
 // local imports
 import { QaEmpty } from "./common";
+import { QaEvidenceList } from "./evidence-list";
 import { qaPriorityIcon, qaStatusIcon } from "./icons";
-import { JAM_LINK, qaPath } from "./constants";
+import { CALLER_CHANNELS, JAM_LINK, qaPath } from "./constants";
 import { useQaDefectStatuses, useQaOptions } from "./result-values";
 import { useQaTrackerOptional } from "./tracker-context";
 import { inputClass, qaErrorMessage, qaToastSuccess } from "./helpers";
@@ -32,6 +33,8 @@ import type { TQaUploadedImage } from "./image-paste";
 import { QaMultiSelect, QaSelect } from "./select";
 import { QaStepsInput } from "./steps-input";
 import { WorkItemCasePicker } from "./work-item-case-picker";
+import { QaWorkItemSelect } from "./work-item-select";
+import type { TQaWorkItemRef } from "./work-item-select";
 import { qaKeys, useQaPermissions, useQaRuns, useQaServices, useQaSettings } from "./use-qa";
 
 type Props = { workspaceSlug: string; projectId: string };
@@ -129,16 +132,22 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
           severity: editing.severity,
           priority: editing.priority,
           assignee_ids: editing.assignee_ids,
-          team_id: editing.team_id ?? null,
+          team_ids: editing.team_ids ?? (editing.team_id ? [editing.team_id] : []),
           labels: editing.labels,
           found_in_build: editing.found_in_build,
           environment: editing.environment,
+          caller_name: editing.caller_name ?? "",
+          caller_phone: editing.caller_phone ?? "",
+          caller_channel: editing.caller_channel ?? "",
+          caller_account: editing.caller_account ?? "",
         }
       : workItem
         ? { ...emptyForm(), name: workItem.name, description: workItem.description }
         : emptyForm()
   );
   const [serviceId, setServiceIdState] = useState("");
+  // a defect found outside the test cases: the work item it belongs to, when there is one
+  const [linked, setLinked] = useState<TQaWorkItemRef | null>(null);
   // Add to defect: the service's test cases it covers
   const [caseIds, setCaseIds] = useState<string[]>([]);
   const setServiceId = (id: string) => {
@@ -167,8 +176,8 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
     teams.find((t) => tracker?.team_ids.includes(t.id) && currentUser && t.member_ids.includes(currentUser.id)) ??
     teams.find((t) => currentUser && t.member_ids.includes(currentUser.id));
   useEffect(() => {
-    if (!editing && form.team_id === undefined && myTeam) setForm((f) => ({ ...f, team_id: myTeam.id }));
-  }, [editing, form.team_id, myTeam]);
+    if (!editing && form.team_ids === undefined && myTeam) setForm((f) => ({ ...f, team_ids: [myTeam.id] }));
+  }, [editing, form.team_ids, myTeam]);
   // the statuses the reporter's teamspaces may set (the server checks the same); admins may set any
   const { data: statuses = [] } = useQaDefectStatuses(workspaceSlug);
   const { isAdmin } = useQaPermissions(workspaceSlug, projectId, "issues");
@@ -181,14 +190,19 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
       !st.set_team_ids.length ||
       st.set_team_ids.some((id) => myTeamIds.has(id))
   );
-  const team = teams.find((t) => t.id === form.team_id);
-  // the leads of the chosen teamspace in this project
+  const chosenTeams = teams.filter((t) => form.team_ids?.includes(t.id));
+  // the leads of the chosen teamspaces in this project
   const { data: projectTeams } = useSWR(`QA_PROJECT_TEAMS_${projectId}`, () =>
     teamspaceService.list(workspaceSlug, projectId)
   );
-  const leadIds = new Set(projectTeams?.find((pt) => pt.global_team_id === form.team_id)?.lead_ids ?? []);
+  const leadIds = new Set(
+    (projectTeams ?? []).filter((pt) => form.team_ids?.includes(pt.global_team_id ?? "")).flatMap((pt) => pt.lead_ids)
+  );
   const projectMemberIds = getProjectMemberIds(projectId, false);
-  const assignable = team ? (projectMemberIds ?? []).filter((id) => team.member_ids.includes(id)) : undefined;
+  // the people of any chosen teamspace
+  const assignable = chosenTeams.length
+    ? (projectMemberIds ?? []).filter((id) => chosenTeams.some((t) => t.member_ids.includes(id)))
+    : undefined;
 
   // from a failed case: fill the form in once, from the case, its remark and its run
   useEffect(() => {
@@ -222,6 +236,9 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
     if (rule === "every" || (rule === "critical_major" && severityNeedsEvidence)) fields.add("evidence");
     return fields;
   }, [settings, form.severity, severities]);
+  // a help desk ticket: the caller first, and only the QA fields its rules require
+  const helpdesk = !!tracker?.is_helpdesk;
+  const shows = (field: string) => !helpdesk || required.has(field);
 
   const carryCount = settings?.evidence_carry_to_bug ? (carried?.length ?? 0) : 0;
 
@@ -257,6 +274,7 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
           ? { run_id: runId, case_id: caseId }
           : { module_id: module?.id ?? null, service_id: serviceId || null }),
         ...(workItem ? { source_issue_id: workItem.id, case_ids: caseIds } : {}),
+        ...(!workItem && !fromCase && linked ? { source_issue_id: linked.id, link_only: true } : {}),
       });
       qaToastSuccess(`${bug.key} created`, bug.title);
       void globalMutate((key) => typeof key === "string" && key.startsWith("QA_"));
@@ -330,14 +348,20 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
             className="flex w-fit items-center gap-1.5 text-13 text-secondary hover:text-primary"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {fromCase ? "Back to the failed case" : "Defects"}
+            {fromCase ? "Back to the failed case" : helpdesk ? "Tickets" : "Defects"}
           </Link>
 
           <div className="border-b border-subtle pb-4">
             <h1 className="text-20 font-semibold text-primary">
-              {fromCase ? "Create a bug from a failed case" : withCases ? "Report a defect" : "Report an issue"}
+              {fromCase
+                ? "Create a bug from a failed case"
+                : helpdesk
+                  ? "New ticket"
+                  : withCases
+                    ? "Report a defect"
+                    : "Report an issue"}
             </h1>
-            <p className="mt-1 text-13 text-secondary">
+            <p className={cn("mt-1 text-13 text-secondary", helpdesk && "hidden")}>
               {fromCase && result
                 ? `${result.service_name} / ${result.case.key} · ${result.run.name}. The form starts from the case; change what you need.`
                 : `A defect found outside the test cases, in ${module?.name ?? "this project"}.`}
@@ -374,9 +398,53 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
               error={error("service_id") ?? error("case_ids")}
             />
           )}
+          {helpdesk && (
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-subtle p-3 md:grid-cols-4">
+              <div>
+                <FieldLabel htmlFor="qa-caller-name">Caller</FieldLabel>
+                <input
+                  id="qa-caller-name"
+                  className={inputClass}
+                  value={form.caller_name ?? ""}
+                  maxLength={255}
+                  onChange={(e) => set("caller_name", e.target.value)}
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="qa-caller-phone">Phone</FieldLabel>
+                <input
+                  id="qa-caller-phone"
+                  className={inputClass}
+                  value={form.caller_phone ?? ""}
+                  maxLength={64}
+                  onChange={(e) => set("caller_phone", e.target.value)}
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="qa-caller-account">Account</FieldLabel>
+                <input
+                  id="qa-caller-account"
+                  className={inputClass}
+                  value={form.caller_account ?? ""}
+                  maxLength={64}
+                  onChange={(e) => set("caller_account", e.target.value)}
+                />
+              </div>
+              <div>
+                <FieldLabel>Channel</FieldLabel>
+                <QaSelect
+                  ariaLabel="Channel"
+                  value={form.caller_channel ?? ""}
+                  placeholder="Channel"
+                  onChange={(value) => set("caller_channel", value)}
+                  options={CALLER_CHANNELS}
+                />
+              </div>
+            </div>
+          )}
           <div>
             <FieldLabel htmlFor="qa-bug-title" required>
-              Title
+              {helpdesk ? "Subject" : "Title"}
             </FieldLabel>
             <input
               id="qa-bug-title"
@@ -390,7 +458,7 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
             {error("name")}
           </div>
           <div>
-            <FieldLabel htmlFor="qa-bug-description">Description</FieldLabel>
+            <FieldLabel htmlFor="qa-bug-description">{helpdesk ? "What the caller said" : "Description"}</FieldLabel>
             <textarea
               id="qa-bug-description"
               className={inputClass}
@@ -399,56 +467,61 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
               onChange={(e) => set("description", e.target.value)}
             />
           </div>
-          <div>
-            <FieldLabel htmlFor="qa-bug-steps" required={required.has("steps")}>
-              Steps to reproduce
-            </FieldLabel>
-            <QaStepsInput
-              id="qa-bug-steps"
-              className={inputClass}
-              rows={5}
-              value={form.steps}
-              onChange={(value) => set("steps", value)}
-              placeholder={"1. Log in\n2. Open Unlink Device"}
-            />
-            {error("steps")}
-          </div>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {shows("steps") && (
             <div>
-              <FieldLabel htmlFor="qa-bug-expected" required={required.has("expected")}>
-                Expected result
+              <FieldLabel htmlFor="qa-bug-steps" required={required.has("steps")}>
+                Steps to reproduce
               </FieldLabel>
-              <textarea
-                id="qa-bug-expected"
+              <QaStepsInput
+                id="qa-bug-steps"
                 className={inputClass}
-                rows={3}
-                value={form.expected_result}
-                onChange={(e) => set("expected_result", e.target.value)}
+                rows={5}
+                value={form.steps}
+                onChange={(value) => set("steps", value)}
+                placeholder={"1. Log in\n2. Open Unlink Device"}
               />
-              {error("expected")}
+              {error("steps")}
             </div>
-            <div>
-              <FieldLabel htmlFor="qa-bug-actual" required={required.has("actual")}>
-                Actual result
-              </FieldLabel>
-              <textarea
-                id="qa-bug-actual"
-                className={inputClass}
-                rows={3}
-                value={form.actual_result}
-                onChange={(e) => set("actual_result", e.target.value)}
-              />
-              {error("actual")}
+          )}
+          {(shows("expected") || shows("actual")) && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <FieldLabel htmlFor="qa-bug-expected" required={required.has("expected")}>
+                  Expected result
+                </FieldLabel>
+                <textarea
+                  id="qa-bug-expected"
+                  className={inputClass}
+                  rows={3}
+                  value={form.expected_result}
+                  onChange={(e) => set("expected_result", e.target.value)}
+                />
+                {error("expected")}
+              </div>
+              <div>
+                <FieldLabel htmlFor="qa-bug-actual" required={required.has("actual")}>
+                  Actual result
+                </FieldLabel>
+                <textarea
+                  id="qa-bug-actual"
+                  className={inputClass}
+                  rows={3}
+                  value={form.actual_result}
+                  onChange={(e) => set("actual_result", e.target.value)}
+                />
+                {error("actual")}
+              </div>
             </div>
-          </div>
+          )}
 
           {!editing && (
             <div className="flex flex-col gap-2">
-              <FieldLabel required={required.has("evidence")}>Evidence</FieldLabel>
-              {carryCount > 0 && (
-                <p className="text-12 text-secondary">
-                  {carryCount} Jam {carryCount === 1 ? "link" : "links"} from the failed case will be added to the bug.
-                </p>
+              <FieldLabel required={required.has("evidence")}>{helpdesk ? "Attachments" : "Evidence"}</FieldLabel>
+              {carryCount > 0 && carried && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-12 text-tertiary">From the failed case</span>
+                  <QaEvidenceList evidence={carried} />
+                </div>
               )}
               {form.evidence_urls.map((url) => (
                 <div key={url} className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-12">
@@ -562,19 +635,35 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
               {error("service_id")}
             </div>
           )}
-          <div>
-            <FieldLabel>Severity</FieldLabel>
-            <QaSelect
-              ariaLabel="Severity"
-              value={form.severity}
-              onChange={(value) => set("severity", value as TQaCategory)}
-              options={[
-                { value: "", label: "Not set" },
-                ...severities.map((c) => ({ value: c.key, label: c.name, color: c.color })),
-              ]}
-            />
-            {error("severity")}
-          </div>
+          {!fromCase && !editing && !workItem && (
+            <div>
+              <FieldLabel>Work item</FieldLabel>
+              <QaWorkItemSelect
+                workspaceSlug={workspaceSlug}
+                projectId={projectId}
+                value={linked}
+                onChange={setLinked}
+                placeholder="None"
+                optional
+              />
+              {error("source_issue_id")}
+            </div>
+          )}
+          {!helpdesk && (
+            <div>
+              <FieldLabel>Severity</FieldLabel>
+              <QaSelect
+                ariaLabel="Severity"
+                value={form.severity}
+                onChange={(value) => set("severity", value as TQaCategory)}
+                options={[
+                  { value: "", label: "Not set" },
+                  ...severities.map((c) => ({ value: c.key, label: c.name, color: c.color })),
+                ]}
+              />
+              {error("severity")}
+            </div>
+          )}
           <div>
             <FieldLabel required>Priority</FieldLabel>
             <QaSelect
@@ -603,22 +692,22 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
           )}
           <div>
             <FieldLabel required={required.has("assignee")}>Assign to</FieldLabel>
-            <QaSelect
-              ariaLabel="Teamspace"
-              value={form.team_id ?? ""}
-              placeholder="Choose a teamspace"
-              onChange={(value) => {
-                const next = teams.find((t) => t.id === value);
-                // assignees outside the new teamspace leave it
+            <QaMultiSelect
+              ariaLabel="Teamspaces"
+              value={form.team_ids ?? []}
+              placeholder="Choose teamspaces"
+              onChange={(ids) => {
+                const next = teams.filter((t) => ids.includes(t.id));
+                // assignees outside every chosen teamspace leave it
                 setForm((f) => ({
                   ...f,
-                  team_id: value || null,
-                  assignee_ids: next ? f.assignee_ids.filter((id) => next.member_ids.includes(id)) : [],
+                  team_ids: ids,
+                  assignee_ids: f.assignee_ids.filter((id) => next.some((t) => t.member_ids.includes(id))),
                 }));
               }}
               options={teams.map((t) => ({ value: t.id, label: t.name }))}
             />
-            {team && (
+            {chosenTeams.length > 0 && (
               <div className="mt-2">
                 {(assignable ?? []).length ? (
                   <QaMultiSelect
@@ -651,7 +740,7 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
                       })}
                   />
                 ) : (
-                  <p className="text-12 text-tertiary">No one in {team.name} is in this project.</p>
+                  <p className="text-12 text-tertiary">No one from them is in this project.</p>
                 )}
               </div>
             )}
@@ -669,44 +758,48 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
             />
             {error("labels")}
           </div>
-          <div>
-            <FieldLabel htmlFor="qa-bug-build" required={required.has("found_in_build")}>
-              Found in build
-            </FieldLabel>
-            <input
-              id="qa-bug-build"
-              className={inputClass}
-              value={form.found_in_build}
-              placeholder="2.4.0 (311)"
-              onChange={(e) => set("found_in_build", e.target.value)}
-            />
-            {error("found_in_build")}
-          </div>
-          <div>
-            <FieldLabel required={required.has("environment")}>Environment</FieldLabel>
-            {environments.length ? (
-              <QaSelect
-                value={form.environment}
-                ariaLabel="Environment"
-                placeholder="Where was it found?"
-                onChange={(value) => set("environment", value)}
-                options={[
-                  ...(required.has("environment") ? [] : [{ value: "", label: "Not set" }]),
-                  ...environments.map((name) => ({ value: name, label: name })),
-                ]}
-              />
-            ) : (
+          {shows("found_in_build") && (
+            <div>
+              <FieldLabel htmlFor="qa-bug-build" required={required.has("found_in_build")}>
+                Found in build
+              </FieldLabel>
               <input
-                id="qa-bug-env"
+                id="qa-bug-build"
                 className={inputClass}
-                value={form.environment}
-                placeholder="UAT"
-                aria-label="Environment"
-                onChange={(e) => set("environment", e.target.value)}
+                value={form.found_in_build}
+                placeholder="2.4.0 (311)"
+                onChange={(e) => set("found_in_build", e.target.value)}
               />
-            )}
-            {error("environment")}
-          </div>
+              {error("found_in_build")}
+            </div>
+          )}
+          {shows("environment") && (
+            <div>
+              <FieldLabel required={required.has("environment")}>Environment</FieldLabel>
+              {environments.length ? (
+                <QaSelect
+                  value={form.environment}
+                  ariaLabel="Environment"
+                  placeholder="Where was it found?"
+                  onChange={(value) => set("environment", value)}
+                  options={[
+                    ...(required.has("environment") ? [] : [{ value: "", label: "Not set" }]),
+                    ...environments.map((name) => ({ value: name, label: name })),
+                  ]}
+                />
+              ) : (
+                <input
+                  id="qa-bug-env"
+                  className={inputClass}
+                  value={form.environment}
+                  placeholder="UAT"
+                  aria-label="Environment"
+                  onChange={(e) => set("environment", e.target.value)}
+                />
+              )}
+              {error("environment")}
+            </div>
+          )}
         </aside>
       </div>
 
@@ -729,7 +822,7 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
           </Button>
         )}
         <Button type="submit" variant="primary" loading={saving} disabled={!form.name.trim()}>
-          {editing ? "Save" : "Create bug"}
+          {editing ? "Save" : helpdesk ? "Create ticket" : "Create bug"}
         </Button>
       </div>
     </form>

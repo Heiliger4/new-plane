@@ -352,3 +352,14 @@ class TestBoard:
         assert row["done"] == 1 and row["total"] == 5
         assert row["cells"][3]["waits_for"] == ["UI design", "Architecture"]
         assert len(row["cells"][3]["items"]) == 2
+
+    @pytest.mark.django_db
+    def test_guests_never_see_it(self, workspace, project, feature):
+        from plane.db.models import User, WorkspaceMember
+
+        guest = User.objects.create(email=f"{uuid4().hex}@example.com", username=uuid4().hex)
+        WorkspaceMember.objects.create(workspace=workspace, member=guest, role=5)
+        ProjectMember.objects.create(project=project, member=guest, role=5, is_active=True)
+        client = client_for(guest)
+        for path in ("workflow/board/", "workflow/", f"issues/{feature.id}/workflow/"):
+            assert client.get(url(workspace, project, path)).status_code == 403, path

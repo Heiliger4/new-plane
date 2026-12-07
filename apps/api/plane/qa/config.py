@@ -23,6 +23,16 @@ DEFAULT_STATUSES = [
 
 
 # the trackers every workspace starts with: key, name, prefix, colour, has test cases
+# a help desk's first-response and resolve times (minutes) by priority, until its settings change them
+DEFAULT_SLA = {
+    "urgent": {"first_response": 15, "resolve": 240},
+    "high": {"first_response": 60, "resolve": 480},
+    "medium": {"first_response": 240, "resolve": 1440},
+    "low": {"first_response": 480, "resolve": 4320},
+}
+# trackers that start as a help desk
+HELPDESK_KEYS = {"call_center"}
+
 DEFAULT_TRACKERS = [
     ("qa", "QA", "BUG", "#A03A43", True),
     ("security", "Security", "SEC", "#B42318", False),
@@ -44,6 +54,8 @@ def ensure_trackers(workspace_id):
                 prefix=prefix,
                 color=color,
                 has_test_cases=has_test_cases,
+                is_helpdesk=key in HELPDESK_KEYS,
+                sla=DEFAULT_SLA if key in HELPDESK_KEYS else {},
                 sort_order=(index + 1) * 1000,
             )
             for index, (key, name, prefix, color, has_test_cases) in enumerate(DEFAULT_TRACKERS)

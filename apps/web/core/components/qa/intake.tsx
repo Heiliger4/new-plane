@@ -2,7 +2,7 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { Check, Inbox, RotateCcw, X } from "lucide-react";
+import { Check, Inbox, Plus, RotateCcw, X } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import type { TQaRequest, TQaRequestAction, TQaRequestStatus } from "@plane/types";
@@ -19,6 +19,8 @@ import { QaEmpty } from "./common";
 import { inputClass, labelClass, qaToastError, qaToastSuccess } from "./helpers";
 import { useQaModule } from "./module-context";
 import { QaSelect } from "./select";
+import { QaWorkItemSelect } from "./work-item-select";
+import type { TQaWorkItemRef } from "./work-item-select";
 import { useQaTracker } from "./tracker-context";
 import { useQaMembers, useQaRuns, useQaServices, useQaTrackerMemberIds } from "./use-qa";
 
@@ -37,7 +39,56 @@ const OUTCOME_CLASS: Record<string, string> = {
   blocked: "bg-warning-subtle text-warning-primary",
 };
 
-type TDialog = { kind: "accept" | "decline" | "done"; request: TQaRequest } | null;
+type TDialog = { kind: "accept" | "decline" | "done"; request: TQaRequest } | { kind: "new" } | null;
+
+/** Send a work item to this tracker's intake. */
+function NewRequestForm(
+  props: Props & { onSubmit: (issueId: string, note: string) => Promise<void>; onCancel: () => void }
+) {
+  const [item, setItem] = useState<TQaWorkItemRef | null>(null);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  return (
+    <div className="flex flex-col gap-4 p-5">
+      <h3 className="text-16 font-semibold text-primary">New request</h3>
+      <div>
+        <span className={labelClass}>Work item</span>
+        <QaWorkItemSelect
+          workspaceSlug={props.workspaceSlug}
+          projectId={props.projectId}
+          value={item}
+          onChange={setItem}
+        />
+      </div>
+      <textarea
+        className={inputClass}
+        rows={3}
+        placeholder="Note (optional)"
+        aria-label="Note"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={props.onCancel}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          disabled={!item}
+          loading={saving}
+          onClick={async () => {
+            if (!item) return;
+            setSaving(true);
+            await props.onSubmit(item.id, note);
+            setSaving(false);
+          }}
+        >
+          Send
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** Accept a request into a module (and service), with its QA and a due date. */
 function AcceptForm(props: Props & { onSubmit: (action: TQaRequestAction) => Promise<void>; onCancel: () => void }) {
@@ -272,6 +323,23 @@ export const QaIntake = observer(function QaIntake(props: Props) {
     }
   };
 
+  const send = async (issueId: string, note: string) => {
+    if (!tracker) return;
+    try {
+      const sent = await qaService.sendToQa(workspaceSlug, projectId, {
+        issue_id: issueId,
+        tracker_id: tracker.id,
+        note,
+      });
+      await mutate();
+      setDialog(null);
+      setFilter("pending");
+      qaToastSuccess(`${sent.issue.key} sent`);
+    } catch (error) {
+      qaToastError(error);
+    }
+  };
+
   if (!requests)
     return (
       <Loader className="space-y-3 p-page-x py-5">
@@ -296,6 +364,14 @@ export const QaIntake = observer(function QaIntake(props: Props) {
             onSubmit={(action) => act(dialog.request, action)}
           />
         )}
+        {dialog?.kind === "new" && (
+          <NewRequestForm
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            onCancel={() => setDialog(null)}
+            onSubmit={send}
+          />
+        )}
         {(dialog?.kind === "decline" || dialog?.kind === "done") && (
           <NoteForm
             kind={dialog.kind}
@@ -305,30 +381,35 @@ export const QaIntake = observer(function QaIntake(props: Props) {
         )}
       </ModalCore>
 
-      <div className="inline-flex w-fit rounded-md border border-subtle p-0.5" role="tablist" aria-label="Intake">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            role="tab"
-            aria-selected={filter === f.key}
-            onClick={() => setFilter(f.key)}
-            className={cn(
-              "flex items-center gap-1.5 rounded px-3 py-1 text-13",
-              filter === f.key ? "bg-layer-1 font-medium text-primary" : "text-secondary hover:text-primary"
-            )}
-          >
-            {f.label}
-            <span className="text-11 text-tertiary">{count(f.key)}</span>
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex w-fit rounded-md border border-subtle p-0.5" role="tablist" aria-label="Intake">
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.key}
+              onClick={() => setFilter(f.key)}
+              className={cn(
+                "flex items-center gap-1.5 rounded px-3 py-1 text-13",
+                filter === f.key ? "bg-layer-1 font-medium text-primary" : "text-secondary hover:text-primary"
+              )}
+            >
+              {f.label}
+              <span className="text-11 text-tertiary">{count(f.key)}</span>
+            </button>
+          ))}
+        </div>
+        <Button variant="primary" size="lg" prependIcon={<Plus />} onClick={() => setDialog({ kind: "new" })}>
+          Request
+        </Button>
       </div>
 
       {!list.length ? (
         <QaEmpty title={filter === "pending" ? "Nothing waiting" : "None here"}>
           {filter === "pending" ? (
             <span className="inline-flex items-center gap-1.5">
-              <Inbox className="h-4 w-4" /> Work items sent to {tracker?.name} with Send to QA show here.
+              <Inbox className="h-4 w-4" /> Nothing sent to {tracker?.name} yet.
             </span>
           ) : null}
         </QaEmpty>

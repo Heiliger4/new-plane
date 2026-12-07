@@ -23,6 +23,9 @@ export type TActivityChange = {
   kind: "text" | "changed" | "people" | "states" | "labels" | "list" | "boolean" | "object";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   value: any;
+  /** what it was before the change, in the same shape as value (when recorded) */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from?: any;
 };
 
 export type TActivityEntry = {

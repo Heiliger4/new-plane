@@ -67,7 +67,7 @@ def _has_cycle(after):
 
 
 class WorkflowSettingsEndpoint(BaseAPIView):
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
         return Response(settings_data(_project(slug, project_id)))
 
@@ -153,13 +153,13 @@ class WorkflowSettingsEndpoint(BaseAPIView):
 
 
 class WorkflowBoardEndpoint(BaseAPIView):
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
         return Response(board_data(_project(slug, project_id)))
 
 
 class IssueWorkflowEndpoint(BaseAPIView):
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, issue_id):
         project = _project(slug, project_id)
         return Response(feature_data(project, _issue(project, issue_id)))

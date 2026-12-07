@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import {
   AlertTriangle,
+  Bug,
+  X,
   CircleDot,
   ExternalLink,
   Layers,
@@ -18,22 +21,28 @@ import {
 } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
-import type { TQaTestResult } from "@plane/types";
+import type { TQaBug, TQaTestResult } from "@plane/types";
 import { Loader } from "@plane/ui";
-import { renderFormattedDate } from "@plane/utils";
+import { cn, getFileURL, renderFormattedDate } from "@plane/utils";
+// components
+import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
 // services
 import { qaService } from "@/services/qa.service";
+// the defects raised from one work item
+import { workItemDefectsKey } from "./work-item-defects";
 // local status pieces
 import { QaStatusPill } from "./bug-status";
+import { QaImageViewer } from "./image-viewer";
 import { QaAppliedFilters, QaFilterMenu, passesFilters } from "./filter-menu";
 import type { TQaFilterGroup, TQaFilterValue } from "./filter-menu";
 import { useQaDefectStatuses, useQaOptions } from "./result-values";
 import { useQaTracker } from "./tracker-context";
+import { QaHelpdeskTickets } from "./helpdesk/tickets";
 // local imports
 import { qaPriorityIcon, qaStatusIcon } from "./icons";
-import { QaEmpty, QaResultPill, QaRunPicker } from "./common";
+import { QaResultPill, QaRunPicker } from "./common";
 import { useQaModule } from "./module-context";
 import { qaPath } from "./constants";
 import { QaOptionBadge } from "./option-badge";
@@ -84,6 +93,8 @@ export function DefectDetail(props: {
   );
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const images = (evidence ?? []).filter((e) => e.image_url);
 
   const add = async () => {
     if (!url.trim()) return;
@@ -191,23 +202,36 @@ export function DefectDetail(props: {
           {evidence?.length ? (
             evidence.map((item) => (
               <div key={item.id} className="overflow-hidden rounded-lg border border-subtle">
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex aspect-video items-center justify-center bg-layer-2 text-secondary hover:text-primary"
-                  aria-label="Open the Jam recording"
-                >
-                  <span className="flex flex-col items-center gap-1.5 text-12">
-                    <Play className="h-8 w-8" />
-                    Open the recording on Jam
-                  </span>
-                </a>
+                {item.image_url ? (
+                  <button
+                    type="button"
+                    className="block aspect-video w-full cursor-zoom-in bg-layer-2"
+                    aria-label={`Open ${item.caption || "image"}`}
+                    onClick={() => setViewing(images.indexOf(item))}
+                  >
+                    <img src={getFileURL(item.image_url)} alt={item.caption} className="h-full w-full object-contain" />
+                  </button>
+                ) : (
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex aspect-video items-center justify-center bg-layer-2 text-secondary hover:text-primary"
+                    aria-label="Open the Jam recording"
+                  >
+                    <span className="flex flex-col items-center gap-1.5 text-12">
+                      <Play className="h-8 w-8" />
+                      Open the recording on Jam
+                    </span>
+                  </a>
+                )}
                 <div className="flex items-center gap-2 px-3 py-2 text-12">
                   <span className="min-w-0 flex-1 truncate text-secondary">{item.caption || item.url}</span>
-                  <a href={item.url} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab">
-                    <ExternalLink className="h-3.5 w-3.5 text-tertiary" />
-                  </a>
+                  {!item.image_url && (
+                    <a href={item.url} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab">
+                      <ExternalLink className="h-3.5 w-3.5 text-tertiary" />
+                    </a>
+                  )}
                   {canEdit && (
                     <button
                       type="button"
@@ -238,19 +262,104 @@ export function DefectDetail(props: {
               </Button>
             </div>
           )}
-          <p className="text-11 text-tertiary">The console and network logs stay in Jam.</p>
+          <QaImageViewer
+            images={images.map((i) => ({ src: getFileURL(i.image_url!) ?? "", name: i.caption }))}
+            index={viewing}
+            onChange={setViewing}
+          />
         </div>
       </aside>
     </div>
   );
 }
 
-/** Project → QA → Defects: the failed cases of a run, and the defects found outside the test cases. */
+/** The fields the filters read, on a failed case and on a defect. */
+const failedFields = (r: TQaTestResult) => ({
+  status: r.bug?.status?.id,
+  severity: r.case.category,
+  priority: r.bug?.priority,
+  service: r.case.service_id,
+  qa: r.assigned_qa_id ?? undefined,
+  reporter: r.bug?.reported_by_id ?? undefined,
+  assignee: r.bug?.assignee_ids ?? [],
+  evidence: r.evidence_count ? "yes" : undefined,
+});
+const outsideFields = (bug: TQaBug) => ({
+  status: bug.status?.id,
+  severity: bug.severity,
+  priority: bug.priority,
+  service: bug.service_id ?? undefined,
+  reporter: bug.reported_by_id ?? undefined,
+  assignee: bug.assignee_ids,
+});
+
+type TDefectsTab = "failed" | "outside";
+
+/** A list row: opens on click or Enter. */
+function Row(props: { label: string; onOpen: () => void; children: React.ReactNode }) {
+  return (
+    <div
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a row with a button inside it, so not an <a>
+      role="link"
+      tabIndex={0}
+      aria-label={props.label}
+      onClick={props.onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          props.onOpen();
+        }
+      }}
+      className="group flex min-h-11 cursor-pointer items-center gap-3 border-b border-subtle px-4 py-2 text-13 last:border-b-0 hover:bg-layer-transparent-hover focus:bg-layer-transparent-hover focus:outline-none"
+    >
+      {props.children}
+    </div>
+  );
+}
+
+function Tab(props: { active: boolean; label: string; count: number; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={props.active}
+      onClick={props.onClick}
+      className={cn(
+        "-mb-px flex items-center gap-1.5 border-b-2 px-1 py-2 text-13 font-medium",
+        props.active ? "border-accent-primary text-primary" : "border-transparent text-tertiary hover:text-secondary"
+      )}
+    >
+      {props.label}
+      <span
+        className={cn(
+          "rounded-sm px-1.5 text-11",
+          props.active ? "bg-accent-primary/10 text-accent-primary" : "bg-layer-1 text-tertiary"
+        )}
+      >
+        {props.count}
+      </span>
+    </button>
+  );
+}
+
+function People(props: { ids: string[] }) {
+  if (!props.ids.length) return <span className="w-6 text-center text-tertiary">—</span>;
+  return <ButtonAvatars showTooltip={false} userIds={props.ids} size="md" />;
+}
+
+/** Project → Issue tracker → Issues: a help desk lists its tickets; other trackers their defects. */
 export const QaDefects = observer(function QaDefects(props: Props) {
+  const { tracker } = useQaTracker();
+  const workItemId = useSearchParams()?.get("work_item");
+  if (tracker?.is_helpdesk && !workItemId) return <QaHelpdeskTickets {...props} />;
+  return <QaDefectsList {...props} />;
+});
+
+/** Project → QA → Defects: the failed cases of a run, and the defects found outside the test cases. */
+const QaDefectsList = observer(function QaDefectsList(props: Props) {
   const { workspaceSlug, projectId } = props;
   const router = useAppRouter();
   const { canEdit } = useQaPermissions(workspaceSlug, projectId, "issues");
-  const { nameOf, members } = useQaMembers(workspaceSlug, projectId);
+  const { members } = useQaMembers(workspaceSlug, projectId);
   const { module } = useQaModule();
   const { tracker } = useQaTracker();
   // a tracker without test cases lists all its issues; QA lists the ones found outside the test cases
@@ -269,6 +378,13 @@ export const QaDefects = observer(function QaDefects(props: Props) {
       ? qaService.listBugs(workspaceSlug, projectId)
       : qaService.listBugs(workspaceSlug, projectId, module!.id, "exploratory")
   );
+  // ?work_item=… (from a work item's defect count): only the defects raised from that work item, in every tracker
+  const workItemId = useSearchParams()?.get("work_item") ?? undefined;
+  const { data: workItemDefects } = useSWR(workItemId ? workItemDefectsKey(workItemId) : null, () =>
+    qaService.listWorkItemDefects(workspaceSlug, projectId, workItemId!)
+  );
+  const [chosenTab, setTab] = useState<TDefectsTab>();
+  const tab: TDefectsTab = issuesOnly || workItemId ? "outside" : (chosenTab ?? (run ? "failed" : "outside"));
   const [filters, setFilters] = useState<TQaFilterValue>({});
   const { options: severities } = useQaOptions("severity", workspaceSlug);
   const { options: priorities } = useQaOptions("priority", workspaceSlug);
@@ -323,31 +439,14 @@ export const QaDefects = observer(function QaDefects(props: Props) {
       ],
     },
   ]; // fmt: skip
-  const rows = (failed ?? []).filter((r) =>
-    passesFilters(filters, {
-      status: r.bug?.status?.id,
-      severity: r.case.category,
-      priority: r.bug?.priority,
-      service: r.case.service_id,
-      qa: r.assigned_qa_id ?? undefined,
-      reporter: r.bug?.reported_by_id ?? undefined,
-      assignee: r.bug?.assignee_ids ?? [],
-      evidence: r.evidence_count ? "yes" : undefined,
-    })
+  const rows = (failed ?? []).filter((r) => passesFilters(filters, failedFields(r)));
+  const outsideRows = ((workItemId ? workItemDefects : outside) ?? []).filter((bug) =>
+    passesFilters(filters, outsideFields(bug))
   );
-  // the same filters on the defects found outside the test cases (they have no assigned QA or evidence count)
-  const outsideRows = (outside ?? []).filter((bug) =>
-    passesFilters(filters, {
-      status: bug.status?.id,
-      severity: bug.severity,
-      priority: bug.priority,
-      service: bug.service_id ?? undefined,
-      reporter: bug.reported_by_id ?? undefined,
-      assignee: bug.assignee_ids,
-    })
-  );
+  const workItemKey = workItemDefects?.find((bug) => bug.source_issue)?.source_issue?.key ?? "Work item";
   const openCase = (row: TQaTestResult) =>
     router.push(qaPath(workspaceSlug, projectId, `defects/${row.run_id}/${row.case.id}`));
+  const openBug = (bugId: string) => router.push(qaPath(workspaceSlug, projectId, `defects/bugs/${bugId}`));
 
   if (runsLoading || isLoading)
     return (
@@ -357,184 +456,138 @@ export const QaDefects = observer(function QaDefects(props: Props) {
     );
 
   return (
-    <div className="flex flex-col gap-6 px-page-x py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-14 font-semibold text-primary">
-          {issuesOnly
-            ? `${tracker?.name ?? ""} issues`
-            : run
-              ? `${failed?.length ?? 0} failed cases in ${run.name}${rows.length !== (failed?.length ?? 0) ? ` · ${rows.length} shown` : ""}`
-              : "Defects"}
-        </h2>
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-4 px-page-x py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle">
+        <div className="flex items-center gap-5">
+          {workItemId ? (
+            <span className="flex items-center gap-2 py-2">
+              <span className="flex items-center gap-1.5 rounded-md border border-subtle py-0.5 pr-1 pl-2 text-12 text-primary">
+                <Bug className="size-3.5 text-danger-primary" />
+                {workItemKey}
+                <span className="text-tertiary tabular-nums">{outsideRows.length}</span>
+                <Link
+                  href={qaPath(workspaceSlug, projectId, "defects")}
+                  aria-label="Clear"
+                  className="rounded-sm p-0.5 text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
+                >
+                  <X className="size-3" />
+                </Link>
+              </span>
+            </span>
+          ) : issuesOnly ? (
+            <span className="py-2 text-13 font-medium text-primary">{tracker?.name ?? "Issues"}</span>
+          ) : (
+            <>
+              <Tab
+                active={tab === "failed"}
+                label="Failed cases"
+                count={rows.length}
+                onClick={() => setTab("failed")}
+              />
+              <Tab
+                active={tab === "outside"}
+                label="Exploratory"
+                count={outsideRows.length}
+                onClick={() => setTab("outside")}
+              />
+            </>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 pb-2">
+          {tab === "failed" && run && <QaRunPicker runs={runs} value={run.id} onChange={setRunId} />}
           <QaFilterMenu groups={filterGroups} value={filters} onChange={setFilters} />
-          {run && !issuesOnly && <QaRunPicker runs={runs} value={run.id} onChange={setRunId} />}
-          {canEdit && (module || issuesOnly) && (
+          {canEdit && !workItemId && (module || issuesOnly) && (
             <Button
               variant="primary"
               prependIcon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => router.push(qaPath(workspaceSlug, projectId, "defects/new"))}
             >
-              {issuesOnly ? "Report an issue" : "Report a defect"}
+              {issuesOnly ? "Issue" : "Defect"}
             </Button>
           )}
         </div>
       </div>
 
       <QaAppliedFilters groups={filterGroups} value={filters} onChange={setFilters} />
-      {issuesOnly ? null : run ? (
-        <section className="flex flex-col gap-3" aria-label="Failed cases">
-          <div className="overflow-x-auto rounded-lg border border-subtle">
-            <table className="w-full min-w-[960px] border-collapse text-13">
-              <thead>
-                <tr className="bg-layer-1 text-left text-11 font-semibold text-tertiary">
-                  <th className="px-3 py-2">Service</th>
-                  <th className="px-3 py-2">ID</th>
-                  <th className="px-3 py-2">Title</th>
-                  <th className="px-3 py-2">Category</th>
-                  <th className="px-3 py-2">Assigned QA</th>
-                  <th className="px-3 py-2">Evidence</th>
-                  <th className="px-3 py-2">Bug</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Reported by</th>
-                  <th className="px-3 py-2">Assigned to</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr
-                    key={row.id}
-                    onClick={() => openCase(row)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        openCase(row);
-                      }
-                    }}
-                    tabIndex={0}
-                    aria-label={`Open ${row.case.key} ${row.case.title}`}
-                    className="cursor-pointer border-t border-subtle hover:bg-layer-transparent-hover focus:bg-layer-transparent-hover focus:outline-none"
-                  >
-                    <td className="px-3 py-2 text-secondary">{serviceName(row.case.service_id)}</td>
-                    <td className="px-3 py-2 text-12 whitespace-nowrap text-tertiary">{row.case.key}</td>
-                    <td className="px-3 py-2 text-primary">{row.case.title}</td>
-                    <td className="px-3 py-2 text-12">
-                      {row.case.category ? (
-                        <QaOptionBadge kind="severity" value={row.case.category} />
-                      ) : (
-                        <span className="text-warning-primary">Not set</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-12 text-secondary">
-                      {row.assigned_qa_id ? (
-                        nameOf(row.assigned_qa_id)
-                      ) : (
-                        <span className="text-warning-primary">Not matched</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-12 text-secondary">{row.evidence_count || "—"}</td>
-                    <td className="px-3 py-2 text-12">
-                      {row.bug ? (
-                        <span className="font-medium text-accent-primary">{row.bug.key}</span>
-                      ) : (
-                        <span className="text-tertiary">No bug yet</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      <QaStatusPill status={row.bug?.status} />
-                    </td>
-                    <td className="px-3 py-2 text-12 text-secondary">
-                      {row.bug ? nameOf(row.bug.reported_by_id) : "—"}
-                    </td>
-                    <td className="px-3 py-2 text-12 text-secondary">
-                      {row.bug?.assignee_ids.length ? row.bug.assignee_ids.map((id) => nameOf(id)).join(", ") : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!rows.length && <p className="p-6 text-center text-13 text-tertiary">No failed cases here.</p>}
-          </div>
-        </section>
-      ) : (
-        <QaEmpty title="No test runs yet">Failed cases show here once a run has results.</QaEmpty>
-      )}
 
-      <section className="flex flex-col gap-3" aria-label="Found outside the test cases">
-        {!issuesOnly && (
-          <div>
-            <h2 className="text-14 font-semibold text-primary">Found outside the test cases ({outsideRows.length})</h2>
-            <p className="text-12 text-tertiary">
-              Defects seen while exploring or testing something else, with no test case.
-            </p>
-          </div>
-        )}
-        {outsideRows.length ? (
-          <div className="overflow-x-auto rounded-lg border border-subtle">
-            <table className="w-full min-w-[960px] border-collapse text-13">
-              <thead>
-                <tr className="bg-layer-1 text-left text-11 font-semibold text-tertiary">
-                  <th className="px-3 py-2">Bug</th>
-                  <th className="px-3 py-2">Title</th>
-                  <th className="px-3 py-2">Service</th>
-                  <th className="px-3 py-2">Severity</th>
-                  <th className="px-3 py-2">Priority</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Reported by</th>
-                  <th className="px-3 py-2">Assigned to</th>
-                </tr>
-              </thead>
-              <tbody>
-                {outsideRows.map((bug) => {
-                  const open = () => router.push(qaPath(workspaceSlug, projectId, `defects/bugs/${bug.id}`));
-                  return (
-                    <tr
-                      key={bug.id}
-                      onClick={open}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          open();
-                        }
+      <div className="overflow-hidden rounded-lg border border-subtle">
+        {tab === "failed" ? (
+          !run ? (
+            <p className="p-8 text-center text-13 text-tertiary">No test runs</p>
+          ) : rows.length ? (
+            rows.map((row) => (
+              <Row key={row.id} label={`${row.case.key} ${row.case.title}`} onOpen={() => openCase(row)}>
+                <span className="w-14 flex-shrink-0 text-12 text-tertiary">{row.case.key}</span>
+                <span className="min-w-0 flex-1 truncate text-primary">{row.case.title}</span>
+                <span className="hidden w-28 truncate text-12 text-tertiary lg:block">
+                  {serviceName(row.case.service_id)}
+                </span>
+                <span className="hidden w-24 text-12 md:block">
+                  <QaOptionBadge kind="severity" value={row.case.category} />
+                </span>
+                <span
+                  className="hidden w-10 items-center gap-1 text-12 text-tertiary md:flex"
+                  title={`${row.evidence_count} evidence`}
+                >
+                  <Paperclip className="size-3.5" />
+                  {row.evidence_count}
+                </span>
+                <span className="flex w-8 justify-center">
+                  <People ids={row.assigned_qa_id ? [row.assigned_qa_id] : []} />
+                </span>
+                <span className="flex w-44 justify-end">
+                  {row.bug ? (
+                    <span className="flex items-center gap-2">
+                      <span className="text-12 font-medium text-accent-primary">{row.bug.key}</span>
+                      <QaStatusPill status={row.bug.status} />
+                    </span>
+                  ) : canEdit ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      prependIcon={<Plus className="size-3" />}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        router.push(
+                          qaPath(workspaceSlug, projectId, `defects/new?run=${row.run_id}&case=${row.case.id}`)
+                        );
                       }}
-                      tabIndex={0}
-                      aria-label={`Open ${bug.key} ${bug.title}`}
-                      className="cursor-pointer border-t border-subtle hover:bg-layer-transparent-hover focus:bg-layer-transparent-hover focus:outline-none"
                     >
-                      <td className="px-3 py-2 text-12 font-medium whitespace-nowrap text-accent-primary">{bug.key}</td>
-                      <td className="px-3 py-2 text-primary">{bug.title}</td>
-                      <td className="px-3 py-2 text-secondary">{bug.service_name || "—"}</td>
-                      <td className="px-3 py-2 text-12">
-                        {bug.severity ? (
-                          <QaOptionBadge kind="severity" value={bug.severity} />
-                        ) : (
-                          <span className="text-tertiary">Not set</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-12">
-                        <QaOptionBadge kind="priority" value={bug.priority} />
-                      </td>
-                      <td className="px-3 py-2">
-                        <QaStatusPill status={bug.status} />
-                      </td>
-                      <td className="px-3 py-2 text-12 text-secondary">{nameOf(bug.reported_by_id)}</td>
-                      <td className="px-3 py-2 text-12 text-secondary">
-                        {bug.assignee_ids.length ? bug.assignee_ids.map((id) => nameOf(id)).join(", ") : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      Bug
+                    </Button>
+                  ) : (
+                    <span className="text-tertiary">—</span>
+                  )}
+                </span>
+              </Row>
+            ))
+          ) : (
+            <p className="p-8 text-center text-13 text-tertiary">No failed cases</p>
+          )
+        ) : outsideRows.length ? (
+          outsideRows.map((bug) => (
+            <Row key={bug.id} label={`${bug.key} ${bug.title}`} onOpen={() => openBug(bug.id)}>
+              <span className="w-14 flex-shrink-0 text-12 font-medium text-accent-primary">{bug.key}</span>
+              <span className="min-w-0 flex-1 truncate text-primary">{bug.title}</span>
+              <span className="hidden w-28 truncate text-12 text-tertiary lg:block">{bug.service_name}</span>
+              <span className="hidden w-24 text-12 md:block">
+                <QaOptionBadge kind="severity" value={bug.severity} />
+              </span>
+              <span className="hidden w-24 text-12 md:block">
+                <QaOptionBadge kind="priority" value={bug.priority} />
+              </span>
+              <span className="flex w-36">
+                <QaStatusPill status={bug.status} />
+              </span>
+              <span className="flex w-16 justify-end">
+                <People ids={bug.assignee_ids} />
+              </span>
+            </Row>
+          ))
         ) : (
-          <p className="rounded-lg border border-dashed border-subtle p-4 text-center text-13 text-tertiary">
-            {issuesOnly
-              ? "No issues yet. Use Report an issue to add one."
-              : "None yet. Use Report a defect for something found outside the test cases."}
-          </p>
+          <p className="p-8 text-center text-13 text-tertiary">No defects</p>
         )}
-      </section>
+      </div>
     </div>
   );
 });

@@ -92,7 +92,7 @@ export const QaDefectPage = observer(function QaDefectPage(props: Props) {
               </Link>
             )
           )}
-          <Link href={`${qaPath(workspaceSlug, projectId, "cases")}?service=${result.case.service_id}`}>
+          <Link href={qaPath(workspaceSlug, projectId, `cases/${caseId}?run=${runId}`)}>
             <Button variant="secondary">Open in Test cases</Button>
           </Link>
         </div>

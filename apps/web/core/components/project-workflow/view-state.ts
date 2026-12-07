@@ -1,4 +1,9 @@
 import { observable, runInAction } from "mobx";
+// plane imports
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
+// hooks
+import { useProject } from "@/hooks/store/use-project";
+import { useUserPermissions } from "@/hooks/store/user";
 
 /** Projects whose work items page shows the Workflow layout; remembered in this browser */
 const KEY = "workflow_layout_projects";
@@ -24,3 +29,19 @@ export function setWorkflowLayout(projectId: string, on: boolean) {
     // private mode: the choice lasts for this visit only
   }
 }
+
+/** The project's Workflow is on and the person isn't a guest (guests never see it). */
+export const useWorkflowVisible = (workspaceSlug: string | undefined, projectId: string | undefined) => {
+  const { getProjectById } = useProject();
+  const { allowPermissions } = useUserPermissions();
+  return (
+    !!projectId &&
+    !!getProjectById(projectId)?.workflow_view &&
+    allowPermissions(
+      [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+      EUserPermissionsLevel.PROJECT,
+      workspaceSlug,
+      projectId
+    )
+  );
+};

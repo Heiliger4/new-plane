@@ -22,15 +22,18 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import (
     Cycle,
+    GlobalTeam,
     Issue,
     Label,
     Module,
     Project,
+    QaDefectStatus,
     State,
     User,
     Workspace,
     WorkspaceActivityLog,
     WorkspaceMember,
+    WorkspaceRole,
 )
 from plane.utils.activity_log import RETENTION_MONTHS, is_uuid, retention_cutoff
 from plane.utils.csv_utils import sanitize_csv_row
@@ -89,8 +92,27 @@ FIELD_LABELS = {
     "url": "URL",
     "access": "Access",
 }
-USER_FIELDS = {"assignee_ids", "assignees", "member", "member_id", "members", "lead", "lead_id", "default_assignee"}
-STATE_FIELDS = {"state", "state_id"}
+USER_FIELDS = {
+    "assignee_ids",
+    "assignees",
+    "member",
+    "member_id",
+    "members",
+    "member_ids",
+    "lead",
+    "lead_id",
+    "lead_ids",
+    "default_assignee",
+    "assigned_qa_id",
+    "assignee_id",
+    "owner_id",
+    "manager_id",
+    "project_managers",
+}
+STATE_FIELDS = {"state", "state_id", "defect_from_work_item_state_ids"}
+ROLE_FIELDS = {"role_id", "custom_role_id"}
+STATUS_FIELDS = {"status_id"}
+TEAM_FIELDS = {"team_id", "team_ids", "set_team_ids", "edit_team_ids", "global_team_id"}
 LABEL_FIELDS = {"label_ids", "labels"}
 CYCLE_FIELDS = {"cycle_id", "cycle"}
 MODULE_FIELDS = {"module_ids", "modules"}
@@ -126,6 +148,9 @@ class Names:
             for change in entry.changes or []:
                 field = change.get("field")
                 for group, fields in (
+                    ("role", ROLE_FIELDS),
+                    ("status", STATUS_FIELDS),
+                    ("team", TEAM_FIELDS),
                     ("user", USER_FIELDS),
                     ("state", STATE_FIELDS),
                     ("label", LABEL_FIELDS),
@@ -136,6 +161,7 @@ class Names:
                 ):
                     if field in fields:
                         wanted[group].update(_ids(change.get("value")))
+                        wanted[group].update(_ids(change.get("from")))
         self.users = {
             str(row["id"]): {"name": row["display_name"], "avatar": row["avatar"]}
             for row in User.objects.filter(id__in=wanted["user"]).values("id", "display_name", "avatar")
@@ -157,16 +183,35 @@ class Names:
             )
         }
         self.projects = dict(Project.all_objects.filter(id__in=wanted["project"]).values_list("id", "name"))
+        self.roles = {
+            str(key): value
+            for key, value in WorkspaceRole.all_objects.filter(id__in=wanted["role"]).values_list("id", "name")
+        }
+        self.statuses = {
+            str(row["id"]): {"name": row["name"], "color": row["color"], "group": ""}
+            for row in QaDefectStatus.all_objects.filter(id__in=wanted["status"]).values("id", "name", "color")
+        }
+        self.teams = {
+            str(key): value
+            for key, value in GlobalTeam.all_objects.filter(id__in=wanted["team"]).values_list("id", "name")
+        }
         self.cycles = {str(key): value for key, value in self.cycles.items()}
         self.modules = {str(key): value for key, value in self.modules.items()}
         self.projects = {str(key): value for key, value in self.projects.items()}
 
     def describe(self, change):
-        """{field, label, kind, value} with ids turned into names (and colours for states and labels)."""
-        field = change.get("field", "")
-        value = change.get("value")
+        """
+        {field, label, kind, value, from?} with ids turned into names (and colours for states and labels); from is
+        what it was before, when that was recorded.
+        """
+        out = self._describe(change.get("field", ""), change.get("value"), change.get("opaque"))
+        if "from" in change and not change.get("opaque"):
+            out["from"] = self._describe(out["field"], change["from"], False)["value"]
+        return out
+
+    def _describe(self, field, value, opaque):
         out = {"field": field, "label": field_label(field), "kind": "text", "value": value}
-        if change.get("opaque"):
+        if opaque:
             out.update(kind="changed", value=None)
         elif field in USER_FIELDS:
             out.update(
@@ -187,6 +232,12 @@ class Names:
             out.update(kind="list", value=[self.modules.get(item, "A module") for item in _ids(value)])
         elif field in ISSUE_FIELDS:
             out.update(kind="list", value=[self.issues.get(item, "A work item") for item in _ids(value)])
+        elif field in ROLE_FIELDS:
+            out.update(kind="list", value=[self.roles.get(item, "A role") for item in _ids(value)])
+        elif field in STATUS_FIELDS and any(item in self.statuses for item in _ids(value)):
+            out.update(kind="states", value=[self.statuses[item] for item in _ids(value) if item in self.statuses])
+        elif field in TEAM_FIELDS:
+            out.update(kind="list", value=[self.teams.get(item, "A teamspace") for item in _ids(value)])
         elif field in PROJECT_FIELDS:
             out.update(kind="list", value=[self.projects.get(item, "A project") for item in _ids(value)])
         elif field == "role" and isinstance(value, int):
@@ -443,8 +494,14 @@ ACTION_LABELS = {"create": "Created", "update": "Updated", "delete": "Deleted", 
 
 
 def change_text(change):
-    """One recorded change as plain text, e.g. "State: Done" or "Assignees: Hana, Abel"."""
-    kind, value = change["kind"], change["value"]
+    """One recorded change as plain text, e.g. "State: Todo → Done" or "Assignees: Hana, Abel"."""
+    text = value_text(change["kind"], change["value"])
+    if "from" in change:
+        text = f"{value_text(change['kind'], change['from']) or 'empty'} → {text or 'empty'}"
+    return f"{change['label']}: {text}"
+
+
+def value_text(kind, value):
     if kind == "changed":
         text = "changed"
     elif kind in ("people", "states", "labels"):
@@ -457,7 +514,7 @@ def change_text(change):
         text = "updated"
     else:
         text = "" if value is None else str(value)
-    return f"{change['label']}: {text}"
+    return text
 
 
 def export_rows(entries, tz):

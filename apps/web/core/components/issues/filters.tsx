@@ -9,7 +9,7 @@ import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane
 import { EIssueLayoutTypes, EIssuesStoreType } from "@plane/types";
 import { cn } from "@plane/utils";
 // hooks
-import { isWorkflowLayout, setWorkflowLayout } from "@/components/project-workflow/view-state";
+import { isWorkflowLayout, setWorkflowLayout, useWorkflowVisible } from "@/components/project-workflow/view-state";
 import { useIssues } from "@/hooks/store/use-issues";
 // plane web imports
 import type { TProject } from "@plane/types";
@@ -56,7 +56,8 @@ export const HeaderFilters = observer(function HeaderFilters(props: Props) {
   } = useIssues(storeType);
   // derived values
   // the Workflow layout replaces the others while it is on (project work items only)
-  const canWorkflow = storeType === EIssuesStoreType.PROJECT && !!currentProjectDetails?.workflow_view;
+  const workflowVisible = useWorkflowVisible(workspaceSlug, projectId);
+  const canWorkflow = storeType === EIssuesStoreType.PROJECT && workflowVisible;
   const workflowOn = canWorkflow && isWorkflowLayout(projectId);
   const activeLayout = workflowOn ? undefined : issueFilters?.displayFilters?.layout;
   const layoutDisplayFiltersOptions = ISSUE_STORE_TO_FILTERS_MAP[storeType]?.layoutOptions[activeLayout];

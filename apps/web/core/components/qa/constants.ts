@@ -22,3 +22,12 @@ export const qaPath = (workspaceSlug: string, projectId: string, suffix = "") =>
 
 /** A Jam recording link, the same rule the API checks. */
 export const JAM_LINK = /^https:\/\/(www\.)?jam\.dev\/c\/[A-Za-z0-9-]+\/?(\?.*)?$/;
+
+/** How a help desk caller reached us. */
+export const CALLER_CHANNELS = [
+  { value: "phone", label: "Phone" },
+  { value: "email", label: "Email" },
+  { value: "branch", label: "Branch" },
+  { value: "app", label: "App" },
+  { value: "social", label: "Social" },
+];
