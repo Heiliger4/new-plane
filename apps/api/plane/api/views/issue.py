@@ -798,10 +798,12 @@ class IssueDetailAPIEndpoint(BaseAPIView):
         Supports external ID validation to prevent conflicts.
         """
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
-        # a late work item waiting for its delay to be decided can't be completed
-        from plane.utils.deadlines.history import completion_denied
+        # a late work item's state is locked until Approvals decides its delay (below director), and it can't be
+        # completed while that case is open
+        from plane.utils.deadlines.history import completion_denied, state_change_denied
 
-        refusal = completion_denied(issue, request.data.get("state") or request.data.get("state_id"))
+        new_state = request.data.get("state") or request.data.get("state_id")
+        refusal = state_change_denied(request.user, issue, new_state) or completion_denied(issue, new_state)
         if refusal:
             return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
         # nothing is Done while work under it is open

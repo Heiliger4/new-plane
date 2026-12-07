@@ -24,6 +24,16 @@ const errorMessage = (error: unknown) =>
  * the history of due date changes and approvals. Hidden while deadline approvals are off and nothing was recorded
  * that matters (an approved due date change is just the normal activity).
  */
+/** Whether the viewer can't move the work item's state: it's late and Approvals hasn't decided its delay. */
+export const useWorkItemStateLock = (workspaceSlug: string, projectId: string, issueId: string): boolean => {
+  const { data } = useSWR(
+    workspaceSlug && projectId && issueId ? workItemDeadlineKey(issueId) : null,
+    () => deadlineService.workItemDeadline(workspaceSlug, projectId, issueId),
+    { revalidateOnFocus: true, shouldRetryOnError: false }
+  );
+  return !!data?.state_locked;
+};
+
 export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(props: {
   workspaceSlug: string;
   projectId: string;
@@ -158,6 +168,13 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
           >
             Open
           </button>
+        </div>
+      )}
+      {/* late and its delay not decided: the state stays where it is until Approvals decides */}
+      {data.state_locked && (
+        <div className="flex items-center gap-2 rounded-lg border border-subtle bg-layer-1 px-3 py-2 text-12 text-secondary">
+          <Lock className="size-3.5 text-tertiary" />
+          <span>State locked until Approvals decides</span>
         </div>
       )}
       {/* a due date set by a higher rank: only that rank (or above) changes it */}

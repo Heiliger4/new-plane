@@ -272,6 +272,10 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
             {
                 "enabled": True,
                 "is_overdue": _overdue_deadline(issue, setting) is not None,
+                # its state can't move for this person until Approvals decides its delay
+                "state_locked": roles.level_of(issue.workspace_id, issue.project_id, request.user.id)
+                < roles.LEVEL_DIRECTOR
+                and history.late_and_undecided(issue),
                 # who set the current due date, when only their rank (or above) may change it
                 "locked_by": (
                     {

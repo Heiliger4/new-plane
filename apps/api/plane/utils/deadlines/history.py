@@ -120,6 +120,41 @@ def completion_denied(issue, new_state_id):
     return None
 
 
+STATE_LOCK_REFUSAL = "This work item is past its due date; its state can't change until Approvals decides its delay."
+
+
+def late_and_undecided(issue):
+    """
+    Whether the work item is late and Approvals hasn't decided its delay yet: its delay case is open, or its due
+    date has passed and no case for that date was approved or rejected (before the daily check opens one).
+    """
+    from plane.db.models import OPEN_CASE_STATUSES, DelayCase, DelayCaseStatus
+
+    cases = DelayCase.objects.filter(issue_id=issue.pk)
+    if cases.filter(status__in=OPEN_CASE_STATUSES).exists():
+        return True
+    if not overdue(issue):
+        return False
+    decided = cases.filter(
+        status__in=[DelayCaseStatus.APPROVED, DelayCaseStatus.REJECTED],
+        missed_date__gte=_as_date(issue.target_date),
+    )
+    return not decided.exists()
+
+
+def state_change_denied(user, issue, new_state_id):
+    """
+    Why `user` can't move this work item to another state, or None. Like its due date, a late work item's state is
+    locked below director until Approvals approves (a new date) or rejects its delay; directors, CTOs and admins
+    still move it.
+    """
+    if issue is None or not new_state_id or str(new_state_id) == str(issue.state_id):
+        return None
+    if roles.level_of(issue.workspace_id, issue.project_id, user.pk) >= roles.LEVEL_DIRECTOR:
+        return None
+    return STATE_LOCK_REFUSAL if late_and_undecided(issue) else None
+
+
 def record_deadline_change(issue_id, actor_id, old_value, new_value):
     """
     Record a due date change (called from the work item's activity log, whatever path changed it), with the rank of

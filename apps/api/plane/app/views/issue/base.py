@@ -661,11 +661,13 @@ class IssueViewSet(BaseViewSet):
             if refusal:
                 return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
         if request.data.get("state_id"):
-            # a late work item waiting for its delay to be decided can't be completed
-            from plane.utils.deadlines.history import completion_denied
+            # a late work item's state is locked until Approvals decides its delay (below director), and it can't be
+            # completed while that case is open
+            from plane.utils.deadlines.history import completion_denied, state_change_denied
 
-            refusal = completion_denied(
-                Issue.objects.filter(pk=pk, project_id=project_id).first(), request.data.get("state_id")
+            late_issue = Issue.objects.filter(pk=pk, project_id=project_id).first()
+            refusal = state_change_denied(request.user, late_issue, request.data.get("state_id")) or completion_denied(
+                late_issue, request.data.get("state_id")
             )
             if refusal:
                 return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)

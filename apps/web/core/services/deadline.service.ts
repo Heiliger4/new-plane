@@ -126,6 +126,8 @@ export type TDeadlineSetting = { enabled: boolean; enabled_at: string | null; st
 export type TWorkItemDeadline = {
   enabled: boolean;
   is_overdue: boolean;
+  /** late and its delay not decided yet: the viewer (below director) can't move its state */
+  state_locked?: boolean;
   /** the item's open case the viewer may look at */
   open_case_id?: string | null;
   /** who set the current due date, when only their rank (or above) may change it */

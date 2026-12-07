@@ -24,6 +24,7 @@ import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
+import { useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
@@ -71,6 +72,8 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   const cannotAdminEdit = disabled || !isProjectAdmin;
   // each property follows its own box on the teamspace's Permissions page (their own work items or others');
   // project admins set dates, the estimate and the priority whatever their teamspace allows
+  // late and its delay not decided yet: the state is locked (below director)
+  const stateLocked = useWorkItemStateLock(workspaceSlug, projectId, issueId);
   const canChange = (property: TWorkItemProperty) =>
     !disabled && canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin);
   // not Done while its sub-work items are open
@@ -98,7 +101,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             value={issue?.state_id}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
             projectId={projectId}
-            disabled={!canChange("state")}
+            disabled={!canChange("state") || stateLocked}
             blockedStateGroups={doneBlocked}
             buttonVariant="transparent-with-text"
             className="group w-full grow"

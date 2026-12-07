@@ -24,6 +24,7 @@ import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
+import { useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 // hooks
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
@@ -83,6 +84,8 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   const cannotAdminEdit = !isEditable || !isProjectAdmin;
   // each property follows its own box on the teamspace's Permissions page (their own work items or others');
   // project admins set dates, the estimate and the priority whatever their teamspace allows
+  // late and its delay not decided yet: the state is locked (below director)
+  const stateLocked = useWorkItemStateLock(workspaceSlug, projectId, issueId);
   const canChange = (property: TWorkItemProperty) =>
     !!isEditable && canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin);
   const { getStateById } = useProjectState();
@@ -114,7 +117,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                 value={issue?.state_id}
                 onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
                 projectId={projectId?.toString() ?? ""}
-                disabled={!canChange("state")}
+                disabled={!canChange("state") || stateLocked}
                 blockedStateGroups={doneBlocked}
                 buttonVariant="transparent-with-text"
                 className="group w-full grow"

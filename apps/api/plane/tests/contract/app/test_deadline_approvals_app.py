@@ -189,18 +189,76 @@ class TestNoCompletionWhileWaiting:
         doing = State.objects.create(name="Doing", project=project, workspace=project.workspace, group="started")
         url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/{issue.id}/"
         with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
-            for who in ("developer", "director"):
+            # below director the state is locked; nobody completes it while its case is open
+            for who, reason in (("developer", "state can't change"), ("director", "waiting")):
                 refused = client_for(org[who]).patch(url, {"state_id": str(done.id)}, format="json")
-                assert refused.status_code == 403 and "waiting" in refused.data["error"], who
-            # other states are still fine
-            assert (
-                client_for(org["developer"]).patch(url, {"state_id": str(doing.id)}, format="json").status_code == 204
-            )
+                assert refused.status_code == 403 and reason in refused.data["error"], who
+            # a director moves it to other states
+            assert client_for(org["director"]).patch(url, {"state_id": str(doing.id)}, format="json").status_code == 204
             # once the case is decided it can be completed
             DelayCase.objects.filter(pk=case.pk).update(status="approved")
             assert client_for(org["developer"]).patch(url, {"state_id": str(done.id)}, format="json").status_code == 204
         issue.refresh_from_db()
         assert issue.state_id == done.id
+
+
+@pytest.mark.contract
+class TestStateLockedWhileLate:
+    """Like its due date, a late work item's state is locked below director until Approvals decides its delay."""
+
+    def url(self, org, issue):
+        return f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{issue.id}/"
+
+    def doing(self, org):
+        return State.objects.create(
+            name="Doing", project=org["project"], workspace=org["project"].workspace, group="started"
+        )
+
+    @pytest.mark.django_db
+    def test_late_before_and_while_its_case_is_open(self, org):
+        issue = late_item(org)
+        doing = self.doing(org)
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            # late, before the daily check opens a case
+            refused = client_for(org["developer"]).patch(
+                self.url(org, issue), {"state_id": str(doing.id)}, format="json"
+            )
+            assert refused.status_code == 403 and "state" in refused.data["error"]
+            check_workspace(org["setting"])
+            for who in ("developer", "lead"):
+                response = client_for(org[who]).patch(self.url(org, issue), {"state_id": str(doing.id)}, format="json")
+                assert response.status_code == 403, who
+            # directors and above still move it
+            moved = client_for(org["cto"]).patch(self.url(org, issue), {"state_id": str(doing.id)}, format="json")
+            assert moved.status_code == 204
+        issue.refresh_from_db()
+        assert issue.state_id == doing.id
+
+    @pytest.mark.django_db
+    def test_unlocked_once_approvals_decides(self, org):
+        doing = self.doing(org)
+        for decision in ("approved", "rejected"):
+            case = open_case(org, name=f"Item {decision}")
+            DelayCase.objects.filter(pk=case.pk).update(status=decision)
+            with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+                response = client_for(org["developer"]).patch(
+                    self.url(org, case.issue), {"state_id": str(doing.id)}, format="json"
+                )
+            assert response.status_code == 204, decision
+
+    @pytest.mark.django_db
+    def test_on_time_items_move_freely_and_the_panel_says_when_locked(self, org):
+        on_time = late_item(org, days_late=-3, name="Not late")
+        late = late_item(org, name="Late")
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            response = client_for(org["developer"]).patch(
+                self.url(org, on_time), {"state_id": str(self.doing(org).id)}, format="json"
+            )
+        assert response.status_code == 204
+        panel = lambda who, issue: client_for(org[who]).get(f"{self.url(org, issue)}deadline/").data  # noqa: E731
+        assert panel("developer", late)["state_locked"] is True
+        assert panel("director", late)["state_locked"] is False
+        assert panel("developer", on_time)["state_locked"] is False
 
 
 @pytest.mark.contract
