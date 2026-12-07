@@ -44,6 +44,7 @@ import { EIssuesStoreType } from "@plane/types";
 import { Avatar } from "@plane/ui";
 import { renderFormattedDate, getFileURL, getOrderedStateGroups } from "@plane/utils";
 // store
+import { teamStateLabel } from "@/components/project-workflow/board-label-map";
 import { store } from "@/lib/store-context";
 import { ISSUE_FILTER_DEFAULT_DATA } from "@/store/issue/helpers/base-issues.store";
 import { DEFAULT_DISPLAY_PROPERTIES } from "@/store/issue/issue-details/sub_issues_filter.store";
@@ -239,7 +240,8 @@ const getStateColumns = ({ projectId }: TGetColumns): IGroupByColumn[] | undefin
   // map project states to group by columns
   return _states.map((state) => ({
     id: state.id,
-    name: state.name,
+    // a teamspace's own name for the state, while its work items are open
+    name: teamStateLabel(state.id) ?? state.name,
     icon: (
       <div className="size-4 rounded-full">
         <StateGroupIcon stateGroup={state.group} color={state.color} size={EIconSize.LG} percentage={state.order} />

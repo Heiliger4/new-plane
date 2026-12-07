@@ -12,6 +12,7 @@ from .page import urlpatterns as page_urls
 from .project import urlpatterns as project_urls
 from .project_team import urlpatterns as project_team_urls
 from .release import urlpatterns as release_urls
+from .workflow import urlpatterns as workflow_urls
 from .performance import urlpatterns as performance_urls
 from .kpi_framework import urlpatterns as kpi_framework_urls
 from .search import urlpatterns as search_urls
@@ -37,6 +38,7 @@ urlpatterns = [
     *project_urls,
     *project_team_urls,
     *release_urls,
+    *workflow_urls,
     *performance_urls,
     *kpi_framework_urls,
     *search_urls,
