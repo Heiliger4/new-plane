@@ -1,4 +1,5 @@
 import { observer } from "mobx-react";
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 // i18n
 import { useTranslation } from "@plane/i18n";
 // ui icons
@@ -36,6 +37,7 @@ import type { TWorkItemProperty } from "@plane/types";
 import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
+import { useUserPermissions } from "@/hooks/store/user";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 // plane web components
@@ -69,6 +71,14 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug);
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
+  // guests don't see releases
+  const { allowPermissions } = useUserPermissions();
+  const isGuest = !allowPermissions(
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    EUserPermissionsLevel.PROJECT,
+    workspaceSlug,
+    projectId
+  );
   const cannotAdminEdit = disabled || !isProjectAdmin;
   // each property follows its own box on the teamspace's Permissions page (their own work items or others');
   // project admins set dates, the estimate and the priority whatever their teamspace allows
@@ -265,7 +275,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           </SidebarPropertyListItem>
         )}
 
-        {projectDetails?.release_view && (
+        {projectDetails?.release_view && !isGuest && (
           <SidebarPropertyListItem icon={Rocket} label={t("sidebar.releases")}>
             <IssueReleaseSelect
               workspaceSlug={workspaceSlug}

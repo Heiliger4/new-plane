@@ -104,7 +104,7 @@ export const useNavigationItems = ({
         name: "Releases",
         href: `/${workspaceSlug}/projects/${projectId}/releases`,
         icon: Rocket,
-        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
         shouldRender: !!project?.release_view,
         sortOrder: 7,
       },

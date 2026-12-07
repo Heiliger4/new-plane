@@ -6,6 +6,8 @@ import { EPageAccess } from "@plane/constants";
 import type { TProjectPageShareLevel } from "@plane/types";
 // components
 import { PageShareModalBase } from "@/components/pages/modals/page-share-modal-base";
+// hooks
+import { useMember } from "@/hooks/store/use-member";
 // services
 import { ProjectPageService } from "@/services/page";
 // store
@@ -26,6 +28,11 @@ const projectPageService = new ProjectPageService();
 /** Private, specific people, project or public link sharing for a project page. */
 export const ProjectPageShareModal = observer(function ProjectPageShareModal(props: Props) {
   const { isOpen, onClose, workspaceSlug, projectId, page } = props;
+  // "Specific people" may also be the project's guests (they only read it)
+  const {
+    project: { getProjectMemberIds },
+  } = useMember();
+  const shareableIds = getProjectMemberIds(projectId, true);
   const pageId = page.id ?? "";
 
   const { data: shareDetails, mutate } = useSWR(isOpen && pageId ? `PROJECT_PAGE_SHARE_${pageId}` : null, () =>
@@ -48,6 +55,7 @@ export const ProjectPageShareModal = observer(function ProjectPageShareModal(pro
       isOpen={isOpen}
       onClose={onClose}
       projectId={projectId}
+      memberIds={shareableIds ?? undefined}
       options={PROJECT_PAGE_SHARE_OPTIONS}
       defaultLevel={page.access === EPageAccess.PRIVATE ? "private" : "project"}
       specificUsersLevel="specific_users"

@@ -65,7 +65,7 @@ def on_release_shipped(release_id):
 class ProjectReleaseEndpoint(BaseAPIView):
     """CRUD for project releases. Members create and edit, admins delete, guests read shipped releases."""
 
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, release_id=None):
         if release_id:
             release = get_release(slug, project_id, release_id, request.user)
@@ -136,7 +136,7 @@ class ProjectReleaseEndpoint(BaseAPIView):
 class ProjectReleaseIssueEndpoint(BaseAPIView):
     """The work items in a release scope. Only work items from the release's own project can be added."""
 
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, release_id):
         release = get_release(slug, project_id, release_id, request.user)
         return Response(serialize_scope_issues(scope_issue_queryset(release, request.user)), status=status.HTTP_200_OK)
@@ -185,7 +185,7 @@ class ProjectReleaseIssueEndpoint(BaseAPIView):
 
 
 class ProjectReleaseChangelogEndpoint(BaseAPIView):
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, release_id):
         release = get_release(slug, project_id, release_id, request.user)
         return Response(ProjectReleaseChangelogSerializer(release).data, status=status.HTTP_200_OK)
@@ -204,7 +204,7 @@ class ProjectReleaseChangelogEndpoint(BaseAPIView):
 class IssueReleaseEndpoint(BaseAPIView):
     """The releases one work item belongs to, for the Releases property on the work item."""
 
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id, issue_id):
         get_project_with_releases(slug, project_id)
         release_ids = ProjectReleaseIssue.objects.filter(
@@ -270,7 +270,7 @@ class ProjectReleaseIssueMapEndpoint(BaseAPIView):
     Releases property from this map instead of every work item query carrying the release ids.
     """
 
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
         get_project_with_releases(slug, project_id)
         links = ProjectReleaseIssue.objects.filter(

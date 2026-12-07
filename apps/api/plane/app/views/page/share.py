@@ -25,7 +25,6 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
-from plane.app.serializers.project_team import get_eligible_member_ids
 from plane.app.views.project_team.helpers import is_project_admin
 from plane.db.models import Page, PageShareMember, ProjectMember
 from plane.utils.public_page_assets import public_page_asset_response
@@ -67,14 +66,35 @@ def reset_page_sharing(page):
         page.save(update_fields=["share_token", "updated_at"])
 
 
+def shareable_user_ids(project_id):
+    """The people a page can be shared with: the project's active members and guests (no bots)."""
+    return {
+        str(member_id)
+        for member_id in ProjectMember.objects.filter(
+            project_id=project_id, is_active=True, member__is_bot=False
+        ).values_list("member_id", flat=True)
+    }
+
+
+def is_project_guest(user, project_id):
+    return ProjectMember.objects.filter(
+        project_id=project_id, member=user, is_active=True, role=ROLE.GUEST.value
+    ).exists()
+
+
+def guest_page_q(user):
+    """The pages a guest sees (read-only): their own, the project's pages and those shared with them."""
+    return visible_page_q(user)
+
+
 def can_edit_project_page(user, page, slug, project_id):
     """
     The owner and project admins always; anyone else only when the page lets the people it's shared with edit it:
-    invited people on "Specific people", non-guest project members on "Project" and "Public link".
+    invited people on "Specific people", non-guest project members on "Project" and "Public link". Guests only read.
     """
     if page.owned_by_id == user.id or is_project_admin(user, slug, project_id):
         return True
-    if not page.shared_can_edit:
+    if not page.shared_can_edit or is_project_guest(user, project_id):
         return False
     level = get_share_level(page)
     if level == PRIVATE:
@@ -113,10 +133,10 @@ class ProjectPageShareSerializer(serializers.Serializer):
             unique_ids = list(dict.fromkeys(str(user_id) for user_id in attrs.get("shared_user_ids") or []))
             if not unique_ids:
                 raise serializers.ValidationError({"shared_user_ids": "Pick at least one person to share with."})
-            eligible_ids = get_eligible_member_ids(self.context["project_id"])
+            eligible_ids = shareable_user_ids(self.context["project_id"])
             if any(user_id not in eligible_ids for user_id in unique_ids):
                 raise serializers.ValidationError(
-                    {"shared_user_ids": "Pages can only be shared with active members (not guests) of this project."}
+                    {"shared_user_ids": "Pages can only be shared with this project's members and guests."}
                 )
             attrs["shared_user_ids"] = unique_ids
         return attrs

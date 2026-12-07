@@ -242,12 +242,15 @@ class TestCommits:
 @pytest.mark.contract
 class TestGuestsAndBadEdits:
     @pytest.mark.django_db
-    def test_guests_see_only_their_own_pages(self, setup):
-        theirs = create(setup, name="Team runbook")
+    def test_guests_see_project_pages_not_private_ones(self, setup):
+        project_page = create(setup, name="Team runbook")
+        private = create(setup, name="Salary notes", access=1)
         guest, base = setup["guest"], setup["base"]
         assert guest.get(f"{base}/pages/{uuid4()}/").status_code in (403, 404)  # refused, not a crash
-        assert guest.get(f"{base}/pages/{theirs}/").status_code == 400
-        assert "Team runbook" not in str(guest.get(f"{base}/pages/").data)
+        assert guest.get(f"{base}/pages/{project_page}/").status_code == 200
+        assert guest.get(f"{base}/pages/{private}/").status_code in (400, 403, 404)
+        listed = str(guest.get(f"{base}/pages/").data)
+        assert "Team runbook" in listed and "Salary notes" not in listed
 
     @pytest.mark.django_db
     def test_a_parent_from_elsewhere_and_bad_data(self, setup):
@@ -298,13 +301,14 @@ class TestPageEdges:
         assert Page.objects.filter(pk=page_id).exists()
 
     @pytest.mark.django_db
-    def test_guests_without_full_view_count_only_their_own_pages(self, setup):
+    def test_guests_without_full_view_count_project_pages_not_private_ones(self, setup):
         setup["owner"].get(f"{setup['base']}/pages/")
         create(setup)
+        create(setup, access=1)
         Project.objects.filter(pk=setup["project"].pk).update(guest_view_all_features=False)
         summary = setup["guest"].get(f"{setup['base']}/pages-summary/")
         assert summary.status_code == 200
-        assert summary.data["public_pages"] == 0
+        assert summary.data["public_pages"] == 1 and summary.data["private_pages"] == 0
 
     @pytest.mark.django_db
     def test_description_of_an_empty_page_and_of_a_locked_page(self, setup):

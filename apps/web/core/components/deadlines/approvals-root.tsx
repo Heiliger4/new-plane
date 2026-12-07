@@ -166,7 +166,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const cases = list?.cases ?? [];
 
   return (
-    <div className="flex h-full w-full flex-col gap-4 overflow-y-auto p-4 sm:p-6">
+    <div className="flex h-full w-full flex-col gap-4 overflow-hidden p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-18 font-medium text-primary">Approvals</h2>
@@ -304,7 +304,8 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           </>
         )}
       </div>
-      <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
+      {/* only the list scrolls; the header, tabs, filters and pages stay put */}
+      <div className="vertical-scrollbar scrollbar-sm min-h-0 overflow-y-auto rounded-xl border border-subtle bg-surface-1">
         {isLoading || !list ? (
           <Loader className="space-y-2 p-4">
             <Loader.Item height="44px" />
@@ -330,7 +331,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
         )}
       </div>
       {list && list.pages > 1 && (
-        <nav className="flex items-center justify-between text-12 text-tertiary" aria-label="Cases pages">
+        <nav className="flex flex-shrink-0 items-center justify-between text-12 text-tertiary" aria-label="Cases pages">
           <span>
             {(list.page - 1) * list.per_page + 1}–{Math.min(list.page * list.per_page, list.total)} of {list.total}{" "}
             cases

@@ -276,7 +276,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               </SidebarPropertyListItem>
             )}
 
-            {projectDetails?.release_view && (
+            {projectDetails?.release_view && canSeeGuests && (
               <SidebarPropertyListItem icon={Rocket} label={t("sidebar.releases")}>
                 <IssueReleaseSelect
                   workspaceSlug={workspaceSlug}

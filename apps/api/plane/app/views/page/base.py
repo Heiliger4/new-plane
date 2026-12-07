@@ -48,7 +48,14 @@ from plane.bgtasks.mention_notification_task import page_mention_notifications
 from plane.bgtasks.recent_visited_task import recent_visited_task
 from plane.bgtasks.copy_s3_object import copy_s3_objects_of_description_and_assets
 from plane.app.permissions import ProjectPagePermission
-from .share import can_edit_project_page, reset_page_sharing, view_only_response, visible_page_q
+from .share import (
+    can_edit_project_page,
+    guest_page_q,
+    is_shared_with,
+    reset_page_sharing,
+    view_only_response,
+    visible_page_q,
+)
 
 
 def unarchive_archive_page_and_descendants(page_id, archived_at):
@@ -221,8 +228,8 @@ class PageViewSet(BaseViewSet):
         track_visit = request.query_params.get("track_visit", "true").lower() == "true"
 
         """
-        if the role is guest and guest_view_all_features is false and owned by is not
-        the requesting user then dont show the page
+        a guest (without guest_view_all_features) sees their own pages, the project's pages and those shared with
+        them; nothing else
         """
 
         if (
@@ -234,7 +241,10 @@ class PageViewSet(BaseViewSet):
                 is_active=True,
             ).exists()
             and not project.guest_view_all_features
+            and page is not None
             and not page.owned_by == request.user
+            and page.access != Page.PUBLIC_ACCESS
+            and not is_shared_with(page, request.user)
         ):
             return Response(
                 {"error": "You are not allowed to view this page"},
@@ -322,7 +332,7 @@ class PageViewSet(BaseViewSet):
             ).exists()
             and not project.guest_view_all_features
         ):
-            queryset = queryset.filter(owned_by=request.user)
+            queryset = queryset.filter(guest_page_q(request.user))
         pages = PageSerializer(queryset, many=True).data
         return Response(pages, status=status.HTTP_200_OK)
 
@@ -469,7 +479,7 @@ class PageViewSet(BaseViewSet):
             ).exists()
             and not project.guest_view_all_features
         ):
-            queryset = queryset.filter(owned_by=request.user)
+            queryset = queryset.filter(guest_page_q(request.user))
 
         stats = queryset.aggregate(
             public_pages=Count(
