@@ -160,3 +160,14 @@ from .deadline import (
     DelayDecisionKind,
     OPEN_CASE_STATUSES,
 )
+from .project_plan import (
+    DEFAULT_PHASES,
+    PlanAction,
+    PlanDeliverable,
+    PlanDeliverableScope,
+    PlanHealth,
+    PlanPhase,
+    PlanRemark,
+    PlanStatusUpdate,
+    ProjectPlan,
+)

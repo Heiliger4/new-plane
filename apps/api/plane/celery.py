@@ -83,6 +83,15 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.deadline_task.send_deadline_reports",
         "schedule": crontab(minute=2),  # every hour at :02
     },
+    # project plans: the stored status the AI and the portfolio read, and the weekly status updates
+    "refresh-project-plan-status": {
+        "task": "plane.bgtasks.project_plan_task.refresh_plan_status",
+        "schedule": crontab(minute="*/10"),
+    },
+    "draft-and-save-weekly-plan-updates": {
+        "task": "plane.bgtasks.project_plan_task.weekly_plan_updates",
+        "schedule": crontab(minute=5),  # every hour at :05
+    },
     "check-every-day-to-delete-exporter-history": {
         "task": "plane.bgtasks.exporter_expired_task.delete_old_s3_link",
         "schedule": crontab(hour=3, minute=45),  # UTC 03:45

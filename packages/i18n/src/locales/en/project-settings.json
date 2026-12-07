@@ -358,6 +358,13 @@
         "toggle_title": "Enable releases",
         "toggle_description": "Show the Releases tab in this project's navigation."
       },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Deliverables by phase, progress from their work, and a weekly status update.",
+        "toggle_title": "Enable plan",
+        "toggle_description": "Show the Plan tab in this project's navigation."
+      },
       "teamspaces": {
         "title": "Teamspaces",
         "short_title": "Teamspaces",

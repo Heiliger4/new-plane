@@ -43,6 +43,7 @@ export type TProjectSettingsTabs =
   | "features_intake"
   | "features_teamspaces"
   | "features_releases"
+  | "features_plan"
   | "states"
   | "labels"
   | "estimates"

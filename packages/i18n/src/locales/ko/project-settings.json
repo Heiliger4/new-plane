@@ -358,6 +358,13 @@
         "toggle_title": "릴리스 사용",
         "toggle_description": "이 프로젝트의 탐색에 릴리스 탭을 표시합니다."
       },
+      "plan": {
+        "title": "계획",
+        "short_title": "계획",
+        "description": "단계별 산출물, 작업 기반 진행률, 주간 상태 업데이트.",
+        "toggle_title": "계획 사용",
+        "toggle_description": "프로젝트 탐색에 계획 탭을 표시합니다."
+      },
       "teamspaces": {
         "title": "팀스페이스",
         "short_title": "팀스페이스",

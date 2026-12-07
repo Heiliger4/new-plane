@@ -358,6 +358,13 @@
         "toggle_title": "Povoliť vydania",
         "toggle_description": "Zobraziť kartu Vydania v navigácii tohto projektu."
       },
+      "plan": {
+        "title": "Plán",
+        "short_title": "Plán",
+        "description": "Výstupy podľa fáz, postup z ich práce a týždenná správa o stave.",
+        "toggle_title": "Zapnúť plán",
+        "toggle_description": "Zobraziť kartu Plán v navigácii projektu."
+      },
       "teamspaces": {
         "title": "Tímové priestory",
         "short_title": "Tímové priestory",

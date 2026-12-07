@@ -358,6 +358,13 @@
         "toggle_title": "Aktifkan rilis",
         "toggle_description": "Tampilkan tab Rilis di navigasi proyek ini."
       },
+      "plan": {
+        "title": "Rencana",
+        "short_title": "Rencana",
+        "description": "Hasil kerja per fase, progres dari pekerjaannya, dan laporan status mingguan.",
+        "toggle_title": "Aktifkan rencana",
+        "toggle_description": "Tampilkan tab Rencana di navigasi proyek."
+      },
       "teamspaces": {
         "title": "Ruang tim",
         "short_title": "Ruang tim",

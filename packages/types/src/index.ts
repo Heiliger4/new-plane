@@ -39,6 +39,7 @@ export * from "./kpi-framework";
 export * from "./workspace-role";
 export * from "./executive-dashboard";
 export * from "./project-release";
+export * from "./project-plan";
 export * from "./publish";
 export * from "./reaction";
 export * from "./intake";

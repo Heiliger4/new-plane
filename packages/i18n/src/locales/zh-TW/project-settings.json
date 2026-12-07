@@ -358,6 +358,13 @@
         "toggle_title": "啟用發布",
         "toggle_description": "在此專案的導覽中顯示「發布」分頁。"
       },
+      "plan": {
+        "title": "計畫",
+        "short_title": "計畫",
+        "description": "依階段的交付項目、來自其工作的進度，以及每週狀態更新。",
+        "toggle_title": "啟用計畫",
+        "toggle_description": "在專案導覽中顯示計畫分頁。"
+      },
       "teamspaces": {
         "title": "團隊空間",
         "short_title": "團隊空間",

@@ -2,7 +2,7 @@ import React from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { Disclosure, Transition } from "@headlessui/react";
-import { Gauge } from "lucide-react";
+import { Briefcase, Gauge } from "lucide-react";
 // plane imports
 import { AnalyticsIcon, ProjectIcon, ViewsIcon } from "@plane/propel/icons";
 import { EUserWorkspaceRoles } from "@plane/types";
@@ -52,6 +52,13 @@ export const SidebarWorkspaceMenu = observer(function SidebarWorkspaceMenu() {
       href: `/${workspaceSlug}/kpi/`,
       access: [EUserWorkspaceRoles.ADMIN, EUserWorkspaceRoles.MEMBER],
       Icon: Gauge,
+    },
+    {
+      key: "portfolio",
+      labelTranslationKey: "sidebar.portfolio",
+      href: `/${workspaceSlug}/portfolio/`,
+      access: [EUserWorkspaceRoles.ADMIN, EUserWorkspaceRoles.MEMBER],
+      Icon: Briefcase,
     },
   ];
 

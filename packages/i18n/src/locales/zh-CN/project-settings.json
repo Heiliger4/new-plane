@@ -358,6 +358,13 @@
         "toggle_title": "启用发布",
         "toggle_description": "在此项目的导航中显示“发布”选项卡。"
       },
+      "plan": {
+        "title": "计划",
+        "short_title": "计划",
+        "description": "按阶段的交付物、来自其工作的进度，以及每周状态更新。",
+        "toggle_title": "启用计划",
+        "toggle_description": "在项目导航中显示计划标签。"
+      },
       "teamspaces": {
         "title": "团队空间",
         "short_title": "团队空间",

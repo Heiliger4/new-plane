@@ -358,6 +358,13 @@
         "toggle_title": "Activer les versions",
         "toggle_description": "Afficher l’onglet Versions dans la navigation de ce projet."
       },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Livrables par phase, avancement selon leur travail et un point d'état hebdomadaire.",
+        "toggle_title": "Activer le plan",
+        "toggle_description": "Afficher l'onglet Plan dans la navigation du projet."
+      },
       "teamspaces": {
         "title": "Espaces d'équipe",
         "short_title": "Espaces d'équipe",

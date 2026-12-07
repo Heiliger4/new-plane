@@ -85,6 +85,11 @@ export const coreRoutes: RouteConfigEntry[] = [
           route(":workspaceSlug/approvals", "./(all)/[workspaceSlug]/(projects)/approvals/page.tsx"),
         ]),
 
+        // Portfolio: every project's plan health
+        layout("./(all)/[workspaceSlug]/(projects)/portfolio/layout.tsx", [
+          route(":workspaceSlug/portfolio", "./(all)/[workspaceSlug]/(projects)/portfolio/page.tsx"),
+        ]),
+
         // Engineering KPIs (leaderboard, KPI templates, data sources)
         layout("./(all)/[workspaceSlug]/(projects)/kpi/layout.tsx", [
           route(":workspaceSlug/kpi", "./(all)/[workspaceSlug]/(projects)/kpi/page.tsx"),
@@ -299,6 +304,22 @@ export const coreRoutes: RouteConfigEntry[] = [
             ),
           ]),
 
+          // Plan: deliverables, a deliverable, the weekly status updates
+          layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/plan/layout.tsx", [
+            route(
+              ":workspaceSlug/projects/:projectId/plan",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/plan/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/plan/deliverables/:deliverableId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/plan/deliverables/[deliverableId]/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/projects/:projectId/plan/updates",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/plan/updates/page.tsx"
+            ),
+          ]),
+
           // Releases List
           layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/releases/(list)/layout.tsx", [
             route(
@@ -464,6 +485,10 @@ export const coreRoutes: RouteConfigEntry[] = [
             route(
               ":workspaceSlug/settings/projects/:projectId/features/releases",
               "./(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/features/releases/page.tsx"
+            ),
+            route(
+              ":workspaceSlug/settings/projects/:projectId/features/plan",
+              "./(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/features/plan/page.tsx"
             ),
             // Project States
             route(

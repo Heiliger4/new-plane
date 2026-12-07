@@ -208,6 +208,8 @@ def _scopes():
         tables = {row[0] for row in cursor.fetchall()}
     scopes = {table: "workspace_id = '{ws}'" for table in with_workspace & tables}
     scopes["workspaces"] = "id = '{ws}'"
+    # the stored plan status (a materialized view, so the catalogue queries above don't list it)
+    scopes["project_plan_status"] = "workspace_id = '{ws}'"
     scopes["users"] = (
         "id IN (SELECT member_id FROM public.workspace_members WHERE workspace_id = '{ws}' AND deleted_at IS NULL)"
     )
@@ -225,9 +227,11 @@ def _scoped_tables(code, workspace_id):
     if "public" in words:
         raise QueryRefused("Refer to tables by name only (no schema).")
     with connection.cursor() as cursor:
+        # every relation in the schema (tables, views and materialized views): one the query names is either
+        # shadowed by its workspace's rows or refused, never read whole
         cursor.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')"
         )
         all_tables = {row[0] for row in cursor.fetchall()}
     mentioned = words & all_tables
@@ -293,6 +297,16 @@ def describe_table(table):
             [table],
         )
         columns = cursor.fetchall()
+        if not columns:
+            # a materialized view: its columns are only in the system catalogue
+            cursor.execute(
+                "SELECT a.attname, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'public' AND c.relname = %s AND c.relkind = 'm' AND a.attnum > 0 "
+                "AND NOT a.attisdropped ORDER BY a.attnum",
+                [table],
+            )
+            columns = [(name, kind, "YES" if nullable else "NO") for name, kind, nullable in cursor.fetchall()]
     if not columns:
         raise QueryRefused(f"There is no table called {table}.")
     return [

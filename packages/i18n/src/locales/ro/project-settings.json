@@ -358,6 +358,13 @@
         "toggle_title": "Activați lansările",
         "toggle_description": "Afișați fila Lansări în navigarea acestui proiect."
       },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Livrabile pe faze, progres din munca lor și o actualizare săptămânală a stării.",
+        "toggle_title": "Activează planul",
+        "toggle_description": "Afișează fila Plan în navigarea proiectului."
+      },
       "teamspaces": {
         "title": "Spații de echipă",
         "short_title": "Spații de echipă",

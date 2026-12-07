@@ -358,6 +358,13 @@
         "toggle_title": "Włącz wydania",
         "toggle_description": "Pokaż kartę Wydania w nawigacji tego projektu."
       },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Rezultaty według faz, postęp z ich pracy i cotygodniowy raport stanu.",
+        "toggle_title": "Włącz plan",
+        "toggle_description": "Pokaż kartę Plan w nawigacji projektu."
+      },
       "teamspaces": {
         "title": "Przestrzenie zespołów",
         "short_title": "Przestrzenie zespołów",

@@ -358,6 +358,13 @@
         "toggle_title": "Abilita release",
         "toggle_description": "Mostra la scheda Release nella navigazione di questo progetto."
       },
+      "plan": {
+        "title": "Piano",
+        "short_title": "Piano",
+        "description": "Deliverable per fase, avanzamento dal loro lavoro e un aggiornamento di stato settimanale.",
+        "toggle_title": "Attiva piano",
+        "toggle_description": "Mostra la scheda Piano nella navigazione del progetto."
+      },
       "teamspaces": {
         "title": "Spazi team",
         "short_title": "Spazi team",

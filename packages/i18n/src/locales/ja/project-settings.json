@@ -358,6 +358,13 @@
         "toggle_title": "リリースを有効にする",
         "toggle_description": "このプロジェクトのナビゲーションに「リリース」タブを表示します。"
       },
+      "plan": {
+        "title": "計画",
+        "short_title": "計画",
+        "description": "フェーズごとの成果物、作業からの進捗、毎週のステータス更新。",
+        "toggle_title": "計画を有効にする",
+        "toggle_description": "プロジェクトのナビゲーションに計画タブを表示します。"
+      },
       "teamspaces": {
         "title": "チームスペース",
         "short_title": "チームスペース",

@@ -358,6 +358,13 @@
         "toggle_title": "Ativar versões",
         "toggle_description": "Mostrar a aba Versões na navegação deste projeto."
       },
+      "plan": {
+        "title": "Plano",
+        "short_title": "Plano",
+        "description": "Entregas por fase, progresso a partir do trabalho e uma atualização de status semanal.",
+        "toggle_title": "Ativar plano",
+        "toggle_description": "Mostrar a aba Plano na navegação do projeto."
+      },
       "teamspaces": {
         "title": "Espaços de equipe",
         "short_title": "Espaços de equipe",

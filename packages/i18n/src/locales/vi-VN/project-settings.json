@@ -358,6 +358,13 @@
         "toggle_title": "Bật bản phát hành",
         "toggle_description": "Hiển thị thẻ Bản phát hành trong điều hướng của dự án này."
       },
+      "plan": {
+        "title": "Kế hoạch",
+        "short_title": "Kế hoạch",
+        "description": "Sản phẩm bàn giao theo giai đoạn, tiến độ từ công việc và cập nhật trạng thái hằng tuần.",
+        "toggle_title": "Bật kế hoạch",
+        "toggle_description": "Hiển thị tab Kế hoạch trong điều hướng dự án."
+      },
       "teamspaces": {
         "title": "Không gian nhóm",
         "short_title": "Không gian nhóm",

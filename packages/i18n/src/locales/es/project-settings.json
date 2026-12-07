@@ -358,6 +358,13 @@
         "toggle_title": "Habilitar versiones",
         "toggle_description": "Mostrar la pestaña Versiones en la navegación de este proyecto."
       },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Entregables por fase, progreso según su trabajo y un informe de estado semanal.",
+        "toggle_title": "Activar plan",
+        "toggle_description": "Mostrar la pestaña Plan en la navegación del proyecto."
+      },
       "teamspaces": {
         "title": "Espacios de equipo",
         "short_title": "Espacios de equipo",

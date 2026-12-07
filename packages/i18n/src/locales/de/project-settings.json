@@ -358,6 +358,13 @@
         "toggle_title": "Releases aktivieren",
         "toggle_description": "Den Tab „Releases“ in der Navigation dieses Projekts anzeigen."
       },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Lieferobjekte nach Phase, Fortschritt aus ihrer Arbeit und ein wöchentlicher Statusbericht.",
+        "toggle_title": "Plan aktivieren",
+        "toggle_description": "Den Tab Plan in der Projektnavigation anzeigen."
+      },
       "teamspaces": {
         "title": "Teamspaces",
         "short_title": "Teamspaces",

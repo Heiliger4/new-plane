@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Rocket } from "lucide-react";
+import { ListChecks, Rocket } from "lucide-react";
 import { observer } from "mobx-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
@@ -76,6 +76,15 @@ const PROJECT_FEATURES_LIST = {
     title: "Releases",
     description: "Group work items into versioned releases with progress, a release lead and a changelog.",
     icon: <Rocket className="h-5 w-5 flex-shrink-0 text-tertiary" />,
+    isPro: false,
+    isEnabled: true,
+  },
+  plan: {
+    key: "plan",
+    property: "plan_view",
+    title: "Plan",
+    description: "Deliverables by phase, progress from their work, and a weekly status update.",
+    icon: <ListChecks className="h-5 w-5 flex-shrink-0 text-tertiary" />,
     isPro: false,
     isEnabled: true,
   },
