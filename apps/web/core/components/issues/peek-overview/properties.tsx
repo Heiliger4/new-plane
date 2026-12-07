@@ -29,6 +29,7 @@ import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/prop
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
 import { Rocket } from "lucide-react";
 import { IssueTimeTrackingCard } from "@/components/performance/issue-detail/issue-time-tracking-card";
+import { WorkItemDefectsCard } from "@/components/qa/work-item-defects";
 // helpers
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
 import type { TWorkItemProperty } from "@plane/types";
@@ -306,6 +307,8 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           />
         </SidebarPropertyListItem>
       </div>
+      {/* Add to defect, and the defects raised from it */}
+      <WorkItemDefectsCard workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
       <IssueTimeTrackingCard
         workspaceSlug={workspaceSlug}
         projectId={projectId}

@@ -4,6 +4,9 @@ import { useTranslation } from "@plane/i18n";
 import { LinkIcon, ViewsIcon, RelationPropertyIcon } from "@plane/propel/icons";
 // plane imports
 import type { TIssueServiceType, TWorkItemWidgets } from "@plane/types";
+import { EIssueServiceType } from "@plane/types";
+// components
+import { AddToDefectButton } from "@/components/qa/work-item-defects";
 // local imports
 import { IssueAttachmentActionButton } from "./attachments";
 import { IssueLinksActionButton } from "./links";
@@ -83,6 +86,9 @@ export function IssueDetailWidgetActionButtons(props: Props) {
           disabled={disabled}
           issueServiceType={issueServiceType}
         />
+      )}
+      {issueServiceType === EIssueServiceType.ISSUES && (
+        <AddToDefectButton workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={disabled} />
       )}
     </div>
   );
