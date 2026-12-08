@@ -94,23 +94,41 @@ class TestProjectPageSharing:
 
         assert client_for(setup["outsider"]).get(detail).status_code == status.HTTP_403_FORBIDDEN
 
-    def test_a_guest_it_is_shared_with_reads_it_only(self, workspace, setup):
+    def test_a_guest_it_is_shared_with_edits_it_only_with_edit_access(self, workspace, setup):
         project, page, guest = setup["project"], setup["page"], setup["guest"]
-        response = client_for(setup["owner"]).patch(
+        owner = client_for(setup["owner"])
+        response = owner.patch(
             share_url(workspace, project, page),
-            {"access_level": "specific_users", "shared_user_ids": [str(guest.id)], "can_edit": True},
+            {"access_level": "specific_users", "shared_user_ids": [str(guest.id)], "can_edit": False},
             format="json",
         )
         assert response.status_code == status.HTTP_200_OK, response.data
         reader = client_for(guest)
         listed = reader.get(f"/api/workspaces/{workspace.slug}/projects/{project.id}/pages/").data
         assert str(page.id) in [str(row["id"]) for row in listed]
-        assert reader.get(page_url(workspace, project, page)).status_code == status.HTTP_200_OK
-        # a guest only reads, even when the people it's shared with may edit
+        opened = reader.get(page_url(workspace, project, page))
+        assert opened.status_code == status.HTTP_200_OK and opened.data["can_edit"] is False
+        # view only
         assert reader.patch(page_url(workspace, project, page), {"name": "Changed"}, format="json").status_code in (
             status.HTTP_403_FORBIDDEN,
             status.HTTP_400_BAD_REQUEST,
         )
+        # invited by name with edit access: a guest edits it
+        response = owner.patch(
+            share_url(workspace, project, page),
+            {"access_level": "specific_users", "shared_user_ids": [str(guest.id)], "can_edit": True},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert reader.get(page_url(workspace, project, page)).data["can_edit"] is True
+        response = reader.patch(page_url(workspace, project, page), {"name": "Changed"}, format="json")
+        assert response.status_code == status.HTTP_200_OK, response.data
+        description = page_url(workspace, project, page) + "description/"
+        response = reader.patch(description, {"description_html": "<p>Notes</p>"}, format="json")
+        assert response.status_code == status.HTTP_200_OK, response.data
+        versions = page_url(workspace, project, page) + "versions/"
+        response = reader.post(versions, {"description_html": "<p>Notes</p>"}, format="json")
+        assert response.status_code == status.HTTP_201_CREATED, response.data
 
     def test_a_guest_reads_project_pages(self, workspace, setup):
         project, page, guest = setup["project"], setup["page"], setup["guest"]

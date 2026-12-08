@@ -90,17 +90,19 @@ def guest_page_q(user):
 def can_edit_project_page(user, page, slug, project_id):
     """
     The owner and project admins always; anyone else only when the page lets the people it's shared with edit it:
-    invited people on "Specific people", non-guest project members on "Project" and "Public link". Guests only read.
+    invited people on "Specific people" (guests included), non-guest project members on "Project" and "Public link".
     """
     if page.owned_by_id == user.id or is_project_admin(user, slug, project_id):
         return True
-    if not page.shared_can_edit or is_project_guest(user, project_id):
+    if not page.shared_can_edit:
         return False
     level = get_share_level(page)
     if level == PRIVATE:
         return False
     if level == SPECIFIC_USERS:
         return is_shared_with(page, user)
+    if is_project_guest(user, project_id):
+        return False
     return ProjectMember.objects.filter(
         project_id=project_id, member=user, is_active=True, role__gte=ROLE.MEMBER.value
     ).exists()
