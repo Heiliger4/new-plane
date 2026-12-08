@@ -6,6 +6,9 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Django imports
+from django.apps import apps
+from django.core.exceptions import FieldError
+from django.db import DatabaseError
 from django.db.models import Count, F, Q
 from django.http import HttpResponse
 from django.db.models.functions import TruncDate
@@ -31,6 +34,7 @@ from plane.db.models import (
     Workspace,
     WorkspaceActivityLog,
     WorkspaceMember,
+    WorkspaceRole,
 )
 from plane.utils.activity_log import RETENTION_MONTHS, is_uuid, retention_cutoff
 from plane.utils.csv_utils import sanitize_csv_row
@@ -75,6 +79,11 @@ FIELD_LABELS = {
     "default_assignee": "Default assignee",
     "project_id": "Project",
     "project_ids": "Projects",
+    "issue": "Work item",
+    "issue_id": "Work item",
+    "role_id": "Role",
+    "tracker": "Tracker",
+    "tracker_id": "Tracker",
     "issues": "Work items",
     "issue_ids": "Work items",
     "is_active": "Active",
@@ -94,8 +103,55 @@ STATE_FIELDS = {"state", "state_id"}
 LABEL_FIELDS = {"label_ids", "labels"}
 CYCLE_FIELDS = {"cycle_id", "cycle"}
 MODULE_FIELDS = {"module_ids", "modules"}
-ISSUE_FIELDS = {"parent", "parent_id", "issues", "issue_ids"}
+ISSUE_FIELDS = {"parent", "parent_id", "issue", "issue_id", "issues", "issue_ids"}
 PROJECT_FIELDS = {"project_id", "project_ids"}
+ROLE_FIELDS = {"role", "role_id"}
+KNOWN_FIELDS = (
+    USER_FIELDS
+    | STATE_FIELDS
+    | LABEL_FIELDS
+    | CYCLE_FIELDS
+    | MODULE_FIELDS
+    | ISSUE_FIELDS
+    | PROJECT_FIELDS
+    | ROLE_FIELDS
+)
+# any other id in a change is looked up in these, in order: (app model name, field shown)
+OTHER_MODELS = (
+    ("ProjectTeam", "name"),
+    ("GlobalTeam", "name"),
+    ("ProjectRelease", "name"),
+    ("Page", "name"),
+    ("IssueView", "name"),
+    ("Estimate", "name"),
+    ("EstimatePoint", "value"),
+    ("Intake", "name"),
+    ("Workspace", "name"),
+    ("QaTracker", "name"),
+    ("QaTestCase", "title"),
+    ("QaTestRun", "name"),
+    ("QaBug", "title"),
+    ("QaDefectStatus", "name"),
+    ("QaService", "name"),
+    ("QaSection", "name"),
+    ("QaOption", "name"),
+    ("QaResultValue", "label"),
+    ("QaMacro", "name"),
+    ("PlanPhase", "name"),
+    ("PlanDeliverable", "name"),
+    ("PlanAction", "title"),
+    ("WorkflowStep", "name"),
+    ("WorkflowTeamLabel", "label"),
+    ("FileAsset", "attributes__name"),
+    ("Issue", None),
+    ("Project", "name"),
+    ("State", "name"),
+    ("Label", "name"),
+    ("Cycle", "name"),
+    ("Module", "name"),
+    ("WorkspaceRole", "name"),
+    ("User", "display_name"),
+)
 
 
 def viewer_timezone(user):
@@ -133,10 +189,14 @@ class Names:
                     ("module", MODULE_FIELDS),
                     ("issue", ISSUE_FIELDS),
                     ("project", PROJECT_FIELDS),
+                    ("role", ROLE_FIELDS),
                 ):
                     if field in fields:
                         wanted[group].update(_ids(change.get("value")))
                         wanted[group].update(_ids(change.get("before")))
+                if field not in KNOWN_FIELDS:
+                    wanted["other"].update(_ids(change.get("value")))
+                    wanted["other"].update(_ids(change.get("before")))
         self.users = {
             str(row["id"]): {"name": row["display_name"], "avatar": row["avatar"]}
             for row in User.objects.filter(id__in=wanted["user"]).values("id", "display_name", "avatar")
@@ -158,9 +218,43 @@ class Names:
             )
         }
         self.projects = dict(Project.all_objects.filter(id__in=wanted["project"]).values_list("id", "name"))
+        self.roles = {
+            str(key): value
+            for key, value in WorkspaceRole.objects.filter(id__in=wanted["role"]).values_list("id", "name")
+        }
+        self.others = self._other_names(wanted["other"])
         self.cycles = {str(key): value for key, value in self.cycles.items()}
         self.modules = {str(key): value for key, value in self.modules.items()}
         self.projects = {str(key): value for key, value in self.projects.items()}
+
+    @staticmethod
+    def _other_names(ids):
+        """Names for ids in any other field, looked up in each kind of thing until found."""
+        found, left = {}, set(ids)
+        for model_name, column in OTHER_MODELS:
+            if not left:
+                break
+            try:
+                model = apps.get_model("db", model_name)
+            except LookupError:
+                # not in this build
+                continue
+            manager = getattr(model, "all_objects", model.objects)
+            try:
+                names = Names._names_in(manager, model_name, column, left)
+            except (FieldError, DatabaseError):
+                continue
+            found.update(names)
+            left -= set(names)
+        return found
+
+    @staticmethod
+    def _names_in(manager, model_name, column, ids):
+        """{id: name} for the ids found in one kind of thing."""
+        if model_name == "Issue":
+            rows = manager.filter(id__in=ids).values("id", "name", "sequence_id", "project__identifier")
+            return {str(row["id"]): f"{row['project__identifier']}-{row['sequence_id']} {row['name']}" for row in rows}
+        return {str(key): str(value) for key, value in manager.filter(id__in=ids).values_list("id", column)}
 
     def _named(self, field, value):
         """(kind, value) with ids turned into names (and colours for states and labels)."""
@@ -180,8 +274,14 @@ class Names:
             return "list", [self.issues.get(item, "A work item") for item in _ids(value)]
         if field in PROJECT_FIELDS:
             return "list", [self.projects.get(item, "A project") for item in _ids(value)]
-        if field == "role" and isinstance(value, int):
+        if field in ROLE_FIELDS and isinstance(value, int):
             return "text", ROLE_LABELS.get(value, str(value))
+        if field in ROLE_FIELDS and is_uuid(value):
+            return "text", self.roles.get(str(value), "A role")
+        if field not in KNOWN_FIELDS and isinstance(value, str) and is_uuid(value):
+            return "text", self.others.get(value, "Unknown")
+        if field not in KNOWN_FIELDS and isinstance(value, list) and value and all(is_uuid(item) for item in value):
+            return "list", [self.others.get(str(item), "Unknown") for item in value]
         if isinstance(value, bool):
             return "boolean", value
         if isinstance(value, list):

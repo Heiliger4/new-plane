@@ -354,13 +354,36 @@ def _issue_relation(issue, field):
     return None
 
 
-def snapshot_before(resource_type, resource_id, body):
+def _member_role_id(member_id, slug):
+    """The id of the named role a workspace member holds (member_id is the user) in the workspace, or None."""
+    from plane.db import models as m
+    from plane.utils.permissions.registry import BUILT_IN_KEY_BY_BASE
+
+    member = m.WorkspaceMember.objects.filter(member_id=member_id, workspace__slug=slug, is_active=True).first()
+    if member is None:
+        return None
+    if member.custom_role_id:
+        return str(member.custom_role_id)
+    role = m.WorkspaceRole.objects.filter(
+        workspace_id=member.workspace_id, key=BUILT_IN_KEY_BY_BASE.get(member.role)
+    ).first()
+    return str(role.id) if role else None
+
+
+def snapshot_before(resource_type, resource_id, body, slug=None):
     """
     The current value of each field the request is about to change ({field: value}), read before the view runs,
     so the log can show what it was. Fields it can't read are left out.
     """
     if not isinstance(body, dict) or not resource_id or not is_uuid(resource_id):
         return {}
+    if resource_type == "member" and "role_id" in body and slug:
+        # a named role given to a workspace member (the id is the person's): the role they held, built-in included
+        try:
+            role_id = _member_role_id(resource_id, slug)
+        except Exception:
+            role_id = None
+        return {"role_id": role_id} if role_id else {}
     try:
         instance = _snapshot_instance(resource_type, resource_id)
     except Exception:

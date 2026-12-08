@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 
 from plane.bgtasks.activity_log_task import trim_activity_logs
 from plane.db.models import Project, ProjectMember, State, User, WorkspaceActivityLog, WorkspaceMember
-from plane.utils.activity_log import changes_from_body, parse_path
+from plane.utils.activity_log import changes_from_body, parse_path, snapshot_before
 
 
 @pytest.fixture(autouse=True)
@@ -395,6 +395,39 @@ class TestReadableChanges:
             and kinds["label_ids"] == "labels"
             and kinds["view_props"] == "object"
         )
+
+    @pytest.mark.django_db
+    def test_ids_in_any_field_read_as_names(self, workspace, project, create_user, session_client):
+        from plane.db.models import Issue, ProjectRelease
+        from plane.utils.permissions.access import ensure_roles
+
+        roles = {role.key: role for role in ensure_roles(workspace.id)}
+        guest = User.objects.create(email="guest@example.com", username="guest-person")
+        WorkspaceMember.objects.create(workspace=workspace, member=guest, role=15)
+        before = snapshot_before("member", str(guest.id), {"role_id": str(roles["guest"].id)}, slug=workspace.slug)
+        assert before == {"role_id": str(roles["member"].id)}
+
+        work_item = Issue.objects.create(name="Pay bills", project=project)
+        release = ProjectRelease.objects.create(name="1.0.0-rc1", project=project)
+        changes = [
+            {"field": "role_id", "value": str(roles["guest"].id), "before": str(roles["member"].id)},
+            {"field": "issue", "value": str(work_item.id)},
+            {"field": "release_id", "value": str(release.id)},
+            {"field": "release_ids", "value": [str(release.id)]},
+            {"field": "tracker_id", "value": str(uuid4())},
+        ]
+        entry = self.entry(workspace, create_user, "WAL-3 Ids", changes)
+        day = timezone.localtime(entry.created_at, timezone.get_fixed_timezone(180)).date().isoformat()
+        described = {
+            change["field"]: change
+            for change in session_client.get(log_url(workspace), {"date": day}).data["entries"][0]["changes"]
+        }
+        assert described["role_id"]["label"] == "Role"
+        assert (described["role_id"]["before"], described["role_id"]["value"]) == ("Member", "Guest")
+        assert described["issue"]["value"] == [f"WAL-{work_item.sequence_id} Pay bills"]
+        assert described["release_id"]["value"] == "1.0.0-rc1"
+        assert described["release_ids"]["value"] == ["1.0.0-rc1"]
+        assert described["tracker_id"]["value"] == "Unknown"
 
     @pytest.mark.django_db
     def test_day_filters_and_bad_input(self, workspace, project, create_user, session_client):

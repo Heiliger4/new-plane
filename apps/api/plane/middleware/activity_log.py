@@ -41,7 +41,7 @@ class ActivityLogMiddleware:
                 before["resource_name"] = log.name_of(info["resource_type"], info["resource_id"])
             if info["resource_id"] and request.method in ("PATCH", "PUT") and not info["verb"]:
                 # what the changed fields were, to show "from → to"
-                before["fields"] = log.snapshot_before(info["resource_type"], info["resource_id"], body)
+                before["fields"] = log.snapshot_before(info["resource_type"], info["resource_id"], body, slug=parsed[0])
             if info["parent_id"]:
                 before["parent_name"] = log.name_of(info["parent_type"], info["parent_id"])
             if info["project_id"]:
