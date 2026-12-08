@@ -154,6 +154,8 @@ from .deadline import (
     DeadlineReportRecipient,
     WorkItemDeadline,
     DeadlineChangeStatus,
+    WorkStretch,
+    WorkStretchKind,
     DelayCase,
     DelayCaseStatus,
     DelayCategory,

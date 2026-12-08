@@ -24,6 +24,7 @@ import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { useStateMemberIds } from "@/components/project-states/use-state-member-ids";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
@@ -88,6 +89,12 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
     !disabled && canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin);
   // not Done while its sub-work items are open
   const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));
+  // new assignees come from the people of the state's teamspaces
+  const assignableIds = useStateMemberIds(
+    getIssueById(issueId)?.project_id ?? undefined,
+    getIssueById(issueId)?.state_id,
+    getIssueById(issueId)?.assignee_ids ?? []
+  );
   // derived values
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
@@ -127,6 +134,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             anyoneInWorkspace
             value={issue?.assignee_ids ?? undefined}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
+            memberIds={assignableIds}
             disabled={!canChange("assignees")}
             projectId={projectId}
             placeholder={t("issue.add.assignee")}

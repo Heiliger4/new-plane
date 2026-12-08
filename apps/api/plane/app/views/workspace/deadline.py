@@ -27,6 +27,7 @@ from plane.db.models import (
 )
 from plane.utils.deadlines import access, cases, export, history, roles
 from plane.utils.deadlines.metrics import deadline_metrics, organization_overview
+from plane.utils.deadlines.handoff import stretch_summary
 from plane.utils.deadlines.on_hold import deadline_after_holds, is_on_hold
 from plane.utils.deadlines.serialize import CATEGORY_OPTIONS, serialize_case
 from plane.utils.deadlines.settings import setting_for
@@ -42,7 +43,13 @@ MAX_CASES_PER_PAGE = 100
 
 def _setting_data(setting):
     # always on: enabled_at is when this workspace's deadlines started to count
-    return {"enabled": True, "enabled_at": setting.enabled_at, "step_days": setting.step_days}
+    return {
+        "enabled": True,
+        "enabled_at": setting.enabled_at,
+        "step_days": setting.step_days,
+        "rework_days": setting.rework_days,
+        "others_can_send_back": setting.others_can_send_back,
+    }
 
 
 class DeadlineSettingEndpoint(BaseAPIView):
@@ -58,7 +65,13 @@ class DeadlineSettingEndpoint(BaseAPIView):
         workspace = get_object_or_404(Workspace, slug=slug)
         setting = setting_for(workspace.id)
         data = request.data
-        for field, low, high in (("step_days", 1, 30),):
+        if "others_can_send_back" in data:
+            if not isinstance(data["others_can_send_back"], bool):
+                return Response(
+                    {"error": "others_can_send_back must be true or false."}, status=status.HTTP_400_BAD_REQUEST
+                )
+            setting.others_can_send_back = data["others_can_send_back"]
+        for field, low, high in (("step_days", 1, 30), ("rework_days", 1, 30)):
             if field in data:
                 value = data[field]
                 if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
@@ -306,6 +319,8 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
                     for change in changes
                 ],
                 "cases": [serialize_case(case, request.user, with_history=True) for case in visible],
+                # its hand-overs, send-backs and resumes, and how many times it was sent back
+                **stretch_summary(issue),
                 # the item's open case anyone may look at (to open it from the overdue banner)
                 "open_case_id": next(
                     (

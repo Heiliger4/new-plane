@@ -652,23 +652,35 @@ class IssueViewSet(BaseViewSet):
         denied = work_item_update_denied(request.user, slug, project_id, request.data, issue_id=pk)
         if denied:
             return denied
-        if "target_date" in request.data or "target_time" in request.data:
-            # a due date (and its time) set by a higher rank (e.g. an approved delay case) is theirs to change
-            from plane.utils.deadlines.history import deadline_edit_denied
+        from plane.utils.deadlines import handoff as stretches
 
-            locked_issue = Issue.objects.filter(pk=pk, project_id=project_id).first()
-            refusal = deadline_edit_denied(request.user, locked_issue) if locked_issue else None
-            if refusal:
-                return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
+        moved_issue = Issue.objects.select_related("state", "project").filter(pk=pk, project_id=project_id).first()
         if request.data.get("state_id"):
             # a late work item's state is locked until Approvals decides its delay (below director), and it can't be
             # completed while that case is open
             from plane.utils.deadlines.history import completion_denied, state_change_denied
 
-            late_issue = Issue.objects.filter(pk=pk, project_id=project_id).first()
-            refusal = state_change_denied(request.user, late_issue, request.data.get("state_id")) or completion_denied(
-                late_issue, request.data.get("state_id")
+            refusal = state_change_denied(request.user, moved_issue, request.data.get("state_id")) or completion_denied(
+                moved_issue, request.data.get("state_id")
             )
+            if refusal:
+                return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
+        # moving it to another teamspace's state, back for rework or off hold starts a new stretch: new assignees
+        # and a due date (the app asks for them and sends the move again)
+        handoff_plan = None
+        if moved_issue is not None:
+            refusal, handoff_plan = stretches.check_move(request.user, moved_issue, request.data)
+            if refusal:
+                return refusal
+            refusal = stretches.assignee_limit_denied(moved_issue, request.data)
+            if refusal:
+                return refusal
+        request.data.pop("handoff", None)
+        if handoff_plan is None and ("target_date" in request.data or "target_time" in request.data):
+            # a due date (and its time) set by a higher rank (e.g. an approved delay case) is theirs to change
+            from plane.utils.deadlines.history import deadline_edit_denied
+
+            refusal = deadline_edit_denied(request.user, moved_issue) if moved_issue else None
             if refusal:
                 return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
         is_description_update = request.data.get("description_html") is not None
@@ -759,6 +771,8 @@ class IssueViewSet(BaseViewSet):
                     issue_id=str(serializer.data.get("id", None)),
                     user_id=request.user.id,
                 )
+            if handoff_plan is not None:
+                stretches.record_move(request.user, moved_issue, handoff_plan)
             # finishing the last open sub-work item moves the parent to Done
             if "state_id" in request.data:
                 issue.refresh_from_db()

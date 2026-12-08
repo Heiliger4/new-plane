@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { sortBy } from "lodash-es";
 import useSWR from "swr";
-import { Briefcase, ChevronRight, CircleDot, Clock, Layers, Search, User, UserCheck } from "lucide-react";
+import { Briefcase, ChevronRight, CircleDot, Clock, Layers, Search, Undo2, User, UserCheck, Users } from "lucide-react";
 // plane imports
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import type { IDashboardDetailedItem } from "@plane/types";
@@ -181,6 +181,8 @@ export const DashboardOverduePage = observer(function DashboardOverduePage(props
     assignee: item.assignee_ids,
     team_lead: item.team_lead_ids ?? [],
     state: item.state_name ? [item.state_name] : [],
+    teamspace: item.state_teams?.length ? item.state_teams : ["none"],
+    sent_back: [item.sent_back ? "yes" : "no"],
   });
 
   const filterGroups: TPeopleFilterGroup[] = useMemo(() => {
@@ -238,6 +240,27 @@ export const DashboardOverduePage = observer(function DashboardOverduePage(props
         icon: CircleDot,
         options: byLabel([...states].map(([value, color]) => ({ value, label: value, color: color ?? undefined }))),
       },
+      {
+        // e.g. QA: what is late in that teamspace's states
+        key: "teamspace",
+        label: "Late in",
+        icon: Users,
+        options: [
+          ...byLabel(
+            [...new Set(items.flatMap((item) => item.state_teams ?? []))].map((value) => ({ value, label: value }))
+          ),
+          { value: "none", label: "No teamspace" },
+        ],
+      },
+      {
+        key: "sent_back",
+        label: "Sent back",
+        icon: Undo2,
+        options: [
+          { value: "yes", label: "Sent back" },
+          { value: "no", label: "Never sent back" },
+        ],
+      },
     ];
   }, [data, getUserDetails]);
 
@@ -283,6 +306,16 @@ export const DashboardOverduePage = observer(function DashboardOverduePage(props
       label: "State",
       className: "w-40",
       render: (item) => <StateBadge name={item.state_name} color={item.state_color} />,
+    },
+    {
+      label: "Sent back",
+      className: "w-24",
+      render: (item) =>
+        item.sent_back ? (
+          <span className="font-medium text-warning-primary">{item.sent_back}×</span>
+        ) : (
+          <span className="text-tertiary">—</span>
+        ),
     },
   ];
 

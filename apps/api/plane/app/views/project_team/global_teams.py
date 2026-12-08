@@ -62,6 +62,9 @@ def serialize_global_teams(workspace):
                 # the grid (an older teamspace's level read as one)
                 "work_item_permissions": team_permissions(team),
                 "can_decide_intake": team.can_decide_intake,
+                # hand work over to other teamspaces' states, and send work back for rework
+                "can_move_across_teams": team.can_move_across_teams,
+                "can_send_back": team.can_send_back,
                 "appear_on_dashboard": team.appear_on_dashboard,
                 # everyone in it gets the evening report of the work items its people missed
                 "daily_report": team.daily_report,
@@ -114,6 +117,8 @@ class GlobalTeamEndpoint(BaseAPIView):
             "can_create_work_items",
             "can_move_work_items",
             "can_decide_intake",
+            "can_move_across_teams",
+            "can_send_back",
             "appear_on_dashboard",
             "daily_report",
         ):

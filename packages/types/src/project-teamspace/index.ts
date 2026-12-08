@@ -51,6 +51,10 @@ export interface IGlobalTeam {
   work_item_permissions: TWorkItemPermissions;
   /** whether its people accept or decline intake work items in the projects the teamspace works on */
   can_decide_intake: boolean;
+  /** whether its people hand work over to another teamspace's state */
+  can_move_across_teams: boolean;
+  /** whether its people send work back to a teamspace it was with before */
+  can_send_back: boolean;
   /** whether the teamspace appears on the dashboard */
   appear_on_dashboard: boolean;
   /** whether everyone in it gets the evening report of the work items its people missed that day */
@@ -81,6 +85,8 @@ export type TGlobalTeamFormData = Partial<
     | "can_move_work_items"
     | "work_item_permissions"
     | "can_decide_intake"
+    | "can_move_across_teams"
+    | "can_send_back"
     | "appear_on_dashboard"
     | "daily_report"
   > & {

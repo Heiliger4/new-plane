@@ -23,6 +23,7 @@ import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-by-sub-issues";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { useStateMemberIds } from "@/components/project-states/use-state-member-ids";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
@@ -91,6 +92,12 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   const { getStateById } = useProjectState();
   // not Done while its sub-work items are open
   const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));
+  // new assignees come from the people of the state's teamspaces
+  const assignableIds = useStateMemberIds(
+    getIssueById(issueId)?.project_id ?? undefined,
+    getIssueById(issueId)?.state_id,
+    getIssueById(issueId)?.assignee_ids ?? []
+  );
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
 
@@ -133,6 +140,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                 anyoneInWorkspace
                 value={issue?.assignee_ids ?? undefined}
                 onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
+                memberIds={assignableIds}
                 disabled={!canChange("assignees")}
                 projectId={projectId?.toString() ?? ""}
                 placeholder={t("issue.add.assignee")}

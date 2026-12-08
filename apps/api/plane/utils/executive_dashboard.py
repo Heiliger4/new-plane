@@ -654,10 +654,30 @@ def overdue_overview(user, workspace):
     buckets = {"under_week": 0, "weeks": 0, "over_month": 0}
     by_project = defaultdict(list)
     projects = {}
+    from plane.utils.deadlines.handoff import sent_back_counts
+
+    sent_back = sent_back_counts([item.id for item in items])
+    # the teamspaces whose state each item is late in (e.g. QA), to find what is late in a teamspace
+    state_teams = defaultdict(list)
+    for state_id, team_name in (
+        State.teams.through.objects.filter(
+            state_id__in={item.state_id for item in items}, projectteam__deleted_at__isnull=True
+        )
+        .order_by("projectteam__name")
+        .values_list("state_id", "projectteam__name")
+    ):
+        state_teams[state_id].append(team_name)
     for row, item in zip(detailed_items(items), items):
         days = (today - item.target_date).days
         buckets["under_week" if days < 7 else "weeks" if days <= 30 else "over_month"] += 1
-        by_project[item.project_id].append({**row, "days_overdue": days})
+        by_project[item.project_id].append(
+            {
+                **row,
+                "days_overdue": days,
+                "sent_back": sent_back.get(str(item.id), 0),
+                "state_teams": state_teams[item.state_id],
+            }
+        )
         projects[item.project_id] = item.project
     rows = [
         {
@@ -891,6 +911,15 @@ def people_overview(user, workspace, member_ids=None):
         )
     }
     everyone = set(workspace_members.values_list("member_id", flat=True)) | {pid for pid in totals if pid}
+    # times work came back to each person for rework (in the visible projects)
+    from plane.db.models import WorkStretch, WorkStretchKind
+
+    sent_back = defaultdict(int)
+    for assignee_ids in WorkStretch.objects.filter(
+        project_id__in=project_ids, kind=WorkStretchKind.SEND_BACK
+    ).values_list("assignee_ids", flat=True):
+        for assignee_id in set(assignee_ids or []):
+            sent_back[str(assignee_id)] += 1
     titles = member_roles(workspace, list(everyone))
     role_names = workspace_role_names(workspace, list(everyone))
     # names come with the rows, so people who joined after the page loaded its member list still show by name
@@ -910,6 +939,7 @@ def people_overview(user, workspace, member_ids=None):
             ),
             "teamspaces": teams_by_member.get(member_id, []),
             "global_team": global_team_of.get(member_id),
+            "sent_back": sent_back.get(str(member_id), 0),
         }
         for member_id in everyone
     ]

@@ -200,6 +200,8 @@ export interface IDashboardPerson {
   teamspaces: { id: string; name: string; is_lead: boolean; project_id: string }[];
   /** the workspace-wide teamspace they belong to (Frontend, Backend...), if any */
   global_team: { id: string; name: string } | null;
+  /** times work came back to them for rework */
+  sent_back?: number;
 }
 
 /** A work item on the Overdue and On hold pages, with what it needs to be followed up */
@@ -224,7 +226,15 @@ export interface IDashboardOverdue {
   total: number;
   /** under a week late (1 to 6 days), 1 to 4 weeks (7 to 30 days), over a month (31 days or more) */
   buckets: { under_week: number; weeks: number; over_month: number };
-  projects: (IDashboardProjectGroup & { items: (IDashboardDetailedItem & { days_overdue: number })[] })[];
+  projects: (IDashboardProjectGroup & {
+    items: (IDashboardDetailedItem & {
+      days_overdue: number;
+      /** times it was sent back for rework */
+      sent_back?: number;
+      /** the teamspaces of the state it is late in (e.g. QA) */
+      state_teams?: string[];
+    })[];
+  })[];
 }
 
 /** The keys of the three built-in On Hold states, in the order the dashboard shows them */

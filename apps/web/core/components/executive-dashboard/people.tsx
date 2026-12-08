@@ -548,7 +548,14 @@ export const DashboardPeople = observer(function DashboardPeople(props: {
                       <CompletionBar stats={person.stats} size="sm" />
                     </td>
                     <td className="px-3 py-3">
-                      <RiskBadges stats={person.stats} />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <RiskBadges stats={person.stats} />
+                        {!!person.sent_back && (
+                          <span className="rounded-sm bg-warning-subtle px-1.5 py-0.5 text-11 font-medium text-warning-primary">
+                            Sent back {person.sent_back}×
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                   {isOpen && (

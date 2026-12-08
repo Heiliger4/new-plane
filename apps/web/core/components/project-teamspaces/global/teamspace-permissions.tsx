@@ -69,6 +69,8 @@ const PRESET_CARDS: Record<string, { icon: LucideIcon; blurb: string }> = {
 type TOptions = {
   is_default: boolean;
   can_decide_intake: boolean;
+  can_move_across_teams: boolean;
+  can_send_back: boolean;
   appear_on_dashboard: boolean;
   daily_report: boolean;
 };
@@ -137,6 +139,8 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
     setOptions({
       is_default: team.is_default,
       can_decide_intake: team.can_decide_intake,
+      can_move_across_teams: team.can_move_across_teams ?? false,
+      can_send_back: team.can_send_back ?? false,
       appear_on_dashboard: team.appear_on_dashboard,
       daily_report: team.daily_report,
     });
@@ -167,9 +171,16 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         count + WHOSE.filter((whose) => permissions.fields[property][whose] !== saved.fields[property][whose]).length,
       0
     ) +
-    (["is_default", "can_decide_intake", "appear_on_dashboard", "daily_report"] as const).filter(
-      (key) => options[key] !== team[key]
-    ).length;
+    (
+      [
+        "is_default",
+        "can_decide_intake",
+        "can_move_across_teams",
+        "can_send_back",
+        "appear_on_dashboard",
+        "daily_report",
+      ] as const
+    ).filter((key) => options[key] !== (team[key] ?? false)).length;
   const dirty = changeCount > 0;
 
   const update = (change: (next: TWorkItemPermissions) => void) => {
@@ -196,6 +207,8 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
     setOptions({
       is_default: team.is_default,
       can_decide_intake: team.can_decide_intake,
+      can_move_across_teams: team.can_move_across_teams ?? false,
+      can_send_back: team.can_send_back ?? false,
       appear_on_dashboard: team.appear_on_dashboard,
       daily_report: team.daily_report,
     });
@@ -506,6 +519,14 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
               hint: "Accept or decline intake work items",
             },
             {
+              key: "can_move_across_teams",
+              label: "Moves work to other teamspaces",
+            },
+            {
+              key: "can_send_back",
+              label: "Sends work back",
+            },
+            {
               key: "appear_on_dashboard",
               label: "Appear on dashboard",
               hint: "Show it on the dashboard",
@@ -515,7 +536,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
               label: "Daily missed-deadline report",
               hint: "Everyone in it gets the work items its people missed, at 6 PM",
             },
-          ] as { key: keyof TOptions; label: string; hint: string }[]
+          ] as { key: keyof TOptions; label: string; hint?: string }[]
         ).map((option) => (
           <div
             key={option.key}
@@ -523,7 +544,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
           >
             <span>
               <span className="block text-13 font-medium text-primary">{option.label}</span>
-              <span className="block text-12 text-tertiary">{option.hint}</span>
+              {option.hint && <span className="block text-12 text-tertiary">{option.hint}</span>}
             </span>
             <Pill
               state={options[option.key] ? "on" : "off"}

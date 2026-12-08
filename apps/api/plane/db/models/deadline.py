@@ -28,6 +28,10 @@ class WorkspaceDeadlineSetting(BaseModel):
     grace_days = models.PositiveSmallIntegerField(default=0)
     # working days each step (the developer's justification, each approval) gets before it escalates
     step_days = models.PositiveSmallIntegerField(default=2)
+    # Working days a rework gets: its rework due date starts there, and a later one needs approval
+    rework_days = models.PositiveSmallIntegerField(default=2, db_default=2)
+    # Whether people outside the teamspaces that send work back may too (their rework dates always need approval)
+    others_can_send_back = models.BooleanField(default=False, db_default=False)
     # the workspace's day (in its time zone) whose evening report of missed deadlines went out: once a day, however
     # often the hourly check runs
     report_sent_on = models.DateField(null=True, blank=True)
@@ -111,6 +115,8 @@ class WorkItemDeadline(BaseModel):
     # the rank of whoever set it (0 member, 1 team lead, 2 director, 3 CTO, 4 admin): someone of a lower rank can't
     # change the due date again while deadline approvals are on
     level = models.PositiveSmallIntegerField(default=0)
+    # "rework" or "resume": a later date asked for when work was sent back or taken off hold ("" for any other)
+    kind = models.CharField(max_length=16, blank=True, default="", db_default="")
 
     class Meta:
         verbose_name = "Work Item Deadline"
@@ -124,6 +130,58 @@ class WorkItemDeadline(BaseModel):
 
     def __str__(self):
         return f"{self.issue_identifier} {self.previous_date} -> {self.target_date} ({self.status})"
+
+
+class WorkStretchKind(models.TextChoices):
+    # moved to a state of another teamspace
+    HANDOFF = "handoff", "Handed over"
+    # moved back to a teamspace it was with before, for rework
+    SEND_BACK = "send_back", "Sent back"
+    # taken off hold
+    RESUME = "resume", "Taken off hold"
+
+
+class WorkStretch(BaseModel):
+    """
+    One stretch of a work item's work: it starts when the item is handed over to another teamspace's state, sent back
+    for rework or taken off hold, with its own assignees and due date. The stretch before it ended then: on time when
+    that was by its due date.
+    """
+
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="work_stretches")
+    project = models.ForeignKey(
+        "db.Project", on_delete=models.SET_NULL, null=True, blank=True, related_name="work_stretches"
+    )
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="work_stretches")
+    kind = models.CharField(max_length=16, choices=WorkStretchKind.choices)
+    from_state = models.ForeignKey(
+        "db.State", on_delete=models.SET_NULL, null=True, blank=True, related_name="stretches_left"
+    )
+    to_state = models.ForeignKey(
+        "db.State", on_delete=models.SET_NULL, null=True, blank=True, related_name="stretches_entered"
+    )
+    # the project teamspaces of the states left and entered (empty: everyone's)
+    from_team_ids = models.JSONField(default=list)
+    team_ids = models.JSONField(default=list)
+    previous_assignee_ids = models.JSONField(default=list)
+    assignee_ids = models.JSONField(default=list)
+    previous_due_date = models.DateField(null=True, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    # a later due date asked for, waiting for approval (the due date applies meanwhile)
+    requested_due_date = models.DateField(null=True, blank=True)
+    # whether the stretch it ended was finished by its due date (None: it had none)
+    previous_on_time = models.BooleanField(null=True, blank=True)
+    note = models.TextField(blank=True, default="")
+
+    class Meta:
+        verbose_name = "Work Stretch"
+        verbose_name_plural = "Work Stretches"
+        db_table = "work_stretches"
+        ordering = ("created_at",)
+        indexes = [models.Index(fields=["issue", "created_at"], name="work_stretch_issue_idx")]
+
+    def __str__(self):
+        return f"{self.issue_id} {self.kind} {self.created_at}"
 
 
 class DelayCaseStatus(models.TextChoices):

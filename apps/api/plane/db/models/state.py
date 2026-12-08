@@ -7,6 +7,7 @@ from django.db.models import Q
 from .project import ProjectBaseModel
 from plane.db.mixins import SoftDeletionManager
 
+
 class StateGroup(models.TextChoices):
     BACKLOG = "backlog", "Backlog"
     UNSTARTED = "unstarted", "Unstarted"
@@ -118,6 +119,9 @@ class State(ProjectBaseModel):
     external_id = models.CharField(max_length=255, blank=True, null=True)
     # Set on built-in states (e.g. "internal_on_hold"), which can't be changed or deleted; see LOCKED_STATE_FIELDS
     system_key = models.CharField(max_length=40, blank=True, null=True)
+    # The project teamspaces whose people work on items in this state: its assignees come from them, and moving an
+    # item to a state none of its assignees belong to hands it over (plane.utils.deadlines.handoff). None: everyone.
+    teams = models.ManyToManyField("db.ProjectTeam", blank=True, related_name="states")
 
     objects = StateManager()
     all_state_objects = models.Manager()

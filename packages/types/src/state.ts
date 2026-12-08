@@ -13,6 +13,8 @@ export interface IState {
   order: number;
   /** set on built-in states (the On Hold group's three), which can be reordered but not changed or deleted */
   system_key?: string | null;
+  /** the project teamspaces whose people work in it; empty: everyone */
+  team_ids?: string[];
 }
 
 export interface IStateLite {

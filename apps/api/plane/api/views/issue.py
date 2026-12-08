@@ -806,6 +806,17 @@ class IssueDetailAPIEndpoint(BaseAPIView):
         refusal = state_change_denied(request.user, issue, new_state) or completion_denied(issue, new_state)
         if refusal:
             return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
+        # moving it to another teamspace's state, back for rework or off hold starts a new stretch: send `handoff`
+        # ({"due_date", "note"}) and the new assignees with the move
+        from plane.utils.deadlines import handoff as stretches
+
+        refusal, handoff_plan = stretches.check_move(request.user, issue, request.data)
+        if refusal:
+            return refusal
+        refusal = stretches.assignee_limit_denied(issue, request.data)
+        if refusal:
+            return refusal
+        request.data.pop("handoff", None)
         # nothing is Done while work under it is open
         denied = completion_update_denied(issue, request.data)
         if denied:
@@ -843,6 +854,8 @@ class IssueDetailAPIEndpoint(BaseAPIView):
                 )
 
             serializer.save()
+            if handoff_plan is not None:
+                stretches.record_move(request.user, issue, handoff_plan)
             issue_activity.delay(
                 type="issue.activity.updated",
                 requested_data=requested_data,

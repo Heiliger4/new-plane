@@ -86,6 +86,9 @@ def deadline_edit_denied(user, issue):
     """
     level = roles.level_of(issue.workspace_id, issue.project_id, user.pk)
     lock = current_lock(issue.pk)
+    if lock is not None and lock.kind and _leads_new_stretch(user, issue):
+        # the lead of the teamspace a work item was just handed to may adjust its date on the first day
+        lock = None
     if lock is not None and lock.level != roles.LEVEL_MEMBER and level < lock.level:
         who = roles.display_name(lock.decided_by or lock.requested_by)
         return (
@@ -95,6 +98,18 @@ def deadline_edit_denied(user, issue):
     if level < roles.LEVEL_DIRECTOR and overdue(issue):
         return "This due date has passed; ask for a new date in Approvals."
     return None
+
+
+def _leads_new_stretch(user, issue):
+    """Whether `user` leads a teamspace the work item was handed to (or sent back to) in the last day."""
+    from datetime import timedelta
+
+    from plane.db.models import ProjectTeam, WorkStretch
+
+    stretch = WorkStretch.objects.filter(issue_id=issue.pk).order_by("-created_at").first()
+    if stretch is None or not stretch.team_ids or timezone.now() - stretch.created_at > timedelta(days=1):
+        return False
+    return ProjectTeam.leads.through.objects.filter(projectteam_id__in=stretch.team_ids, user_id=user.pk).exists()
 
 
 COMPLETION_REFUSAL = (
@@ -166,12 +181,22 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
     issue = Issue.all_objects.select_related("project").filter(pk=issue_id).first()
     if issue is None:
         return None
+    latest = (
+        WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.APPROVED)
+        .order_by("-created_at")
+        .values_list("target_date", flat=True)
+        .first()
+    )
+    if latest is not None and new is not None and latest == new:
+        # already recorded where it was set (a hand-over, a send-back, an approval)
+        return None
     actor = User.objects.filter(pk=actor_id).first() if actor_id else None
     level = roles.level_of(issue.workspace_id, issue.project_id, actor.pk) if actor else roles.LEVEL_ADMIN
     now = timezone.now()
     with transaction.atomic():
-        # anything still waiting from the old flow is replaced by this change
-        WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.PENDING).update(
+        # anything still waiting from the old flow is replaced by this change (a later rework or resume date asked
+        # for at a hand-over still waits for its approvers)
+        WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.PENDING, kind="").update(
             status=DeadlineChangeStatus.SUPERSEDED, decided_at=now
         )
         return WorkItemDeadline.objects.create(
@@ -190,6 +215,39 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
         )
 
 
+def _apply_approved_date(change, user):
+    """An approved rework or resume date becomes the work item's due date (and its stretch's)."""
+    import json
+
+    from plane.bgtasks.issue_activities_task import issue_activity
+    from plane.db.models import WorkStretch
+
+    issue = Issue.issue_objects.filter(pk=change.issue_id).first()
+    if issue is None or change.target_date is None:
+        return
+    old = issue.target_date
+    Issue.issue_objects.filter(pk=issue.pk).update(target_date=change.target_date, updated_at=timezone.now())
+    stretch = (
+        WorkStretch.objects.filter(issue_id=issue.pk, requested_due_date=change.target_date)
+        .order_by("-created_at")
+        .first()
+    )
+    if stretch is not None:
+        stretch.due_date, stretch.requested_due_date = change.target_date, None
+        stretch.save(update_fields=["due_date", "requested_due_date", "updated_at"])
+    issue_activity.delay(
+        type="issue.activity.updated",
+        requested_data=json.dumps({"target_date": change.target_date.isoformat()}),
+        actor_id=str(user.pk),
+        issue_id=str(issue.pk),
+        project_id=str(issue.project_id),
+        current_instance=json.dumps({"target_date": old.isoformat() if old else None}),
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=None,
+    )
+
+
 def decide_deadline_change(change, user, approve, comment):
     """An approver approves or rejects a due date change that waits for approval. Returns an error message or None."""
     if change.status != DeadlineChangeStatus.PENDING:
@@ -203,6 +261,8 @@ def decide_deadline_change(change, user, approve, comment):
     change.decided_at = timezone.now()
     change.comment = comment.strip()
     change.save(update_fields=["status", "decided_by", "decided_at", "comment", "updated_at"])
+    if approve and change.kind and change.issue_id:
+        _apply_approved_date(change, user)
     from .notify import deadline_change_decided
 
     deadline_change_decided(change)
@@ -227,5 +287,7 @@ def serialize_change(change):
         "decided_at": change.decided_at,
         "comment": change.comment,
         "level": change.level,
+        # "" for a plain change; handoff, rework or resume when set by a move between teamspaces
+        "kind": change.kind,
         "created_at": change.created_at,
     }

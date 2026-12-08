@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { observer } from "mobx-react";
 // components
 import { BacklogExitModal } from "@/components/issues/backlog-exit/modal";
+import { HandoffModal } from "@/components/issues/handoff/modal";
 
 const ProfileSettingsModal = lazy(() =>
   import("@/components/settings/profile/modal").then((module) => ({
@@ -25,6 +26,7 @@ export const GlobalModals = observer(function GlobalModals(_props: TGlobalModals
     <Suspense fallback={null}>
       <ProfileSettingsModal />
       <BacklogExitModal />
+      <HandoffModal />
     </Suspense>
   );
 });

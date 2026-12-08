@@ -56,8 +56,25 @@ export type TDeadlineChange = {
   decided_by_name: string;
   decided_at: string | null;
   comment: string;
+  /** "" for a plain change; handoff, rework or resume when set by a move between teamspaces */
+  kind?: "" | "handoff" | "rework" | "resume";
   created_at: string;
   can_decide?: boolean;
+};
+
+export type TWorkStretch = {
+  id: string;
+  kind: "handoff" | "send_back" | "resume";
+  at: string;
+  by: string;
+  from_state: string;
+  to_state: string;
+  teams: string[];
+  due_date: string | null;
+  requested_due_date: string | null;
+  previous_due_date: string | null;
+  previous_on_time: boolean | null;
+  note: string;
 };
 
 export type TDelayCase = {
@@ -121,7 +138,15 @@ export type TApprovalsSummary = {
 };
 
 /** deadline approvals are always on: `enabled_at` is when the workspace's deadlines started to count */
-export type TDeadlineSetting = { enabled: boolean; enabled_at: string | null; step_days: number };
+export type TDeadlineSetting = {
+  enabled: boolean;
+  enabled_at: string | null;
+  step_days: number;
+  /** working days a send-back's rework date starts at */
+  rework_days: number;
+  /** people outside teamspaces that send work back may too; their rework dates always need approval */
+  others_can_send_back: boolean;
+};
 
 export type TWorkItemDeadline = {
   enabled: boolean;
@@ -144,6 +169,9 @@ export type TWorkItemDeadline = {
   changes: TDeadlineChange[];
   cases: TDelayCase[];
   categories: TDelayCategoryOption[];
+  /** times it was sent back for rework */
+  sent_back?: number;
+  stretches?: TWorkStretch[];
 };
 
 export type TDeadlineStats = {
@@ -154,6 +182,8 @@ export type TDeadlineStats = {
   justified: number;
   unjustified: number;
   days_late: number;
+  /** times work was sent back to them for rework */
+  sent_back?: number;
   on_time_rate: number | null;
   average_days_late: number;
 };

@@ -34,6 +34,10 @@ class GlobalTeam(BaseModel):
     work_item_permissions = models.JSONField(null=True, blank=True, default=None)
     # Whether its people accept or decline intake work items in the projects the teamspace works on (admins always can)
     can_decide_intake = models.BooleanField(default=False)
+    # Whether its people may hand work items over to another teamspace's state (admins always can)
+    can_move_across_teams = models.BooleanField(default=False, db_default=False)
+    # Whether its people may send work back for rework, setting its rework due date (admins always can)
+    can_send_back = models.BooleanField(default=False, db_default=False)
     # Whether the teamspace appears on the dashboard; off until an admin switches it on
     appear_on_dashboard = models.BooleanField(default=False)
     # Whether everyone in it gets the evening report of the work items its people missed that day (on top of their own)

@@ -23,6 +23,8 @@ from plane.db.models import (
     ProjectTeam,
     ProjectTeamMember,
     WorkItemDeadline,
+    WorkStretch,
+    WorkStretchKind,
     DeadlineChangeStatus,
 )
 
@@ -94,6 +96,7 @@ def deadline_metrics(workspace_id, project_ids=None):
             "justified": 0,
             "unjustified": 0,
             "days_late": 0,
+            "sent_back": 0,
         }
 
     totals = bucket()
@@ -113,6 +116,28 @@ def deadline_metrics(workspace_id, project_ids=None):
         for target in targets:
             target["delivered"] += 1
             target["on_time" if on_time else "late"] += 1
+
+    # each stretch handed on (to QA, back for rework) counts for the people who had it, like a delivery; a
+    # send-back counts for the people it goes back to
+    stretch_rows = WorkStretch.objects.filter(workspace_id=workspace_id, created_at__gte=since)
+    if project_ids is not None:
+        stretch_rows = stretch_rows.filter(project_id__in=project_ids)
+
+    def person_targets(project_id, user_id):
+        return [per_person[user_id], *(per_team[team] for team in team_of[(project_id, user_id)])]
+
+    for row in stretch_rows.values("project_id", "kind", "previous_assignee_ids", "assignee_ids", "previous_on_time"):
+        if row["previous_on_time"] is not None:
+            for user_id in {str(user_id) for user_id in row["previous_assignee_ids"] or []}:
+                for target in person_targets(row["project_id"], user_id):
+                    target["delivered"] += 1
+                    target["on_time" if row["previous_on_time"] else "late"] += 1
+        if row["kind"] == WorkStretchKind.SEND_BACK:
+            totals["sent_back"] += 1
+            per_project[row["project_id"]]["sent_back"] += 1
+            for user_id in {str(user_id) for user_id in row["assignee_ids"] or []}:
+                for target in person_targets(row["project_id"], user_id):
+                    target["sent_back"] += 1
 
     case_rows = list(cases.filter(created_at__gte=since).values("developer_id", "project_id", "status", "days_late"))
     for row in case_rows:
