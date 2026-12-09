@@ -64,56 +64,56 @@ export const StateItem = observer(function StateItem(props: TStateItem) {
     const elementRef = draggableElementRef.current;
     const initialData: TDraggableData = { groupKey: groupKey, id: state.id, isLocked: !!state.system_key };
 
-    if (elementRef && state) {
-      combine(
-        draggable({
-          element: elementRef,
-          getInitialData: () => initialData,
-          onDragStart: () => setIsDragging(true),
-          onDrop: () => setIsDragging(false),
-          canDrag: () => isDraggable && !disabled,
-        }),
-        dropTargetForElements({
-          element: elementRef,
-          // built-in states can be reordered within their group but not moved to another one
-          canDrop: ({ source }) => {
-            const sourceData = source.data as TDraggableData;
-            return !sourceData.isLocked || sourceData.groupKey === groupKey;
-          },
-          getData: ({ input, element }) =>
-            attachClosestEdge(initialData, {
-              input,
-              element,
-              allowedEdges: ["top", "bottom"],
-            }),
-          onDragEnter: (args) => {
-            setIsDraggedOver(true);
-            setClosestEdge(extractClosestEdge(args.self.data));
-          },
-          onDragLeave: () => {
-            setIsDraggedOver(false);
-            setClosestEdge(null);
-          },
-          onDrop: (data) => {
-            setIsDraggedOver(false);
-            const { self, source } = data;
-            const sourceData = source.data as TDraggableData;
-            const destinationData = self.data as TDraggableData;
+    if (!elementRef || !state) return;
+    // returns the cleanup: without it every re-render (any state change) adds another set of handlers
+    return combine(
+      draggable({
+        element: elementRef,
+        getInitialData: () => initialData,
+        onDragStart: () => setIsDragging(true),
+        onDrop: () => setIsDragging(false),
+        canDrag: () => isDraggable && !disabled,
+      }),
+      dropTargetForElements({
+        element: elementRef,
+        // built-in states can be reordered within their group but not moved to another one
+        canDrop: ({ source }) => {
+          const sourceData = source.data as TDraggableData;
+          return !sourceData.isLocked || sourceData.groupKey === groupKey;
+        },
+        getData: ({ input, element }) =>
+          attachClosestEdge(initialData, {
+            input,
+            element,
+            allowedEdges: ["top", "bottom"],
+          }),
+        onDragEnter: (args) => {
+          setIsDraggedOver(true);
+          setClosestEdge(extractClosestEdge(args.self.data));
+        },
+        onDragLeave: () => {
+          setIsDraggedOver(false);
+          setClosestEdge(null);
+        },
+        onDrop: (data) => {
+          setIsDraggedOver(false);
+          const { self, source } = data;
+          const sourceData = source.data as TDraggableData;
+          const destinationData = self.data as TDraggableData;
 
-            if (sourceData && destinationData && sourceData.id) {
-              const destinationGroupKey = destinationData.groupKey;
-              const edge = extractClosestEdge(destinationData) || undefined;
-              const payload: Partial<IState> = {
-                id: sourceData.id,
-                group: destinationGroupKey,
-                sequence: getCurrentStateSequence(groupedStates[destinationGroupKey], destinationData, edge),
-              };
-              handleStateSequence(payload);
-            }
-          },
-        })
-      );
-    }
+          if (sourceData && destinationData && sourceData.id) {
+            const destinationGroupKey = destinationData.groupKey;
+            const edge = extractClosestEdge(destinationData) || undefined;
+            const payload: Partial<IState> = {
+              id: sourceData.id,
+              group: destinationGroupKey,
+              sequence: getCurrentStateSequence(groupedStates[destinationGroupKey], destinationData, edge),
+            };
+            handleStateSequence(payload);
+          }
+        },
+      })
+    );
   }, [draggableElementRef, state, groupKey, isDraggable, groupedStates, handleStateSequence, disabled]);
   // DND ends
 
