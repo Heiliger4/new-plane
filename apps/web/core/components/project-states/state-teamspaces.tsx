@@ -12,9 +12,11 @@ import { useProjectTeamspace } from "@/hooks/store/use-project-teamspace";
 
 /** The project teamspaces whose people work in a state (none: everyone). On hold states are everyone's. */
 export const StateTeamspaces = observer(function StateTeamspaces(props: { state: IState; disabled: boolean }) {
-  const { state, disabled } = props;
+  const { disabled } = props;
   const { workspaceSlug } = useParams();
-  const { updateState } = useProjectState();
+  const { updateState, getStateById } = useProjectState();
+  // the live state from the store (the row may hold an older copy), so a pick shows at once
+  const state = getStateById(props.state.id) ?? props.state;
   const { fetchTeamspaces, getProjectTeamspaceIds, getTeamspaceById } = useProjectTeamspace();
   useSWR(
     workspaceSlug && state.project_id ? `PROJECT_TEAMSPACES_${state.project_id}` : null,
