@@ -125,6 +125,13 @@ def deliverable_detail(deliverable, permissions):
     ):
         entry = next(e for e in scope if e["kind"] == "release" and e["target_id"] == str(release_id))
         via[str(issue_id)].append(entry["id"])
+    # each work item's own sub-work items: finished (done or cancelled) of all
+    subs = defaultdict(lambda: [0, 0])
+    children = Issue.issue_objects.filter(parent_id__in=list(via)).values_list("parent_id", "state__group")
+    for parent_id, group in children:
+        subs[str(parent_id)][1] += 1
+        if group in ("completed", "cancelled"):
+            subs[str(parent_id)][0] += 1
     items = []
     for issue in (
         Issue.issue_objects.filter(pk__in=list(via))
@@ -145,6 +152,8 @@ def deliverable_detail(deliverable, permissions):
                 "state_name": issue.state.name if issue.state else "",
                 "scope_ids": sorted(set(via[str(issue.id)])),
                 "shared": str(issue.id) in shared,
+                "sub_done": subs[str(issue.id)][0],
+                "sub_total": subs[str(issue.id)][1],
             }
         )
     for entry in scope:
@@ -214,4 +223,3 @@ def update_list_item(update):
         "progress": summary.get("progress", 0),
         "published_at": update.published_at,
     }
-

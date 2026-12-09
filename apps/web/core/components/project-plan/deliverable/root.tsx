@@ -127,16 +127,26 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
     }
   };
   const stateControl = (item: TPlanScopeItem) => (
-    <StateDropdown
-      value={item.state_id}
-      projectId={item.project_id}
-      onChange={(stateId) => void changeState(item, stateId)}
-      disabled={!(canEdit || canKeep)}
-      buttonVariant="border-with-text"
-      buttonClassName="h-6 text-11"
-      className="flex-shrink-0"
-      dropdownArrow
-    />
+    <>
+      {item.sub_total > 0 && (
+        <span
+          className={`flex-shrink-0 rounded px-1 text-11 ${item.sub_done < item.sub_total ? "bg-warning-subtle text-warning-primary" : "bg-layer-2 text-tertiary"}`}
+          title="Sub-work items done"
+        >
+          {item.sub_done}/{item.sub_total} sub
+        </span>
+      )}
+      <StateDropdown
+        value={item.state_id}
+        projectId={item.project_id}
+        onChange={(stateId) => void changeState(item, stateId)}
+        disabled={!(canEdit || canKeep)}
+        buttonVariant="border-with-text"
+        buttonClassName="h-6 text-11"
+        className="flex-shrink-0"
+        dropdownArrow
+      />
+    </>
   );
 
   const save = async (action: () => Promise<unknown>) => {
@@ -271,13 +281,17 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
                               <Link href={itemHref(single)} className="font-medium text-primary hover:underline">
                                 {entry.name}
                               </Link>
-                              {stateControl(single)}
+                              {single.shared && (
+                                <span className="ml-auto rounded bg-layer-2 px-1 text-11 text-tertiary">shared</span>
+                              )}
                             </>
                           ) : (
                             <span className="text-tertiary">{entry.name}</span>
                           )}
                         </div>
-                      ) : (
+                      ) : null}
+                      {entry.kind === "issue" && single && stateControl(single)}
+                      {entry.kind !== "issue" && (
                         <button
                           type="button"
                           className="flex flex-grow items-center gap-2 text-left"

@@ -69,6 +69,8 @@ export type TPlanScopeItem = {
   state_name: string;
   scope_ids: string[];
   shared: boolean;
+  sub_done: number;
+  sub_total: number;
 };
 
 export type TPlanAction = {
