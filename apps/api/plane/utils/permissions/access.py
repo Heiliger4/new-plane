@@ -69,11 +69,17 @@ def role_permissions(role):
         if permission.exclusive_to is None or permission.exclusive_to == role.key
     }
     if role.base_role == ADMIN:
-        if role.key == "admin" or not role.is_system:
-            return {key for key in allowed if PERMISSION_REGISTRY[key].exclusive_to is None}
-        return {key for key in allowed if PERMISSION_REGISTRY[key].exclusive_to is None} | {
-            key for key in role.permissions or [] if key in allowed
+        # every permission, except the ones held only where they are ticked (explicit)
+        ticked = {key for key in role.permissions or [] if key in allowed}
+        automatic = {
+            key
+            for key in allowed
+            if PERMISSION_REGISTRY[key].exclusive_to is None and not PERMISSION_REGISTRY[key].explicit
         }
+        explicit = {key for key in ticked if PERMISSION_REGISTRY[key].explicit}
+        if role.key == "admin" or not role.is_system:
+            return automatic | explicit
+        return automatic | ticked
     granted = {key for key in role.permissions or [] if key in allowed}
     if role.base_role < 15:
         granted = {key for key in granted if PERMISSION_REGISTRY[key].allow_guest}

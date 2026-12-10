@@ -341,14 +341,15 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
 
 
 def _overdue_deadline(issue, setting):
-    """The approved deadline an open work item is past (overdue the day after it), or None."""
+    """The approved deadline an open work item is past (the day after it, or once its due time is past), or None."""
     if issue.state_id and issue.state.group in ("completed", "cancelled"):
         return None
     # on hold it isn't late; the days it was on hold move its deadline on
     if is_on_hold(issue):
         return None
     deadline = deadline_after_holds(issue, history.approved_deadline(issue))
-    if deadline is None or deadline >= timezone.localdate():
+    # late the day after it, or on the day once its due time is past
+    if not history.past_due(issue, deadline):
         return None
     return deadline
 

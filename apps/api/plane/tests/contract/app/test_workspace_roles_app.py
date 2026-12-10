@@ -47,8 +47,9 @@ class TestWorkspaceRoles:
         assert roles["director"]["base_role"] == 20 and "kpi.rate_team_leads" in roles["director"]["permissions"]
         assert roles["admin"]["is_locked"] is True
         # admins hold every permission except ones reserved for another built-in role (the C-Suite's assistant)
+        # and ones held only where ticked (changing a passed due date)
         assert set(roles["admin"]["permissions"]) == {
-            item["key"] for item in data["permissions"] if not item["exclusive_to"]
+            item["key"] for item in data["permissions"] if not item["exclusive_to"] and not item["explicit"]
         }
         assert data["can_manage"] is True
 
@@ -106,20 +107,18 @@ class TestWorkspaceRoles:
         response = session_client.patch(roles_url(workspace, f"{reviewer['id']}/"), {"permissions": []}, format="json")
         assert response.status_code == status.HTTP_200_OK
         assert not has_permission(user, "kpi.rate_team_leads", workspace_id=workspace.id)
-        # the Director role is Admin-based, so it always holds every permission
+        # the Director role is Admin-based, so it always holds every permission (unticking takes none away)
         director = WorkspaceRole.objects.get(workspace=workspace, key="director")
         response = session_client.patch(roles_url(workspace, f"{director.id}/"), {"permissions": []}, format="json")
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_200_OK and "kpi.rate_team_leads" in response.data["permissions"]
 
     @pytest.mark.django_db
     def test_built_in_roles_are_protected(self, session_client, workspace):
         roles = {role["key"]: role for role in session_client.get(roles_url(workspace)).data["roles"]}
-        assert (
-            session_client.patch(
-                roles_url(workspace, f"{roles['admin']['id']}/"), {"permissions": []}, format="json"
-            ).status_code
-            == 400
+        admin = session_client.patch(
+            roles_url(workspace, f"{roles['admin']['id']}/"), {"permissions": []}, format="json"
         )
+        assert set(admin.data["permissions"]) == set(roles["admin"]["permissions"])
         for key in ("admin", "member", "guest"):
             assert session_client.delete(roles_url(workspace, f"{roles[key]['id']}/")).status_code == 400
         assert (
@@ -189,6 +188,18 @@ class TestRoleInputChecks:
             assert session_client.post(url, body, format="json").status_code == 400, body
         assert session_client.post(url, {"name": "Reviewer", "base_role": 15}, format="json").status_code == 201
         assert session_client.post(url, {"name": "Reviewer", "base_role": 15}, format="json").status_code == 400
+
+    @pytest.mark.django_db
+    def test_the_admin_role_changes_only_permissions_held_where_ticked(self, session_client, workspace):
+        from plane.utils.permissions.registry import DEADLINES_CHANGE_PASSED
+
+        roles = {item["key"]: item for item in session_client.get(roles_url(workspace)).data["roles"]}
+        url = roles_url(workspace, f"{roles['admin']['id']}/")
+        assert session_client.patch(url, {"name": "Boss"}, format="json").status_code == 400
+        ticked = session_client.patch(url, {"permissions": [DEADLINES_CHANGE_PASSED]}, format="json")
+        assert ticked.status_code == 200 and DEADLINES_CHANGE_PASSED in ticked.data["permissions"]
+        cleared = session_client.patch(url, {"permissions": []}, format="json")
+        assert cleared.status_code == 200 and DEADLINES_CHANGE_PASSED not in cleared.data["permissions"]
 
     @pytest.mark.django_db
     def test_changing_and_deleting_a_custom_role(self, session_client, workspace):

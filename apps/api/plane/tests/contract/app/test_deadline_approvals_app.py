@@ -93,6 +93,23 @@ def late_item(org, days_late=3, assignee="developer", name="Build the wallet"):
     return issue
 
 
+def workspace_today(org):
+    from plane.utils.workspace_timezone import workspace_zone
+
+    return timezone.now().astimezone(workspace_zone(workspace_id=org["project"].workspace_id)).date()
+
+
+def allow_passed_dates(org, role_key):
+    """Tick "Change a passed due date" for one of the workspace's roles."""
+    from plane.utils.permissions.access import ensure_roles
+    from plane.utils.permissions.registry import DEADLINES_CHANGE_PASSED
+
+    role = next(role for role in ensure_roles(org["project"].workspace_id) if role.key == role_key)
+    role.permissions = [*(role.permissions or []), DEADLINES_CHANGE_PASSED]
+    role.save()
+    return role
+
+
 def open_case(org, **kwargs):
     issue = late_item(org, **kwargs)
     check_workspace(org["setting"])
@@ -143,16 +160,43 @@ class TestApprovedDeadline:
 @pytest.mark.contract
 class TestOverdueLock:
     @pytest.mark.django_db
-    def test_a_passed_due_date_is_moved_only_by_a_director_and_up(self, org):
+    def test_a_passed_due_date_is_moved_only_where_the_role_allows_it(self, org):
         from plane.utils.deadlines.history import deadline_edit_denied
 
         late = late_item(org, days_late=2)
-        for who in ("developer", "lead"):
+        # nobody by rank alone: not a director, a CTO or a workspace admin
+        for who in ("developer", "lead", "director", "cto", "admin"):
             assert "has passed" in deadline_edit_denied(org[who], late), who
-        for who in ("director", "cto"):
-            assert deadline_edit_denied(org[who], late) is None, who
+        # ticked for the Admin role, admins move it
+        allow_passed_dates(org, "admin")
+        assert deadline_edit_denied(org["admin"], late) is None
+        assert "has passed" in deadline_edit_denied(org["director"], late)
         # a due date still ahead stays the member's to change
         assert deadline_edit_denied(org["developer"], late_item(org, days_late=-3, name="Later")) is None
+
+    @pytest.mark.django_db
+    def test_the_due_time_counts(self, org):
+        from datetime import time
+
+        from plane.utils.deadlines.history import deadline_edit_denied, overdue
+
+        today = workspace_today(org)
+        due = late_item(org, days_late=0)
+        due.target_date, due.target_time = today, time(0, 0)
+        due.save()
+        assert overdue(due) and "has passed" in deadline_edit_denied(org["developer"], due)
+        url = f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{due.id}/deadline/"
+        data = client_for(org["developer"]).get(url).data
+        assert data["is_overdue"] and data["can_request"], data
+        assert client_for(org["developer"]).post(f"{url}request/", {}, format="json").status_code in (200, 201)
+        # the same day, before its time (or with no time), it isn't late yet
+        later = late_item(org, days_late=0, name="Later today")
+        later.target_date, later.target_time = today, time(23, 59, 59)
+        later.save()
+        assert not overdue(later)
+        later.target_time = None
+        later.save()
+        assert not overdue(later)
 
     @pytest.mark.django_db
     def test_a_work_item_on_hold_is_not_locked(self, org):
@@ -173,8 +217,11 @@ class TestOverdueLock:
         url = f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{late.id}/"
         with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
             refused = client_for(org["developer"]).patch(url, {"target_date": "2030-01-01"}, format="json")
-            allowed = client_for(org["director"]).patch(url, {"target_date": "2030-01-01"}, format="json")
+            director = client_for(org["director"]).patch(url, {"target_date": "2030-01-01"}, format="json")
+            allow_passed_dates(org, "admin")
+            allowed = client_for(org["admin"]).patch(url, {"target_date": "2030-01-01"}, format="json")
         assert refused.status_code == 403 and "has passed" in refused.data["error"]
+        assert director.status_code == 403 and "has passed" in director.data["error"]
         assert allowed.status_code == 204
 
 
