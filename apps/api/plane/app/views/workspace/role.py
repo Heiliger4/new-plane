@@ -171,7 +171,20 @@ class WorkspaceRoleEndpoint(BaseAPIView):
             return Response({"error": "You cannot manage roles."}, status=status.HTTP_403_FORBIDDEN)
         role = get_object_or_404(WorkspaceRole, pk=role_id, workspace=workspace)
         if role.is_system and role.base_role == ADMIN:
-            return bad_request("The Admin role always has every permission.")
+            # Admin, Director and C-Suite hold every permission; only the ones held where ticked (explicit) change
+            if set(request.data) - {"permissions"}:
+                return bad_request("The Admin role always has every permission.")
+            try:
+                sent = clean_permissions(request.data.get("permissions", []), role.base_role, role.key)
+            except ValueError as error:
+                return bad_request(str(error))
+            kept = [
+                key for key in role.permissions or [] if not getattr(PERMISSION_REGISTRY.get(key), "explicit", False)
+            ]
+            role.permissions = sorted(set(kept) | {key for key in sent if PERMISSION_REGISTRY[key].explicit})
+            role.save(update_fields=["permissions", "updated_at"])
+            count = WorkspaceMember.objects.filter(workspace=workspace, custom_role=role, is_active=True).count()
+            return Response(serialize_role(role, count), status=status.HTTP_200_OK)
         if not role.is_system:
             if "name" in request.data:
                 name = str(request.data.get("name") or "").strip()

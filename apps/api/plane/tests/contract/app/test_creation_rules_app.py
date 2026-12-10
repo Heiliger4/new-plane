@@ -196,7 +196,7 @@ class TestWorkItemCreationByTeamspace:
         lead = client_for(lead_user)
         issue = Issue.objects.create(name="Task", project=project, workspace=workspace, state=state)
 
-        # dates still ahead: a due date that has passed is only a director's to move
+        # dates still ahead: a passed due date moves only where the role allows it
         start, due = (timezone.localdate() + timedelta(days=n) for n in (7, 14))
         dates = {"id": str(issue.id), "start_date": str(start), "target_date": str(due)}
         assert lead.patch(self.issues_url(project, issue.id), dates, format="json").status_code == 204

@@ -10,6 +10,8 @@ export interface IFeaturePermission {
   allow_guest: boolean;
   /** when set, only the built-in role with this key holds it (e.g. "ceo" for the AI assistant) */
   exclusive_to: string | null;
+  /** held only by the roles it is ticked for, Admin-based roles included */
+  explicit?: boolean;
 }
 
 export interface IWorkspaceRole {

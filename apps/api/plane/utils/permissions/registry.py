@@ -24,6 +24,8 @@ class FeaturePermission:
     allow_guest: bool = False
     # When set, only the built-in role with this key holds the permission (not even Admin)
     exclusive_to: str | None = None
+    # Held only by the roles it is ticked for, Admin-based roles included (they don't get it automatically)
+    explicit: bool = False
 
     def describe(self):
         return {
@@ -33,6 +35,7 @@ class FeaturePermission:
             "group": self.group,
             "allow_guest": self.allow_guest,
             "exclusive_to": self.exclusive_to,
+            "explicit": self.explicit,
         }
 
 
@@ -64,6 +67,7 @@ ACTIVITY_LOG_VIEW = "activity_log.view"
 PROJECTS_VIEW_ALL = "projects.view_all"
 PAGES_UPLOAD_DOCUMENTS = "pages.upload_documents"
 PAGES_REMOVE_DOCUMENTS = "pages.remove_documents"
+DEADLINES_CHANGE_PASSED = "deadlines.change_passed_date"
 
 register_permission(
     FeaturePermission(
@@ -168,6 +172,16 @@ register_permission(
         "Ask questions about all of the company's data. Read-only; only the C-Suite has it.",
         "AI assistant",
         exclusive_to="ceo",
+    )
+)
+register_permission(
+    FeaturePermission(
+        DEADLINES_CHANGE_PASSED,
+        "Change a passed due date",
+        "Move a work item's due date after it has passed, without asking in Approvals. Everyone else asks for a "
+        "new date there. Admins hold it only when it is ticked for their role.",
+        "Deadlines",
+        explicit=True,
     )
 )
 register_permission(

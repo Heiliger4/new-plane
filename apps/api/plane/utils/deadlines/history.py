@@ -62,17 +62,42 @@ def current_lock(issue_id):
     )
 
 
-def overdue(issue, today=None):
+def past_due(issue, deadline, now=None):
+    """
+    Whether `deadline` (a work item's due date, maybe moved on by days on hold) has passed, in the workspace's
+    timezone: the day after it, or on the day itself once the work item's due time is past (when it has one and the
+    deadline is its own due date).
+    """
+    from plane.utils.workspace_timezone import workspace_zone
+
+    if deadline is None:
+        return False
+    local = (now or timezone.now()).astimezone(workspace_zone(workspace_id=issue.workspace_id))
+    if deadline < local.date():
+        return True
+    due_time = getattr(issue, "target_time", None)
+    return (
+        deadline == local.date()
+        and due_time is not None
+        and _as_date(issue.target_date) == deadline
+        and local.time().replace(tzinfo=None) >= due_time
+    )
+
+
+def overdue(issue, today=None, now=None):
     """
     Whether the work item's due date has passed: the date moved on by its days on hold (time on hold already moves
-    the deadline). A work item on hold now is not overdue.
+    the deadline), and on its due date once its due time is past. A work item on hold now is not overdue. With
+    `today` (a report for a past day) only the date counts.
     """
     from .on_hold import deadline_after_holds, is_on_hold
 
     if issue.target_date is None or is_on_hold(issue):
         return False
-    today = today or timezone.localdate()
-    return deadline_after_holds(issue, _as_date(issue.target_date)) < today
+    deadline = deadline_after_holds(issue, _as_date(issue.target_date))
+    if today is not None:
+        return deadline < today
+    return past_due(issue, deadline, now)
 
 
 def deadline_edit_denied(user, issue):
@@ -81,7 +106,8 @@ def deadline_edit_denied(user, issue):
     - A due date set by someone of a higher rank (e.g. a director, through an approved delay case) can only be
       changed by that rank or above.
     - A due date that has passed can only be moved through the approval chain (Ask for a new date), or directly by
-      a director, CTO or admin: otherwise a late item could be moved before the daily check opens its case.
+      someone whose role has "Change a passed due date" (Roles & permissions; admins only when it is ticked for
+      their role): otherwise a late item could be moved before its case is decided.
     Anyone else asks for a new date in Approvals.
     """
     level = roles.level_of(issue.workspace_id, issue.project_id, user.pk)
@@ -95,9 +121,17 @@ def deadline_edit_denied(user, issue):
             f"This due date was set by {who or roles.LEVEL_LABELS[lock.level]} "
             f"({roles.LEVEL_LABELS[lock.level]}); ask for a new date in Approvals."
         )
-    if level < roles.LEVEL_DIRECTOR and overdue(issue):
+    if overdue(issue) and not can_change_passed_date(user, issue):
         return "This due date has passed; ask for a new date in Approvals."
     return None
+
+
+def can_change_passed_date(user, issue):
+    """Whether `user`'s role lets them move this work item's due date after it has passed."""
+    from plane.utils.permissions.access import has_permission
+    from plane.utils.permissions.registry import DEADLINES_CHANGE_PASSED
+
+    return user is not None and has_permission(user, DEADLINES_CHANGE_PASSED, workspace_id=issue.workspace_id)
 
 
 def _leads_new_stretch(user, issue):

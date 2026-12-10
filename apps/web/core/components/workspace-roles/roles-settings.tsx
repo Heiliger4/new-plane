@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import {
+  CalendarClock,
   Check,
   Crown,
   FileText,
@@ -46,6 +47,7 @@ const GROUP_ICONS: Record<string, LucideIcon> = {
   pages: FileText,
   performance: Trophy,
   "ai assistant": Sparkles,
+  deadlines: CalendarClock,
   administration: ShieldCheck,
 };
 
@@ -65,6 +67,11 @@ type TCellState = "granted" | "always" | "off" | "reserved" | "blocked";
 
 const cellState = (role: IWorkspaceRole, permission: IFeaturePermission): TCellState => {
   if (permission.exclusive_to && permission.exclusive_to !== role.key) return "reserved";
+  // held only where ticked: a box for every role, Admin included
+  if (permission.explicit) {
+    if (role.base_role === 5 && !permission.allow_guest) return "blocked";
+    return role.permissions.includes(permission.key) ? "granted" : "off";
+  }
   if (role.is_locked && !permission.exclusive_to) return "always";
   if (permission.exclusive_to) return role.permissions.includes(permission.key) ? "always" : "reserved";
   if (role.base_role === 5 && !permission.allow_guest) return "blocked";
