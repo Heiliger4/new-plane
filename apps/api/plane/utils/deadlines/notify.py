@@ -43,7 +43,7 @@ def _issue_data(case_or_change):
     }
 
 
-def send(workspace, receiver_ids, text, *, actor=None, subject_of=None, url=None, case=None):
+def send(workspace, receiver_ids, text, *, actor=None, subject_of=None, url=None, case=None, heading=None):
     """One deadline notification to each receiver, on every channel the workspace policy allows."""
     receiver_ids = sorted({str(user_id) for user_id in receiver_ids if user_id} - ({str(actor.pk)} if actor else set()))
     if not receiver_ids:
@@ -88,7 +88,10 @@ def send(workspace, receiver_ids, text, *, actor=None, subject_of=None, url=None
             if policy["email"].get(category, True):
                 send_deadline_email.delay(receiver_id, subject, text, url)
             if policy["telegram"].get(category, True):
-                send_deadline_telegram.delay(receiver_id, subject, url)
+                if heading:
+                    send_deadline_telegram.delay(receiver_id, subject, url, heading)
+                else:
+                    send_deadline_telegram.delay(receiver_id, subject, url)
         return len(receiver_ids)
     except Exception:  # noqa: BLE001 - never undo the decision that triggered it
         logger.exception("Deadline notification failed")

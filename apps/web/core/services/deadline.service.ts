@@ -172,6 +172,11 @@ export type TWorkItemDeadline = {
   /** times it was sent back for rework */
   sent_back?: number;
   stretches?: TWorkStretch[];
+  /** the state the viewer can send it back to (its last hand-over's) */
+  send_back_to?: { id: string; name: string } | null;
+  /** sent back: its start and due date wait for the team lead */
+  dates_needed?: boolean;
+  can_set_dates?: boolean;
 };
 
 export type TDeadlineStats = {

@@ -169,6 +169,33 @@ def _held_days(issue):
     return max(0, (timezone.localdate() - timezone.localtime(start).date()).days)
 
 
+def suggested_assignees(issue, team_ids, member_ids):
+    """
+    Who to start the window with: whoever had the work item before in these teamspaces (newest stretch first, e.g.
+    the developer it goes back to), else the teamspaces' leads, else the only person in them.
+    """
+    if not member_ids:
+        return []
+    for row in (
+        WorkStretch.objects.filter(issue_id=issue.pk)
+        .order_by("-created_at")
+        .values("assignee_ids", "previous_assignee_ids")
+    ):
+        for ids in (row["previous_assignee_ids"], row["assignee_ids"]):
+            people = sorted({str(user_id) for user_id in ids or []} & member_ids)
+            if people:
+                return people
+    leads = {
+        str(user_id)
+        for user_id in ProjectTeam.leads.through.objects.filter(projectteam_id__in=team_ids).values_list(
+            "user_id", flat=True
+        )
+    } & member_ids
+    if leads:
+        return sorted(leads)
+    return sorted(member_ids) if len(member_ids) == 1 else []
+
+
 def rework_suggestion(workspace_id):
     setting = setting_for(workspace_id)
     return add_working_days(timezone.now(), setting.rework_days).date()
@@ -241,9 +268,15 @@ def _refusal_body(issue, plan, error):
         "team_ids": plan["team_ids"],
         "member_ids": sorted(plan["member_ids"]) if plan["member_ids"] is not None else None,
         "needs_assignees": plan["needs_assignees"],
+        # who to start with (they can be changed)
+        "suggested_assignee_ids": (
+            suggested_assignees(issue, plan["team_ids"], plan["member_ids"]) if plan["needs_assignees"] else []
+        ),
         "suggested_due_date": plan["suggested_due_date"].isoformat() if plan["suggested_due_date"] else None,
         "previous_due_date": plan["previous_due_date"].isoformat() if plan["previous_due_date"] else None,
-        "needs_approval": plan["forced_approval"],
+        "needs_approval": plan["forced_approval"] and plan["kind"] != WorkStretchKind.SEND_BACK,
+        # sent back: no dates here (the people reworking it set them)
+        "needs_dates": plan["kind"] != WorkStretchKind.SEND_BACK,
     }
 
 
@@ -255,6 +288,19 @@ def check_move(user, issue, data):
     """
     plan = plan_move(user, issue, data)
     if plan is None:
+        # a move picked in the window that needs no new stretch: its due date is an ordinary change
+        handoff = data.get("handoff") if isinstance(data.get("handoff"), dict) else None
+        due = _as_date(handoff.get("due_date")) if handoff else None
+        if due and "target_date" not in data:
+            from plane.utils.permissions.work_items import work_item_update_denied
+
+            # like any due date change: it needs the teamspace's edit permission (the deadline lock follows)
+            denied = work_item_update_denied(
+                user, issue.workspace.slug, issue.project_id, {"target_date": due.isoformat()}, issue_id=issue.pk
+            )
+            if denied:
+                return denied, None
+            data["target_date"] = due.isoformat()
         return None, None
     key = identifier_of(issue)
     if plan["refusal"]:
@@ -280,6 +326,18 @@ def check_move(user, issue, data):
                 Response(_refusal_body(issue, plan, "Assignees must be in the state's teamspaces."), status=400),
                 None,
             )
+
+    if plan["kind"] == WorkStretchKind.SEND_BACK:
+        # sent back: whoever reworks it sets its start and due date (until then it can't change state)
+        data["start_date"] = None
+        data["target_date"] = None
+        plan.update(
+            applied_due_date=None,
+            requested_due_date=None,
+            note=str(handoff.get("note") or "").strip()[:2000],
+            assignee_ids=final,
+        )
+        return None, plan
 
     requested = _as_date(handoff.get("due_date"))
     if requested is None:
@@ -347,6 +405,19 @@ def record_move(user, issue, plan):
             "requested_by": user,
             "kind": kind_label,
         }
+        if plan["kind"] == WorkStretchKind.SEND_BACK:
+            # no due date until the people reworking it set one (at their own rank: nobody's lock stays on it)
+            WorkItemDeadline.objects.create(
+                **common,
+                target_date=None,
+                previous_date=previous_due,
+                status=DeadlineChangeStatus.APPROVED,
+                decided_by=user,
+                decided_at=now,
+                level=roles.LEVEL_MEMBER,
+            )
+            transaction.on_commit(lambda: _tell_sent_back(user, issue, plan))
+            return
         # the due date in force from now (a new deadline: earlier holds no longer move it)
         WorkItemDeadline.objects.create(
             **common,
@@ -368,13 +439,127 @@ def record_move(user, issue, plan):
             )
 
 
-def assignee_limit_denied(issue, data):
+def date_setter_ids(issue, stretch=None):
+    """
+    Who sets the dates of work sent back: the leads of the teamspaces (in the state it went back to) its new
+    assignees are in, else the leads of that state's teamspaces.
+    """
+    stretch = stretch or WorkStretch.objects.filter(issue_id=issue.pk).order_by("-created_at").first()
+    if stretch is None or stretch.kind != WorkStretchKind.SEND_BACK:
+        return set()
+    state_teams = {str(team_id) for team_id in stretch.team_ids or []}
+    their_teams = set(_people_team_ids(issue.project_id, stretch.assignee_ids or [])) & state_teams
+    leads = {
+        str(user_id)
+        for user_id in ProjectTeam.leads.through.objects.filter(
+            projectteam_id__in=their_teams or state_teams
+        ).values_list("user_id", flat=True)
+    }
+    return leads
+
+
+SENT_BACK_HEADING = "↩️  <b>Sent back</b>"
+
+
+def _tell_sent_back(user, issue, plan):
+    from .notify import app_url, send
+
+    stretch = (
+        WorkStretch.objects.filter(issue_id=issue.pk)
+        .select_related("issue", "issue__project", "issue__state")
+        .order_by("-created_at")
+        .first()
+    )
+    key = identifier_of(issue)
+    url = app_url(f"{issue.workspace.slug}/browse/{key}/")
+    who = roles.display_name(user)
+    leads = date_setter_ids(issue, stretch)
+    send(
+        issue.workspace,
+        leads,
+        f"{who} sent {key} back: set its start and due date",
+        actor=user,
+        subject_of=stretch,
+        url=url,
+        heading=SENT_BACK_HEADING,
+    )
+    send(
+        issue.workspace,
+        set(plan["assignee_ids"]) - leads,
+        f"{who} sent {key} back to you; your team lead sets its dates",
+        actor=user,
+        subject_of=stretch,
+        url=url,
+        heading=SENT_BACK_HEADING,
+    )
+
+
+DATES_NEEDED = "It was sent back: its team lead sets the start and due date before its state changes."
+LEAD_SETS_DATES = "It was sent back: only its team lead sets the start and due date."
+DATE_FIELDS = ("start_date", "start_time", "target_date", "target_time")
+
+
+def awaiting_dates(issue):
+    """Sent back and its start or due date not set yet (by the people reworking it)."""
+    if issue.start_date and issue.target_date:
+        return False
+    last = WorkStretch.objects.filter(issue_id=issue.pk).order_by("-created_at").values_list("kind", flat=True).first()
+    return last == WorkStretchKind.SEND_BACK
+
+
+def dates_needed_denied(user, issue, data):
+    """
+    The refusal for changing the state of a work item sent back without its dates, or None. The update may set them
+    along with the move; admins still move it.
+    """
+    new_state = _new_state(data)
+    if new_state is None or new_state.pk == issue.state_id or not awaiting_dates(issue):
+        return None
+    start = _as_date(data["start_date"]) if "start_date" in data else issue.start_date
+    due = _as_date(data["target_date"]) if "target_date" in data else issue.target_date
+    if start and due:
+        return None
+    if is_admin(user.pk, issue.workspace_id, issue.project_id):
+        return None
+    return Response({"error": DATES_NEEDED, "code": "dates_needed"}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def can_set_dates(user, issue):
+    """Whether this person may set the dates of a work item sent back (its team lead, or an admin)."""
+    return str(user.pk) in date_setter_ids(issue) or is_admin(user.pk, issue.workspace_id, issue.project_id)
+
+
+def lead_dates_exempt(user, issue_id, data):
+    """
+    The update minus its dates when the team lead sets the dates of a work item sent back: theirs to set whatever
+    their teamspace's edit permission (it's checked on the rest of the update).
+    """
+    if not any(field in (data or {}) for field in DATE_FIELDS):
+        return data
+    from plane.db.models import Issue
+
+    issue = Issue.objects.filter(pk=issue_id).first()
+    if issue is None or not awaiting_dates(issue) or str(user.pk) not in date_setter_ids(issue):
+        return data
+    return {key: value for key, value in data.items() if key not in DATE_FIELDS}
+
+
+def dates_edit_denied(user, issue, data):
+    """The refusal for anyone but the team lead (or an admin) setting the dates of a work item sent back, or None."""
+    if not any(field in (data or {}) for field in DATE_FIELDS) or not awaiting_dates(issue):
+        return None
+    if can_set_dates(user, issue):
+        return None
+    return Response({"error": LEAD_SETS_DATES, "code": "lead_sets_dates"}, status=status.HTTP_403_FORBIDDEN)
+
+
+def assignee_limit_denied(issue, data, user=None):
     """
     The refusal for assigning someone outside the teamspaces of the state the work item is in (or moves to), or None.
     People already assigned stay (they may have left the teamspace since); only new picks are limited.
     """
     assignees = _requested_assignees(data)
-    if not assignees:
+    if not assignees or (user is not None and roles.is_super_admin(user.pk)):
         return None
     state = _new_state(data) or (issue.state if issue.state_id else None)
     member_ids = state_member_ids(state)
@@ -388,6 +573,29 @@ def assignee_limit_denied(issue, data):
         {"error": f"In {state.name}, only people in its teamspaces can be assigned.", "code": "assignee_outside_state"},
         status=status.HTTP_400_BAD_REQUEST,
     )
+
+
+def send_back_target(user, issue):
+    """
+    Where this person can send the work item back to (the state its last hand-over came from), as {id, name}, or
+    None: nothing was handed over, it has moved on since, or they may not send it back.
+    """
+    if not issue.state_id:
+        return None
+    last = (
+        WorkStretch.objects.filter(issue_id=issue.pk)
+        .exclude(kind=WorkStretchKind.RESUME)
+        .select_related("from_state")
+        .order_by("-created_at")
+        .first()
+    )
+    state = last.from_state if last else None
+    if state is None or state.deleted_at is not None or state.pk == issue.state_id:
+        return None
+    plan = plan_move(user, issue, {"state_id": str(state.pk)})
+    if plan is None or plan["kind"] != WorkStretchKind.SEND_BACK or plan["refusal"]:
+        return None
+    return {"id": str(state.pk), "name": state.name}
 
 
 def stretch_summary(issue):

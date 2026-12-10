@@ -10,10 +10,14 @@ export type THandoffNeeds = {
   /** who may be assigned next; null: anyone */
   member_ids: string[] | null;
   needs_assignees: boolean;
+  /** who to start with: who had it before in these teamspaces, else their lead */
+  suggested_assignee_ids?: string[];
   suggested_due_date: string | null;
   previous_due_date: string | null;
   /** any date goes to Approvals */
   needs_approval: boolean;
+  /** false when sent back: the people reworking it set its dates */
+  needs_dates?: boolean;
   error?: string;
 };
 

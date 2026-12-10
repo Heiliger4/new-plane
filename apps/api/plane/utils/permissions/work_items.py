@@ -95,7 +95,8 @@ ALL_ALLOWED = {key: True for key in PERMISSION_KEYS}
 ALL_ALLOWED["fields"] = resolve_fields(ALL_ALLOWED)
 
 # What "moving" a work item may change: its state (a column on the board), its position and who it is assigned to
-MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids"}
+# "handoff" carries a move's new due date and note when it hands work to another teamspace (part of the move)
+MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids", "handoff"}
 # What a project admin may change in their project whatever their teamspace allows: the dates, estimate and priority
 PROJECT_ADMIN_FIELDS = {"start_date", "start_time", "target_date", "target_time", "estimate_point", "priority"}
 # Identity the board sends along with a move (dragging a card); read-only, so they change nothing
@@ -167,7 +168,12 @@ def legacy_flags(grid):
 
 
 def is_workspace_admin(user, workspace_id=None, workspace_slug=None):
-    members = WorkspaceMember.objects.filter(member=user, is_active=True, role=ADMIN)
+    from plane.utils.permissions.access import super_admin_ids
+
+    members = WorkspaceMember.objects.filter(member=user, is_active=True)
+    # the Super Admin counts as an admin in every workspace they belong to, whatever their role there
+    if getattr(user, "pk", None) not in super_admin_ids():
+        members = members.filter(role=ADMIN)
     if workspace_id:
         return members.filter(workspace_id=workspace_id).exists()
     return members.filter(workspace__slug=workspace_slug).exists()

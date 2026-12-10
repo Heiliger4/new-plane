@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
-import { AtSign, Briefcase } from "lucide-react";
+import { AtSign, Briefcase, Workflow } from "lucide-react";
+import useSWR from "swr";
 // plane imports
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import {
@@ -45,8 +46,12 @@ import {
   getSubscriberFilterConfig,
   getTargetDateFilterConfig,
   getUpdatedAtFilterConfig,
+  getWorkflowStepFilterConfig,
   isLoaderReady,
 } from "@plane/utils";
+// workflow
+import { workflowService, workflowSettingsKey } from "@/components/project-workflow/helpers";
+import { useWorkflowVisible } from "@/components/project-workflow/view-state";
 // store hooks
 import { useCycle } from "@/hooks/store/use-cycle";
 import { useLabel } from "@/hooks/store/use-label";
@@ -125,10 +130,7 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
     [moduleIds, getModuleById]
   );
   const projects = useMemo(
-    () =>
-      projectIds
-        ? (projectIds.map((projectId) => getProjectById(projectId)).filter((project) => project) as IProject[])
-        : [],
+    () => (projectIds ? (projectIds.map((id) => getProjectById(id)).filter((p) => p) as IProject[]) : []),
     [projectIds, getProjectById]
   );
   const areAllConfigsInitialized = useMemo(() => isLoaderReady(projectLoader), [projectLoader]);
@@ -141,16 +143,46 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
    */
   const isFilterEnabled = useCallback((key: TWorkItemFilterProperty) => filtersToShow.has(key), [filtersToShow]);
 
+  // workflow step filter config: the project's steps that group its states; they replace the state groups
+  const workflowVisible = useWorkflowVisible(workspaceSlug, projectId);
+  const wantsWorkflowSteps = isFilterEnabled("workflow_step_id") && workflowVisible && !!projectId;
+  const { data: workflowSettings } = useSWR(
+    wantsWorkflowSteps && projectId ? workflowSettingsKey(projectId) : null,
+    () => workflowService.settings(workspaceSlug, projectId as string),
+    { revalidateOnFocus: false }
+  );
+  const workflowSteps = useMemo(
+    () =>
+      (workflowSettings?.steps ?? [])
+        .filter((step) => (step.state_ids ?? []).length > 0)
+        .map((step) => ({ id: step.id, name: step.name })),
+    [workflowSettings]
+  );
+  const stepsReplaceStateGroups = wantsWorkflowSteps && workflowSteps.length > 0;
+  const workflowStepFilterConfig = useMemo(
+    () =>
+      getWorkflowStepFilterConfig<TWorkItemFilterProperty>("workflow_step_id")({
+        isEnabled: stepsReplaceStateGroups,
+        label: "State group",
+        filterIcon: Workflow,
+        getOptionIcon: () => <Workflow className="h-3 w-3 flex-shrink-0" />,
+        steps: workflowSteps,
+        ...operatorConfigs,
+      }),
+    [stepsReplaceStateGroups, workflowSteps, operatorConfigs]
+  );
+
   // state group filter config
   const stateGroupFilterConfig = useMemo(
     () =>
       getStateGroupFilterConfig<TWorkItemFilterProperty>("state_group")({
-        isEnabled: isFilterEnabled("state_group"),
+        // a project whose workflow steps group its states filters by those instead
+        isEnabled: isFilterEnabled("state_group") && !stepsReplaceStateGroups,
         filterIcon: StatePropertyIcon,
         getOptionIcon: (stateGroupKey) => <StateGroupIcon stateGroup={stateGroupKey} />,
         ...operatorConfigs,
       }),
-    [isFilterEnabled, operatorConfigs]
+    [isFilterEnabled, stepsReplaceStateGroups, operatorConfigs]
   );
 
   // state filter config
@@ -350,7 +382,7 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
         isEnabled: isFilterEnabled("project_id") && projects !== undefined,
         filterIcon: Briefcase,
         projects: projects,
-        getOptionIcon: (project) => <Logo logo={project.logo_props} size={12} />,
+        getOptionIcon: (option) => <Logo logo={option.logo_props} size={12} />,
         ...operatorConfigs,
       }),
     [isFilterEnabled, projects, operatorConfigs]
@@ -361,6 +393,7 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
     configs: [
       stateFilterConfig,
       stateGroupFilterConfig,
+      workflowStepFilterConfig,
       assigneeFilterConfig,
       priorityFilterConfig,
       projectFilterConfig,
@@ -382,6 +415,7 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
       label_id: labelFilterConfig,
       cycle_id: cycleFilterConfig,
       module_id: moduleFilterConfig,
+      workflow_step_id: workflowStepFilterConfig,
       assignee_id: assigneeFilterConfig,
       mention_id: mentionFilterConfig,
       created_by_id: createdByFilterConfig,

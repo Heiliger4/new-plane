@@ -9,7 +9,6 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from plane.db.models import (
-    DeadlineChangeStatus,
     GlobalTeam,
     GlobalTeamMember,
     Issue,
@@ -27,7 +26,6 @@ from plane.db.models import (
     WorkStretch,
 )
 from plane.utils.deadlines import history
-from plane.utils.deadlines.settings import add_working_days
 
 TODAY = timezone.localdate()
 
@@ -162,6 +160,17 @@ class TestHandOver:
         assert refused.status_code == 400
 
     @pytest.mark.django_db
+    def test_a_move_only_teamspace_can_still_hand_work_over(self, org):
+        # Dev may only move work items (state and assignees), not edit them: the hand-over is part of the move
+        GlobalTeam.objects.filter(name="Dev").update(can_create_work_items=False, can_move_work_items=True)
+        issue = item(org)
+        due = (TODAY + timedelta(days=3)).isoformat()
+        response = move(org, "dev", issue, "qa", assignee_ids=[str(org["qa"].id)], handoff={"due_date": due})
+        assert response.status_code in (200, 204), response.data
+        issue.refresh_from_db()
+        assert issue.state_id == org["state_qa"].id and issue.target_date.isoformat() == due
+
+    @pytest.mark.django_db
     def test_only_teamspaces_that_move_work_hand_it_over(self, org):
         issue = item(org, state="qa", assignee="qa")
         # QA's teamspace doesn't move work across; In progress isn't one it was with before
@@ -180,6 +189,16 @@ class TestHandOver:
         assert not WorkStretch.objects.exists()
 
     @pytest.mark.django_db
+    def test_a_state_picked_in_the_window_that_needs_no_hand_over_is_an_ordinary_move(self, org):
+        issue = item(org, state="todo")
+        due = (TODAY + timedelta(days=4)).isoformat()
+        response = move(org, "dev", issue, "progress", handoff={"due_date": due})
+        assert response.status_code in (200, 204), response.data
+        issue.refresh_from_db()
+        assert issue.state_id == org["state_progress"].id and issue.target_date.isoformat() == due
+        assert not WorkStretch.objects.filter(issue=issue).exists()
+
+    @pytest.mark.django_db
     def test_states_without_teamspaces_are_everyones(self, org):
         org["state_qa"].teams.clear()
         issue = item(org)
@@ -191,56 +210,52 @@ class TestSendBack:
     def handed_to_qa(self, org):
         issue = item(org)
         due = (TODAY + timedelta(days=2)).isoformat()
-        assert (
-            move(org, "dev", issue, "qa", assignee_ids=[str(org["qa"].id)], handoff={"due_date": due}).status_code
-            in (200, 204)
-        )
+        assert move(
+            org, "dev", issue, "qa", assignee_ids=[str(org["qa"].id)], handoff={"due_date": due}
+        ).status_code in (200, 204)
         issue.refresh_from_db()
         return issue
 
     @pytest.mark.django_db
-    def test_sending_back_suggests_the_rework_time(self, org):
+    def test_sending_back_clears_the_dates_and_tells_the_lead(self, org, django_capture_on_commit_callbacks):
+        org["dev_team"].leads.set([org["dev2"]])
         issue = self.handed_to_qa(org)
         refused = move(org, "qa", issue, "progress")
-        suggested = add_working_days(timezone.now(), 2).date()
-        assert refused.data["kind"] == "send_back" and refused.data["suggested_due_date"] == suggested.isoformat()
-        response = move(
-            org,
-            "qa",
-            issue,
-            "progress",
-            assignee_ids=[str(org["dev"].id)],
-            handoff={"due_date": suggested.isoformat(), "note": "Login fails"},
-        )
+        assert refused.data["kind"] == "send_back" and refused.data["needs_dates"] is False
+        with mock.patch("plane.utils.deadlines.notify.send") as send:
+            with django_capture_on_commit_callbacks(execute=True):
+                response = move(
+                    org, "qa", issue, "progress", assignee_ids=[str(org["dev"].id)], handoff={"note": "Login fails"}
+                )
         assert response.status_code in (200, 204), response.data
+        issue.refresh_from_db()
+        assert issue.target_date is None and issue.start_date is None
         stretch = WorkStretch.objects.filter(issue=issue).order_by("-created_at").first()
-        assert stretch.kind == "send_back" and stretch.note == "Login fails"
-        assert not WorkItemDeadline.objects.filter(issue=issue, status=DeadlineChangeStatus.PENDING).exists()
+        assert stretch.kind == "send_back" and stretch.note == "Login fails" and stretch.due_date is None
+        to_lead, to_developer = (call.args for call in send.call_args_list)
+        assert to_lead[1] == {str(org["dev2"].id)} and "set its start and due date" in to_lead[2]
+        assert to_developer[1] == {str(org["dev"].id)} and "team lead sets its dates" in to_developer[2]
 
     @pytest.mark.django_db
-    def test_a_later_rework_date_waits_for_approval(self, org):
+    def test_only_the_team_lead_sets_the_dates_before_it_moves_on(self, org):
+        org["dev_team"].leads.set([org["dev2"]])
+        # Dev may only move work items: the lead still sets the dates of work sent back
+        GlobalTeam.objects.filter(name="Dev").update(can_create_work_items=False, can_move_work_items=True)
         issue = self.handed_to_qa(org)
-        suggested = add_working_days(timezone.now(), 2).date()
-        later = suggested + timedelta(days=5)
-        response = move(
-            org, "qa", issue, "progress", assignee_ids=[str(org["dev"].id)], handoff={"due_date": later.isoformat()}
-        )
-        assert response.status_code in (200, 204), response.data
-        issue.refresh_from_db()
-        assert issue.target_date == suggested
-        pending = WorkItemDeadline.objects.get(issue=issue, status=DeadlineChangeStatus.PENDING)
-        assert pending.target_date == later and pending.kind == "rework"
-        # an ordinary date change later doesn't drop the request
-        history.record_deadline_change(issue.id, org["admin"].id, suggested, suggested + timedelta(days=1))
-        pending.refresh_from_db()
-        assert pending.status == DeadlineChangeStatus.PENDING
-        # approving it makes it the due date
-        assert history.decide_deadline_change(pending, org["admin"], True, "ok") is None
-        issue.refresh_from_db()
-        assert issue.target_date == later
+        move(org, "qa", issue, "progress", assignee_ids=[str(org["dev"].id)], handoff={})
+        # can't move on without dates
+        refused = move(org, "dev", issue, "todo")
+        assert refused.status_code == 400 and refused.data["code"] == "dates_needed"
+        url = f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{issue.id}/"
+        dates = {"start_date": TODAY.isoformat(), "target_date": (TODAY + timedelta(days=3)).isoformat()}
+        # the developer can't set them; their lead can
+        assert client_for(org["dev"]).patch(url, dates, format="json").status_code == 403
+        ok = client_for(org["dev2"]).patch(url, dates, format="json")
+        assert ok.status_code in (200, 204), ok.data
+        assert move(org, "dev", issue, "todo").status_code in (200, 204)
 
     @pytest.mark.django_db
-    def test_others_send_back_only_when_the_workspace_allows_and_always_with_approval(self, org):
+    def test_others_send_back_only_when_the_workspace_allows(self, org):
         issue = self.handed_to_qa(org)
         IssueAssignee.objects.create(
             issue=issue, assignee=org["dev2"], project=org["project"], workspace=org["project"].workspace
@@ -249,19 +264,28 @@ class TestSendBack:
         assert move(org, "dev2", issue, "progress").status_code == 403
         org["setting"].others_can_send_back = True
         org["setting"].save()
-        suggested = add_working_days(timezone.now(), 2).date()
-        refused = move(org, "dev2", issue, "progress")
-        assert refused.data["needs_approval"] is True
-        response = move(
-            org,
-            "dev2",
-            issue,
-            "progress",
-            assignee_ids=[str(org["dev"].id)],
-            handoff={"due_date": suggested.isoformat()},
-        )
+        response = move(org, "dev2", issue, "progress", assignee_ids=[str(org["dev"].id)], handoff={})
         assert response.status_code in (200, 204), response.data
-        assert WorkItemDeadline.objects.filter(issue=issue, status=DeadlineChangeStatus.PENDING).exists()
+
+    @pytest.mark.django_db
+    def test_the_window_suggests_who_had_it_before_else_the_lead(self, org):
+        issue = item(org)
+        # handing over to QA: nobody in QA had it, so QA's lead
+        assert move(org, "dev", issue, "qa").data["suggested_assignee_ids"] == [str(org["qa_lead"].id)]
+        issue = self.handed_to_qa(org)
+        # sending back: the developer who had it
+        assert move(org, "qa", issue, "progress").data["suggested_assignee_ids"] == [str(org["dev"].id)]
+
+    @pytest.mark.django_db
+    def test_the_send_back_button_shows_for_those_who_may_send_back(self, org):
+        from plane.utils.deadlines.handoff import send_back_target
+
+        issue = self.handed_to_qa(org)
+        issue = Issue.objects.select_related("state").get(pk=issue.pk)
+        assert send_back_target(org["qa"], issue) == {"id": str(org["state_progress"].id), "name": "In progress"}
+        # Dev's teamspace doesn't send work back (and the workspace doesn't let others)
+        assert send_back_target(org["dev2"], issue) is None
+        assert send_back_target(org["qa"], item(org)) is None
 
     @pytest.mark.django_db
     def test_the_qa_lead_may_adjust_the_date_on_the_first_day(self, org):

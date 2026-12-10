@@ -11,6 +11,7 @@ import { BaseGanttRoot } from "@/components/issues/issue-layouts/gantt";
 import { KanBanLayout } from "@/components/issues/issue-layouts/kanban/roots/project-root";
 import { ListLayout } from "@/components/issues/issue-layouts/list/roots/project-root";
 import { ProjectSpreadsheetLayout } from "@/components/issues/issue-layouts/spreadsheet/roots/project-root";
+import { useTeamBoardLabels } from "@/components/project-workflow/board-labels";
 import { ProjectLevelWorkItemFiltersHOC } from "@/components/work-item-filters/filters-hoc/project-level";
 import { WorkItemFiltersRow } from "@/components/work-item-filters/filters-row";
 // hooks
@@ -54,6 +55,8 @@ type Props = {
 export const TeamspaceWorkItemsLayoutRoot = observer(function TeamspaceWorkItemsLayoutRoot(props: Props) {
   const { workspaceSlug, projectId, teamspaceId, viewId, toolbarActions } = props;
   const { issues, issuesFilter } = useIssues(EIssuesStoreType.TEAM_PROJECT_WORK_ITEMS);
+  // the workflow's team labels name the state columns
+  useTeamBoardLabels(workspaceSlug, projectId, teamspaceId);
   const filterKey = getTeamspaceFilterKey(teamspaceId, viewId);
   const workItemFilters = issuesFilter?.getIssueFilters(filterKey);
   const activeLayout = workItemFilters?.displayFilters?.layout;

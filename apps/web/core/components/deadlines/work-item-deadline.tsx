@@ -34,6 +34,16 @@ export const useWorkItemStateLock = (workspaceSlug: string, projectId: string, i
   return !!data?.state_locked;
 };
 
+/** Sent back and its dates are this person's to set (its team lead): the date fields open whatever their teamspace. */
+export const useSetsSentBackDates = (workspaceSlug: string, projectId: string, issueId: string): boolean => {
+  const { data } = useSWR(
+    workspaceSlug && projectId && issueId ? workItemDeadlineKey(issueId) : null,
+    () => deadlineService.workItemDeadline(workspaceSlug, projectId, issueId),
+    { revalidateOnFocus: true, shouldRetryOnError: false }
+  );
+  return !!data?.dates_needed && !!data?.can_set_dates;
+};
+
 const STRETCH_LABEL: Record<TWorkStretch["kind"], string> = {
   handoff: "Handed over",
   send_back: "Sent back",
@@ -138,7 +148,14 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
     { revalidateOnFocus: true, shouldRetryOnError: false }
   );
   if (!data) return null;
-  if (!data.is_overdue && !data.can_request && data.cases.length === 0 && !data.locked_by && data.changes.length === 0)
+  if (
+    !data.is_overdue &&
+    !data.can_request &&
+    data.cases.length === 0 &&
+    !data.locked_by &&
+    data.changes.length === 0 &&
+    !data.dates_needed
+  )
     return null;
 
   const pendingDates = data.changes.filter((change) => change.status === "pending" && !!change.kind);
@@ -258,6 +275,17 @@ export const WorkItemDeadlinePanel = observer(function WorkItemDeadlinePanel(pro
           >
             Open
           </button>
+        </div>
+      )}
+      {/* sent back: whoever reworks it sets its dates before it can move on */}
+      {data.dates_needed && (
+        <div className="flex items-center gap-2 rounded-lg border border-warning-subtle bg-warning-subtle px-3 py-2 text-12 text-warning-primary">
+          <CalendarClock className="size-3.5 flex-shrink-0" />
+          <span className="font-medium">
+            {data.can_set_dates
+              ? "Sent back: set the start and due date"
+              : "Sent back: waiting for the team lead to set dates"}
+          </span>
         </div>
       )}
       {pendingDates.map((change) => (

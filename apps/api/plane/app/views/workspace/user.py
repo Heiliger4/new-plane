@@ -327,9 +327,11 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     created_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__created_by_id=user_id,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         ),
                     )
@@ -337,20 +339,30 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     assigned_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
-                        ),
+                        )
+                        # not work still in Intake
+                        & ~Q(project_issue__state__group="triage"),
                     )
                 )
                 .annotate(
                     completed_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__completed_at__isnull=False,
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         ),
                     )
@@ -358,14 +370,18 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     pending_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__state__group__in=[
                                 "backlog",
                                 "unstarted",
                                 "started",
                             ],
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         ),
                     )
@@ -373,13 +389,17 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     overdue_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__target_date__lt=timezone.now().date(),
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         )
-                        & ~Q(project_issue__state__group__in=["completed", "cancelled"]),
+                        & ~Q(project_issue__state__group__in=["completed", "cancelled", "triage"]),
                     )
                 )
                 .values(

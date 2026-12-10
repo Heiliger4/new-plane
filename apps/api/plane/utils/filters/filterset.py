@@ -140,6 +140,10 @@ class IssueFilterSet(BaseFilterSet):
     module_id = filters.UUIDFilter(method="filter_module_id")
     module_id__in = UUIDInFilter(method="filter_module_id_in", lookup_expr="in")
 
+    # the workflow step a work item's state belongs to (its stage: PRD, UI design, Build...)
+    workflow_step_id = filters.UUIDFilter(method="filter_workflow_step_id")
+    workflow_step_id__in = UUIDInFilter(method="filter_workflow_step_id_in", lookup_expr="in")
+
     mention_id = filters.UUIDFilter(method="filter_mention_id")
     mention_id__in = UUIDInFilter(method="filter_mention_id_in", lookup_expr="in")
 
@@ -249,6 +253,14 @@ class IssueFilterSet(BaseFilterSet):
             issue_module__module_id__in=value,
             issue_module__deleted_at__isnull=True,
         )
+
+    def filter_workflow_step_id(self, queryset, name, value):
+        """Filter by workflow step: work items in one of the step's states"""
+        return Q(state__workflow_steps__id=value, state__workflow_steps__deleted_at__isnull=True)
+
+    def filter_workflow_step_id_in(self, queryset, name, value):
+        """Filter by workflow steps (in): work items in one of their states"""
+        return Q(state__workflow_steps__id__in=value, state__workflow_steps__deleted_at__isnull=True)
 
     def filter_mention_id(self, queryset, name, value):
         """Filter by mention ID, excluding soft deleted users"""

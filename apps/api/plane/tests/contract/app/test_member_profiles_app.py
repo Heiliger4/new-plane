@@ -137,6 +137,27 @@ class TestWhatAColleaguesProfileShows:
         stranger = User.objects.create(email="s@elsewhere.test", username="s_elsewhere")
         assert team["admin"].get(f"{team['base']}/user-profile/{stranger.id}/").status_code == 404
 
+    @pytest.mark.django_db
+    def test_project_cards_count_only_their_current_work(self, team):
+        """A project card's overdue and assigned numbers match the work the person has now."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        dawit, project, state = team["dawit"], team["project"], team["secret"].state
+        late = timezone.localdate() - timedelta(days=2)
+        Issue.objects.filter(pk__in=[team["secret"].pk, team["shared"].pk]).update(target_date=late)
+        # moved off dawit, deleted, and still in Intake: none of them are his overdue work
+        moved = item(project, state, "Handed to someone else", dawit, dawit)
+        IssueAssignee.objects.filter(issue=moved, assignee=dawit).delete()
+        gone = item(project, state, "Deleted", dawit, dawit)
+        intake = State.objects.create(name="Intake", project=project, workspace=project.workspace, group="triage")
+        triaged = item(project, intake, "Still in intake", dawit, dawit)
+        Issue.objects.filter(pk__in=[moved.pk, gone.pk, triaged.pk]).update(target_date=late)
+        gone.delete()
+        card = team["admin"].get(f"{team['base']}/user-profile/{dawit.id}/").data["project_data"][0]
+        assert card["overdue_issues"] == 2 and card["assigned_issues"] == 2
+
 
 @pytest.mark.contract
 class TestMyWorkspaceExtras:

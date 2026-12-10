@@ -95,8 +95,8 @@ def member_permissions(user, workspace_slug=None, workspace_id=None):
     member = WorkspaceMember.objects.filter(member=user, is_active=True, **lookup).select_related("custom_role").first()
     if member is None:
         return set()
-    # a Super Admin who administers the workspace holds every permission, the C-Suite's assistant included
-    if member.role == ADMIN and member.member_id in super_admin_ids():
+    # the Super Admin holds every permission in every workspace they belong to, whatever their role there
+    if member.member_id in super_admin_ids():
         return set(PERMISSION_REGISTRY)
     return role_permissions(effective_role(member))
 
@@ -115,6 +115,5 @@ def users_with_permission(workspace_id, permission_key):
     return {
         member.member_id
         for member in members
-        if (member.role == ADMIN and member.member_id in super_admins)
-        or permission_key in role_permissions(effective_role(member, roles_by_key))
+        if member.member_id in super_admins or permission_key in role_permissions(effective_role(member, roles_by_key))
     }

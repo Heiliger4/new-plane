@@ -72,7 +72,7 @@ class TestCEORole:
         assert not has_permission(admin, ASSISTANT_USE, workspace_id=workspace.id)
 
     @pytest.mark.django_db
-    def test_a_super_admin_who_administers_the_workspace_holds_every_permission(self, workspace):
+    def test_the_super_admin_holds_every_permission_whatever_their_role(self, workspace):
         from django.utils import timezone
 
         from plane.license.models import Instance, InstanceAdmin
@@ -90,9 +90,9 @@ class TestCEORole:
         assert has_permission(super_admin, ASSISTANT_USE, workspace_id=workspace.id)
         assert super_admin.id in users_with_permission(workspace.id, ASSISTANT_USE)
 
-        # only in workspaces they administer: as a member somewhere they have that role's permissions
+        # as a member somewhere too: the Super Admin may do everything
         WorkspaceMember.objects.filter(workspace=workspace, member=super_admin).update(role=15)
-        assert not has_permission(super_admin, ASSISTANT_USE, workspace_id=workspace.id)
+        assert has_permission(super_admin, ASSISTANT_USE, workspace_id=workspace.id)
         # and an ordinary admin still doesn't get the C-Suite's assistant
         admin = make_member(workspace, "admin", role=20)
         assert not has_permission(admin, ASSISTANT_USE, workspace_id=workspace.id)

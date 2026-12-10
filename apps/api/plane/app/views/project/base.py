@@ -188,6 +188,7 @@ class ProjectViewSet(BaseViewSet):
             "inbox_view",
             "teamspace_view",
             "release_view",
+            "workflow_view",
             "state_group_order",
             "guest_view_all_features",
             "project_lead",

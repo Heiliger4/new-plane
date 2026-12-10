@@ -71,11 +71,11 @@ def send_deadline_email(self, receiver_id, subject, text, url):
 
 
 @shared_task(bind=True, max_retries=3)
-def send_deadline_telegram(self, receiver_id, text, url):
+def send_deadline_telegram(self, receiver_id, text, url, heading="⏰  <b>Missed deadline</b>"):
     chat_id = connected_chat_id(str(receiver_id))
     if chat_id is None:
         return "not-connected"
-    lines = ["⏰  <b>Missed deadline</b>", RULE, html.escape(text)]
+    lines = [heading, RULE, html.escape(text)]
     markup = None
     if linkable(url):
         markup = {"inline_keyboard": [[{"text": "Open in Eaglelion  ↗", "url": url}]]}

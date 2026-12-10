@@ -118,14 +118,14 @@ COMPLETION_REFUSAL = (
 )
 
 
-def completion_denied(issue, new_state_id):
+def completion_denied(issue, new_state_id, user=None):
     """
     Why the work item can't move to this state, or None: a late work item whose delay case is still open (waiting
     for the developer's justification or for approval) can't be completed until the case is decided.
     """
     from plane.db.models import OPEN_CASE_STATUSES, DelayCase, State
 
-    if issue is None or not new_state_id:
+    if issue is None or not new_state_id or (user is not None and roles.is_super_admin(user.pk)):
         return None
     group = State.all_state_objects.filter(pk=new_state_id).values_list("group", flat=True).first()
     if group != "completed":
@@ -184,10 +184,10 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
     latest = (
         WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.APPROVED)
         .order_by("-created_at")
-        .values_list("target_date", flat=True)
+        .values("target_date")
         .first()
     )
-    if latest is not None and new is not None and latest == new:
+    if latest is not None and latest["target_date"] == new:
         # already recorded where it was set (a hand-over, a send-back, an approval)
         return None
     actor = User.objects.filter(pk=actor_id).first() if actor_id else None

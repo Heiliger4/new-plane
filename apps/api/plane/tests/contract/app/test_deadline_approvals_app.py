@@ -202,6 +202,61 @@ class TestNoCompletionWhileWaiting:
         assert issue.state_id == done.id
 
 
+def make_super_admin(user):
+    from plane.license.models import Instance, InstanceAdmin
+
+    instance = Instance.objects.first() or Instance.objects.create(
+        instance_name="Test",
+        instance_id=uuid4().hex,
+        current_version="1.0.0",
+        last_checked_at=timezone.now(),
+        is_setup_done=True,
+    )
+    InstanceAdmin.objects.create(instance=instance, user=user, role=20)
+    return user
+
+
+@pytest.mark.contract
+class TestSuperAdmin:
+    """The Super Admin may do everything and decide anything, whatever their role in the workspace."""
+
+    @pytest.mark.django_db
+    def test_decides_any_step_and_completes_a_late_item(self, org):
+        boss = make_super_admin(person(org["project"].workspace, "superadmin", role=15))
+        ProjectMember.objects.create(project=org["project"], member=boss, role=15)
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        assert case.status == "pending_lead"
+        assert cases.decide(case, boss, "approve", "Approved by the Super Admin") is None
+        # a late item with its case open: the Super Admin still completes it
+        other = open_case(org, name="Another late one")
+        project = org["project"]
+        done = State.objects.create(name="Done", project=project, workspace=project.workspace, group="completed")
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/{other.issue_id}/"
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            response = client_for(boss).patch(url, {"state_id": str(done.id)}, format="json")
+        assert response.status_code == 204, response.data
+
+    @pytest.mark.django_db
+    def test_every_permission_and_every_project_action(self, org):
+        from plane.utils.permissions.access import has_permission
+        from plane.utils.permissions.registry import PERMISSION_REGISTRY
+
+        workspace = org["project"].workspace
+        boss = make_super_admin(person(workspace, "superadmin", role=15))
+        ProjectMember.objects.create(project=org["project"], member=boss, role=5)
+        assert all(has_permission(boss, key, workspace_id=workspace.id) for key in PERMISSION_REGISTRY)
+        # a project-admin action, though they're only a guest in the project
+        url = f"/api/workspaces/{workspace.slug}/projects/{org['project'].id}/states/"
+        response = client_for(boss).post(url, {"name": "Review", "group": "started", "color": "#000000"}, format="json")
+        assert response.status_code == 200 or response.status_code == 201, response.data
+        # the same member without the Super Admin is refused
+        plain = person(workspace, "plain", role=15)
+        ProjectMember.objects.create(project=org["project"], member=plain, role=5)
+        assert client_for(plain).post(url, {"name": "Other", "group": "started"}, format="json").status_code == 403
+
+
 @pytest.mark.contract
 class TestStateLockedWhileLate:
     """Like its due date, a late work item's state is locked below director until Approvals decides its delay."""
@@ -372,8 +427,12 @@ class TestApprovalChain:
         assert "can't decide" in cases.decide(case, org["cto"], "approve", "Skipping ahead")
         assert "can't decide" in cases.decide(case, org["outsider"], "approve", "Me too")
         assert "comment is required" in cases.decide(case, org["lead"], "approve", " ")
-        # a workspace admin can act at any step
-        assert cases.decide(case, org["admin"], "approve", "Admin approves") is None
+        # a workspace admin outside the chain can't act; the Super Admin can, and their approval is final
+        assert "can't decide" in cases.decide(case, org["admin"], "approve", "Admin approves")
+        boss = make_super_admin(person(org["project"].workspace, "superadmin", role=20))
+        assert cases.decide(case, boss, "approve", "Super Admin approves") is None
+        case.refresh_from_db()
+        assert case.status == "approved"
 
     @pytest.mark.django_db
     def test_a_missing_lead_is_skipped(self, org):
@@ -385,7 +444,7 @@ class TestApprovalChain:
         assert DelayDecision.objects.filter(case=case, step="team_lead", decision="skipped").exists()
 
     @pytest.mark.django_db
-    def test_nobody_in_the_chain_goes_to_admins(self, org):
+    def test_nobody_in_the_chain_goes_to_the_owner(self, org):
         org["team"].leads.clear()
         org["team"].directors.clear()
         org["project"].ctos.clear()
@@ -393,6 +452,83 @@ class TestApprovalChain:
         cases.submit(case, org["developer"], "Reason", "other", FUTURE)
         case.refresh_from_db()
         assert case.status == "pending_admin" and str(org["admin"].id) in case.current_approver_ids
+        assert cases.decide(case, org["admin"], "approve", "OK") is None
+        case.refresh_from_db()
+        assert case.status == "approved"
+
+    @pytest.mark.django_db
+    def test_a_teamspace_without_a_director_skips_to_the_cto_not_every_workspace_director(
+        self, org, no_background_tasks
+    ):
+        from plane.utils.permissions.access import ensure_roles
+
+        workspace = org["project"].workspace
+        director_role = {role.key: role for role in ensure_roles(workspace.id)}["director"]
+        ws_directors = [person(workspace, f"wsdirector{n}", role=20) for n in range(3)]
+        WorkspaceMember.objects.filter(member__in=ws_directors).update(custom_role=director_role)
+        org["team"].directors.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine")
+        case.refresh_from_db()
+        assert case.status == "pending_cto" and case.current_approver_ids == [str(org["cto"].id)]
+        assert DelayDecision.objects.filter(case=case, step="director", decision="skipped").exists()
+        # and a late lead step tells the CTO, not the workspace's Directors
+        late = open_case(org, name="Another")
+        cases.submit(late, org["developer"], "Reason", "other", FUTURE)
+        DelayCase.objects.filter(pk=late.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        no_background_tasks.reset_mock()
+        check_workspace(org["setting"])
+        told = {str(call.args[0]) for call in no_background_tasks.call_args_list}
+        assert str(org["cto"].id) in told and not told & {str(user.id) for user in ws_directors}
+
+    @pytest.mark.django_db
+    def test_with_no_director_or_cto_the_workspace_directors_decide_then_the_owner(self, org):
+        from plane.utils.permissions.access import ensure_roles
+
+        workspace = org["project"].workspace
+        named = {role.key: role for role in ensure_roles(workspace.id)}
+        # every admin-level member holds a named role, the owner included
+        WorkspaceMember.objects.filter(workspace=workspace, member=org["admin"]).update(custom_role=named["ceo"])
+        ws_director = person(workspace, "wsdirector", role=20)
+        WorkspaceMember.objects.filter(member=ws_director).update(custom_role=named["director"])
+        org["team"].leads.clear()
+        org["team"].directors.clear()
+        org["project"].ctos.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        # the workspace's Directors give the final approval, not the C-Suite or the Admins
+        assert case.status == "pending_director" and case.current_approver_ids == [str(ws_director.id)]
+        # with no Director either, the owner (no Super Admin here) decides
+        WorkspaceMember.objects.filter(member=ws_director).update(custom_role=None, role=15)
+        other = open_case(org, name="Another one")
+        cases.submit(other, org["developer"], "Reason", "other", FUTURE)
+        other.refresh_from_db()
+        assert other.status == "pending_admin" and other.current_approver_ids == [str(org["admin"].id)]
+
+    @pytest.mark.django_db
+    def test_the_lead_changes_the_date_and_the_director_gives_the_final_approval(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Blocked by the bank's API", "blocked", FUTURE)
+        lead_date = (timezone.localdate() + timedelta(days=5)).isoformat()
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Sooner", date=lead_date) is None
+        case.refresh_from_db()
+        assert case.status == "pending_director" and str(case.requested_date) == lead_date
+        assert cases.decide(case, org["director"], "approve", "Agreed") is None
+        case.refresh_from_db()
+        assert case.status == "approved" and str(case.issue.target_date) == lead_date
+
+    @pytest.mark.django_db
+    def test_with_no_director_or_cto_the_final_approval_is_not_the_leads(self, org):
+        org["team"].directors.clear()
+        org["project"].ctos.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine") is None
+        case.refresh_from_db()
+        # the lead's approval is never the last one: with no Director in the workspace, the owner decides
+        assert case.status == "pending_admin" and case.current_approver_ids == [str(org["admin"].id)]
         assert cases.decide(case, org["admin"], "approve", "OK") is None
         case.refresh_from_db()
         assert case.status == "approved"

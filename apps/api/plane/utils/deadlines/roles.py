@@ -1,7 +1,8 @@
 """
 Who approves a developer's delay case, step by step: the leads of their teamspace(s) in the work item's project, then
-those teamspaces' directors (the workspace's Directors when the teamspace has none), then the project's CTOs. Nobody
-approves their own case. Workspace admins can always act, and decide when nobody holds a role in the chain.
+those teamspaces' directors, then the project's CTOs; a step nobody holds is skipped (never handed to everyone with the
+role). Nobody approves their own case. Workspace admins can always act, and decide when nobody holds a role in the
+chain.
 """
 
 # Module imports
@@ -42,6 +43,21 @@ def admin_ids(workspace_id):
     )
 
 
+def final_fallback_ids(workspace_id):
+    """
+    Who gives the final approval when nobody holds a director or CTO role for a case: the instance's Super Admins in
+    this workspace, else its owner. Admins and Managers never do.
+    """
+    from plane.db.models import Workspace
+    from plane.utils.permissions.access import super_admin_ids
+
+    supers = _active(workspace_id, super_admin_ids())
+    if supers:
+        return supers
+    owner_id = Workspace.objects.filter(pk=workspace_id).values_list("owner_id", flat=True).first()
+    return _active(workspace_id, [owner_id])
+
+
 def admin_role_ids(workspace_id):
     """
     The workspace's Admins: members with the Admin role itself, not the roles built on it (Director, C-Suite or a
@@ -54,14 +70,27 @@ def admin_role_ids(workspace_id):
         .filter(models_q(custom_role__isnull=True) | models_q(custom_role__key="admin"))
         .values_list("member_id", flat=True),
     )
-    # a workspace where every admin-level member has a named role: they all stand in, so a case never goes to nobody
-    return admins or admin_ids(workspace_id)
+    if admins:
+        return admins
+    # no member has the Admin role itself: the workspace's owner, never every admin-level member (Directors, C-Suite...)
+    from plane.db.models import Workspace
+
+    owner_id = Workspace.objects.filter(pk=workspace_id).values_list("owner_id", flat=True).first()
+    return _active(workspace_id, [owner_id])
+
+
+def is_super_admin(user_id):
+    """The instance's Super Admin: every privilege, every decision, in every workspace they belong to."""
+    from plane.utils.permissions.access import super_admin_ids
+
+    return bool(user_id) and str(user_id) in {str(admin_id) for admin_id in super_admin_ids()}
 
 
 def is_workspace_admin(workspace_id, user_id):
-    return WorkspaceMember.objects.filter(
-        workspace_id=workspace_id, member_id=user_id, role=ADMIN, is_active=True
-    ).exists()
+    members = WorkspaceMember.objects.filter(workspace_id=workspace_id, member_id=user_id, is_active=True)
+    if is_super_admin(user_id):
+        return members.exists()
+    return members.filter(role=ADMIN).exists()
 
 
 def developer_teams(project_id, developer_id):
@@ -78,11 +107,12 @@ def chain_holders(workspace_id, project_id, developer_id):
     """{step: [user ids]} for the case's approval chain, without the developer."""
     teams = list(developer_teams(project_id, developer_id)) if project_id and developer_id else []
     leads = User.objects.filter(leading_project_teams__in=teams).values_list("id", flat=True)
+    # the teamspace's own directors; without one the project's CTO gives the final approval, and without a CTO either
+    # the workspace's Directors do
     directors = list(User.objects.filter(directing_project_teams__in=teams).values_list("id", flat=True))
-    if not directors:
-        # a teamspace without directors (or no teamspace): the workspace's Directors oversee it
+    ctos = list(Project.objects.filter(pk=project_id).values_list("ctos", flat=True)) if project_id else []
+    if not directors and not _active(workspace_id, [cto for cto in ctos if cto]):
         directors = list(director_ids(workspace_id))
-    ctos = Project.objects.filter(pk=project_id).values_list("ctos", flat=True) if project_id else []
     holders = {
         "team_lead": _active(workspace_id, leads),
         "director": _active(workspace_id, directors),

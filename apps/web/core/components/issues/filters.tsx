@@ -1,13 +1,15 @@
 import { useCallback, useState } from "react";
 import { observer } from "mobx-react";
-import { ChartNoAxesColumn, SlidersHorizontal } from "lucide-react";
+import { ChartNoAxesColumn, SlidersHorizontal, Workflow } from "lucide-react";
 // plane imports
 import { EIssueFilterType, ISSUE_STORE_TO_FILTERS_MAP } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane/types";
 import { EIssueLayoutTypes, EIssuesStoreType } from "@plane/types";
+import { cn } from "@plane/utils";
 // hooks
+import { isWorkflowLayout, setWorkflowLayout, useWorkflowVisible } from "@/components/project-workflow/view-state";
 import { useIssues } from "@/hooks/store/use-issues";
 // plane web imports
 import type { TProject } from "@plane/types";
@@ -53,12 +55,17 @@ export const HeaderFilters = observer(function HeaderFilters(props: Props) {
     issuesFilter: { issueFilters, updateFilters },
   } = useIssues(storeType);
   // derived values
-  const activeLayout = issueFilters?.displayFilters?.layout;
+  // the Workflow layout replaces the others while it is on (project work items only)
+  const workflowVisible = useWorkflowVisible(workspaceSlug, projectId);
+  const canWorkflow = storeType === EIssuesStoreType.PROJECT && workflowVisible;
+  const workflowOn = canWorkflow && isWorkflowLayout(projectId);
+  const activeLayout = workflowOn ? undefined : issueFilters?.displayFilters?.layout;
   const layoutDisplayFiltersOptions = ISSUE_STORE_TO_FILTERS_MAP[storeType]?.layoutOptions[activeLayout];
 
   const handleLayoutChange = useCallback(
     (layout: EIssueLayoutTypes) => {
       if (!workspaceSlug || !projectId) return;
+      setWorkflowLayout(projectId, false);
       updateFilters(workspaceSlug, projectId, EIssueFilterType.DISPLAY_FILTERS, { layout: layout });
     },
     [workspaceSlug, projectId, updateFilters]
@@ -88,12 +95,27 @@ export const HeaderFilters = observer(function HeaderFilters(props: Props) {
         projectDetails={currentProjectDetails ?? undefined}
         isEpic={storeType === EIssuesStoreType.EPIC}
       />
-      <div className="hidden @4xl:flex">
+      <div className="hidden items-center gap-1 @4xl:flex">
         <LayoutSelection
           layouts={LAYOUTS}
           onChange={(layout) => handleLayoutChange(layout)}
           selectedLayout={activeLayout}
         />
+        {canWorkflow && (
+          <button
+            type="button"
+            aria-pressed={workflowOn}
+            title="Workflow: features by step"
+            onClick={() => setWorkflowLayout(projectId, !workflowOn)}
+            className={cn(
+              "flex h-7 items-center gap-1.5 rounded-md px-2 text-12 font-medium transition-colors",
+              workflowOn ? "bg-accent-primary text-on-color" : "bg-layer-3 text-secondary hover:text-primary"
+            )}
+          >
+            <Workflow className="size-3.5" />
+            Workflow
+          </button>
+        )}
       </div>
       <div className="flex @4xl:hidden">
         <MobileLayoutSelection

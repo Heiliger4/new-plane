@@ -3,8 +3,10 @@ import { Paperclip } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { LinkIcon, ViewsIcon, RelationPropertyIcon } from "@plane/propel/icons";
 // plane imports
+import { EIssueServiceType } from "@plane/types";
 import type { TIssueServiceType, TWorkItemWidgets } from "@plane/types";
 // local imports
+import { SendBackActionButton } from "@/components/deadlines/send-back-button";
 import { IssueAttachmentActionButton } from "./attachments";
 import { IssueLinksActionButton } from "./links";
 import { RelationActionButton } from "./relations";
@@ -83,6 +85,9 @@ export function IssueDetailWidgetActionButtons(props: Props) {
           disabled={disabled}
           issueServiceType={issueServiceType}
         />
+      )}
+      {issueServiceType !== EIssueServiceType.EPICS && (
+        <SendBackActionButton workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
       )}
     </div>
   );

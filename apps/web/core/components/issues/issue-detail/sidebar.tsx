@@ -25,7 +25,7 @@ import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { useStateMemberIds } from "@/components/project-states/use-state-member-ids";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
-import { useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
+import { useSetsSentBackDates, useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 // hooks
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
@@ -87,8 +87,12 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   // project admins set dates, the estimate and the priority whatever their teamspace allows
   // late and its delay not decided yet: the state is locked (below director)
   const stateLocked = useWorkItemStateLock(workspaceSlug, projectId, issueId);
+  // sent back: its team lead sets the dates whatever their teamspace allows
+  const setsDates = useSetsSentBackDates(workspaceSlug, projectId, issueId);
   const canChange = (property: TWorkItemProperty) =>
-    !!isEditable && canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin);
+    !!isEditable &&
+    ((setsDates && (property === "start_date" || property === "target_date")) ||
+      canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin));
   const { getStateById } = useProjectState();
   // not Done while its sub-work items are open
   const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));

@@ -26,7 +26,18 @@ export const StateDelete = observer(function StateDelete(props: TStateDelete) {
   const [isDeleteModal, setIsDeleteModal] = useState(false);
   const [isDelete, setIsDelete] = useState(false);
   // derived values
-  const isDeleteDisabled = state.default ? true : totalStates === 1 ? true : false;
+  const isDeleteDisabled = !!state.default || totalStates === 1;
+  const disabledReason = state.default
+    ? `"${state.name}" is the default state. Mark another state as default first.`
+    : `"${state.name}" is the only state in its group. A group can't be empty.`;
+
+  const handleClick = () => {
+    if (isDeleteDisabled) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "Can't delete this state", message: disabledReason });
+      return;
+    }
+    setIsDeleteModal(true);
+  };
 
   const handleDeleteState = async () => {
     if (isDeleteDisabled) return;
@@ -37,13 +48,16 @@ export const StateDelete = observer(function StateDelete(props: TStateDelete) {
       await deleteStateCallback(state.id);
       setIsDelete(false);
     } catch (error) {
-      const errorStatus = error as { status: number; data: { error: string } };
-      if (errorStatus.status === 400) {
+      const errorStatus = error as { status?: number; error?: string; data?: { error?: string } };
+      const reason = errorStatus?.data?.error ?? errorStatus?.error;
+      if (errorStatus?.status === 400 || reason) {
         setToast({
           type: TOAST_TYPE.ERROR,
-          title: "Error!",
+          title: "Can't delete this state",
           message:
-            "This state contains some work items within it, please move them to some other state to delete this state.",
+            reason === "The state is not empty, only empty states can be deleted" || !reason
+              ? `"${state.name}" still has work items. Move them to another state first.`
+              : reason,
         });
       } else {
         setToast({
@@ -53,6 +67,7 @@ export const StateDelete = observer(function StateDelete(props: TStateDelete) {
         });
       }
       setIsDelete(false);
+      setIsDeleteModal(false);
     }
   };
 
@@ -78,8 +93,7 @@ export const StateDelete = observer(function StateDelete(props: TStateDelete) {
           "flex h-5 w-5 flex-shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-sm transition-colors focus:outline-none",
           isDeleteDisabled ? "bg-surface-2 text-secondary" : "text-danger-primary hover:bg-layer-1"
         )}
-        disabled={isDeleteDisabled}
-        onClick={() => setIsDeleteModal(true)}
+        onClick={handleClick}
       >
         <Tooltip
           tooltipContent={

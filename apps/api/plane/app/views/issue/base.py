@@ -649,7 +649,13 @@ class IssueViewSet(BaseViewSet):
         queryset = self.apply_annotations(queryset)
 
         skip_activity = request.data.pop("skip_activity", False)
-        denied = work_item_update_denied(request.user, slug, project_id, request.data, issue_id=pk)
+        from plane.utils.deadlines.handoff import lead_dates_exempt
+
+        # a team lead setting the dates of work sent back: theirs to set, whatever their teamspace's edit permission
+        rest = lead_dates_exempt(request.user, pk, request.data)
+        denied = (rest or rest is request.data) and work_item_update_denied(
+            request.user, slug, project_id, rest, issue_id=pk
+        )
         if denied:
             return denied
         from plane.utils.deadlines import handoff as stretches
@@ -661,7 +667,7 @@ class IssueViewSet(BaseViewSet):
             from plane.utils.deadlines.history import completion_denied, state_change_denied
 
             refusal = state_change_denied(request.user, moved_issue, request.data.get("state_id")) or completion_denied(
-                moved_issue, request.data.get("state_id")
+                moved_issue, request.data.get("state_id"), request.user
             )
             if refusal:
                 return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
@@ -672,7 +678,19 @@ class IssueViewSet(BaseViewSet):
             refusal, handoff_plan = stretches.check_move(request.user, moved_issue, request.data)
             if refusal:
                 return refusal
-            refusal = stretches.assignee_limit_denied(moved_issue, request.data)
+            refusal = stretches.assignee_limit_denied(moved_issue, request.data, request.user)
+            if refusal:
+                return refusal
+            # sent back without dates: the people reworking it set them before it moves on
+            refusal = (
+                stretches.dates_needed_denied(request.user, moved_issue, request.data) if handoff_plan is None else None
+            )
+            if refusal:
+                return refusal
+            # and only its team lead (or an admin) sets those dates
+            refusal = (
+                stretches.dates_edit_denied(request.user, moved_issue, request.data) if handoff_plan is None else None
+            )
             if refusal:
                 return refusal
         request.data.pop("handoff", None)

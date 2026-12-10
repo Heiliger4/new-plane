@@ -27,7 +27,7 @@ from plane.db.models import (
 )
 from plane.utils.deadlines import access, cases, export, history, roles
 from plane.utils.deadlines.metrics import deadline_metrics, organization_overview
-from plane.utils.deadlines.handoff import stretch_summary
+from plane.utils.deadlines.handoff import awaiting_dates, can_set_dates, send_back_target, stretch_summary
 from plane.utils.deadlines.on_hold import deadline_after_holds, is_on_hold
 from plane.utils.deadlines.serialize import CATEGORY_OPTIONS, serialize_case
 from plane.utils.deadlines.settings import setting_for
@@ -321,6 +321,11 @@ class WorkItemDeadlineEndpoint(BaseAPIView):
                 "cases": [serialize_case(case, request.user, with_history=True) for case in visible],
                 # its hand-overs, send-backs and resumes, and how many times it was sent back
                 **stretch_summary(issue),
+                # the state the viewer can send it back to (its last hand-over's), for the Send back button
+                "send_back_to": send_back_target(request.user, issue),
+                # sent back: its start and due date wait for the people reworking it
+                "dates_needed": awaiting_dates(issue),
+                "can_set_dates": awaiting_dates(issue) and can_set_dates(request.user, issue),
                 # the item's open case anyone may look at (to open it from the overdue banner)
                 "open_case_id": next(
                     (

@@ -114,7 +114,6 @@ def _advance(case, after_step, now, setting, actor=None, acting_as=None):
         _apply_requested_date(case, actor, now, roles.STEP_LEVELS.get(acting_as or after_step, roles.LEVEL_LEAD))
         return
     start = _index_after(after_step)
-    someone_in_chain = any(holders[step] for step in roles.CHAIN)
     for step in roles.CHAIN[start:]:
         ids = holders[step]
         if not ids:
@@ -138,10 +137,11 @@ def _advance(case, after_step, now, setting, actor=None, acting_as=None):
             continue
         _enter_step(case, step, ids, now, setting)
         return
-    if not someone_in_chain and after_step in ("developer", None):
-        # nobody holds a role in the chain: workspace admins decide
-        admins = [user_id for user_id in roles.admin_role_ids(case.workspace_id) if user_id != str(case.developer_id)]
-        _enter_step(case, "admin", admins, now, setting)
+    # nobody holds a director or CTO role for it: the Super Admin gives the final approval (a team lead's approval is
+    # never the last one)
+    finals = [user_id for user_id in roles.final_fallback_ids(case.workspace_id) if user_id != str(case.developer_id)]
+    if finals and not (actor is not None and str(actor.pk) in finals):
+        _enter_step(case, "admin", finals, now, setting)
         return
     _close(case, DelayCaseStatus.APPROVED, now)
     _apply_requested_date(case, actor, now, roles.STEP_LEVELS.get(acting_as or after_step or "", roles.LEVEL_LEAD))
@@ -296,7 +296,13 @@ def acting_role(case, user):
             return held[-1]
     if step == "admin" and str(user.pk) in (case.current_approver_ids or []):
         return "admin"
-    if roles.is_workspace_admin(case.workspace_id, user.pk) and str(user.pk) != str(case.developer_id):
+    # the Super Admin decides any step, and their approval is final; other admins and managers act only through a
+    # role in the chain
+    if (
+        roles.is_super_admin(user.pk)
+        and roles.is_workspace_admin(case.workspace_id, user.pk)
+        and str(user.pk) != str(case.developer_id)
+    ):
         return "admin"
     return None
 
@@ -346,7 +352,8 @@ def decide(case, user, decision, comment, date=None):
             _log(
                 case, step, DelayDecisionKind.APPROVED, user, acting_as=role, comment=comment, date=case.requested_date
             )
-            _advance(case, step, now, setting, actor=user, acting_as=role)
+            # the Super Admin's approval is final at any step
+            _advance(case, "admin" if role == "admin" else step, now, setting, actor=user, acting_as=role)
         elif decision == "forward":
             _log(
                 case, step, DelayDecisionKind.FORWARDED, user, acting_as=role, comment=comment, date=case.requested_date
@@ -425,11 +432,11 @@ def refresh(case, now=None, setting=None):
             case.current_approver_ids = sorted(holders)
             case.participant_ids = sorted(set(case.participant_ids or []) | set(holders))
         elif step == "admin":
-            admins = [
-                user_id for user_id in roles.admin_role_ids(case.workspace_id) if user_id != str(case.developer_id)
+            finals = [
+                user_id for user_id in roles.final_fallback_ids(case.workspace_id) if user_id != str(case.developer_id)
             ]
-            if admins:
-                case.current_approver_ids = admins
+            if finals:
+                case.current_approver_ids = finals
         # nobody is chased about a work item while it is on hold
         from .on_hold import is_on_hold
 
