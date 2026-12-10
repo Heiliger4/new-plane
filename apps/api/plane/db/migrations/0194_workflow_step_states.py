@@ -5,7 +5,8 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("db", "0188_workflow"),
+        ("db", "0187_state_teams_and_work_stretches"),
+        ("db", "0193_qa_helpdesk_db_defaults"),
     ]
 
     operations = [

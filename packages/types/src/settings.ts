@@ -24,7 +24,8 @@ export type TWorkspaceSettingsTabs =
   | "activity-log"
   | "security"
   | "notifications"
-  | "announcement";
+  | "announcement"
+  | "qa";
 export type TWorkspaceSettingsItem = {
   key: TWorkspaceSettingsTabs;
   i18n_label: string;
@@ -43,6 +44,8 @@ export type TProjectSettingsTabs =
   | "features_intake"
   | "features_teamspaces"
   | "features_releases"
+  | "features_plan"
+  | "features_qa"
   | "states"
   | "workflows"
   | "labels"

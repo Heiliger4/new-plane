@@ -5,6 +5,8 @@ import { LinkIcon, ViewsIcon, RelationPropertyIcon } from "@plane/propel/icons";
 // plane imports
 import { EIssueServiceType } from "@plane/types";
 import type { TIssueServiceType, TWorkItemWidgets } from "@plane/types";
+// components
+import { AddToDefectButton } from "@/components/qa/work-item-defects";
 // local imports
 import { SendBackActionButton } from "@/components/deadlines/send-back-button";
 import { IssueAttachmentActionButton } from "./attachments";
@@ -88,6 +90,9 @@ export function IssueDetailWidgetActionButtons(props: Props) {
       )}
       {issueServiceType !== EIssueServiceType.EPICS && (
         <SendBackActionButton workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+      )}
+      {issueServiceType === EIssueServiceType.ISSUES && (
+        <AddToDefectButton workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={disabled} />
       )}
     </div>
   );

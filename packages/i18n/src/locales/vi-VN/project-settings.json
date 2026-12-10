@@ -351,12 +351,26 @@
         "toggle_title": "Bật trang",
         "toggle_description": "Thành viên dự án sẽ có thể tạo và chỉnh sửa trang."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Bản phát hành",
         "short_title": "Bản phát hành",
         "description": "Nhóm các mục công việc vào các bản phát hành có phiên bản, với tiến độ trực tiếp, người phụ trách phát hành và nhật ký thay đổi.",
         "toggle_title": "Bật bản phát hành",
         "toggle_description": "Hiển thị thẻ Bản phát hành trong điều hướng của dự án này."
+      },
+      "plan": {
+        "title": "Kế hoạch",
+        "short_title": "Kế hoạch",
+        "description": "Sản phẩm bàn giao theo giai đoạn, tiến độ từ công việc và cập nhật trạng thái hằng tuần.",
+        "toggle_title": "Bật kế hoạch",
+        "toggle_description": "Hiển thị tab Kế hoạch trong điều hướng dự án."
       },
       "teamspaces": {
         "title": "Không gian nhóm",

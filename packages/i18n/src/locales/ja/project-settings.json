@@ -351,12 +351,26 @@
         "toggle_title": "ページを有効にする",
         "toggle_description": "プロジェクトメンバーはページを作成および編集できるようになります。"
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "リリース",
         "short_title": "リリース",
         "description": "作業項目をバージョン付きのリリースにまとめ、進捗、リリース責任者、変更履歴を管理します。",
         "toggle_title": "リリースを有効にする",
         "toggle_description": "このプロジェクトのナビゲーションに「リリース」タブを表示します。"
+      },
+      "plan": {
+        "title": "計画",
+        "short_title": "計画",
+        "description": "フェーズごとの成果物、作業からの進捗、毎週のステータス更新。",
+        "toggle_title": "計画を有効にする",
+        "toggle_description": "プロジェクトのナビゲーションに計画タブを表示します。"
       },
       "teamspaces": {
         "title": "チームスペース",

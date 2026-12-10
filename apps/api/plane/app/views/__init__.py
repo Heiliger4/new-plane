@@ -172,6 +172,11 @@ from .issue.base import (
 )
 
 from .issue.activity import IssueActivityEndpoint
+from .issue.importer import (
+    WorkItemImportEndpoint,
+    WorkItemImportPreviewEndpoint,
+    WorkItemImportTemplateEndpoint,
+)
 
 from .issue.archive import IssueArchiveViewSet, BulkArchiveIssuesEndpoint
 

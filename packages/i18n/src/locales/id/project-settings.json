@@ -351,12 +351,26 @@
         "toggle_title": "Aktifkan halaman",
         "toggle_description": "Anggota proyek akan dapat membuat dan mengedit halaman."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Rilis",
         "short_title": "Rilis",
         "description": "Kelompokkan item kerja ke dalam rilis berversi dengan progres langsung, penanggung jawab rilis, dan catatan perubahan.",
         "toggle_title": "Aktifkan rilis",
         "toggle_description": "Tampilkan tab Rilis di navigasi proyek ini."
+      },
+      "plan": {
+        "title": "Rencana",
+        "short_title": "Rencana",
+        "description": "Hasil kerja per fase, progres dari pekerjaannya, dan laporan status mingguan.",
+        "toggle_title": "Aktifkan rencana",
+        "toggle_description": "Tampilkan tab Rencana di navigasi proyek."
       },
       "teamspaces": {
         "title": "Ruang tim",

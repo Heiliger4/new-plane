@@ -40,6 +40,7 @@ import { useProjectState } from "@/hooks/store/use-project-state";
 import { IssueParentSelectRoot } from "@/components/issues/parent-select-root";
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
 import { WorkItemGuestShare } from "@/components/guests/work-item-guest-share";
+import { WorkItemQaCard } from "@/components/qa/work-item-qa";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
 import { Rocket, UserCheck } from "lucide-react";
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
@@ -349,6 +350,13 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
             projectId={projectId}
             issueId={issueId}
             stateId={issue.state_id}
+          />
+          {/* send it to QA (or another tracker) to be tested, and where it stands */}
+          <WorkItemQaCard
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            issueId={issueId}
+            disabled={!isEditable}
           />
         </div>
       </div>

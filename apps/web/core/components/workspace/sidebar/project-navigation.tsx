@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from "react";
 import { observer } from "mobx-react";
-import { Rocket } from "lucide-react";
+import { ClipboardCheck, ListChecks, Rocket } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { EUserPermissionsLevel, EUserPermissions } from "@plane/constants";
@@ -144,6 +144,26 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         icon: Rocket,
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
         shouldRender: project?.release_view ?? false,
+        sortOrder: 7,
+      },
+      {
+        i18n_key: "sidebar.plan",
+        key: "plan",
+        name: "Plan",
+        href: `/${workspaceSlug}/projects/${projectId}/plan`,
+        icon: ListChecks,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        shouldRender: project?.plan_view ?? false,
+        sortOrder: 7,
+      },
+      {
+        i18n_key: "sidebar.qa",
+        key: "qa",
+        name: "QA",
+        href: `/${workspaceSlug}/projects/${projectId}/qa`,
+        icon: ClipboardCheck,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        shouldRender: project?.qa_view ?? false,
         sortOrder: 7,
       },
     ],

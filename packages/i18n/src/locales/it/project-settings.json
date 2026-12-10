@@ -351,12 +351,26 @@
         "toggle_title": "Abilita pagine",
         "toggle_description": "I membri del progetto potranno creare e modificare pagine."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Release",
         "short_title": "Release",
         "description": "Raggruppi gli elementi di lavoro in release con versione, avanzamento in tempo reale, un responsabile della release e un changelog.",
         "toggle_title": "Abilita release",
         "toggle_description": "Mostra la scheda Release nella navigazione di questo progetto."
+      },
+      "plan": {
+        "title": "Piano",
+        "short_title": "Piano",
+        "description": "Deliverable per fase, avanzamento dal loro lavoro e un aggiornamento di stato settimanale.",
+        "toggle_title": "Attiva piano",
+        "toggle_description": "Mostra la scheda Piano nella navigazione del progetto."
       },
       "teamspaces": {
         "title": "Spazi team",

@@ -7,9 +7,18 @@ from plane.db.models.api import APIToken
 
 
 @pytest.fixture(scope="session")
-def django_db_setup(django_db_setup):  # noqa: F811
-    """Set up the Django database for the test session"""
-    pass
+def django_db_setup(django_db_setup, django_db_blocker):  # noqa: F811
+    """Set up the Django database for the test session: tables come without migrations (--nomigrations), so the SQL
+    a migration adds by hand (the plan status materialized view) is run here."""
+    import importlib
+
+    from django.db import connection
+
+    view_sql = importlib.import_module("plane.db.migrations.0184_project_plan").STATUS_VIEW_SQL
+    view_sql = view_sql.replace("CREATE MATERIALIZED VIEW ", "CREATE MATERIALIZED VIEW IF NOT EXISTS ")
+    view_sql = view_sql.replace("INDEX ", "INDEX IF NOT EXISTS ")
+    with django_db_blocker.unblock(), connection.cursor() as cursor:
+        cursor.execute(view_sql)
 
 
 @pytest.fixture(autouse=True)

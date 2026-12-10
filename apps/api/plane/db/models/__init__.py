@@ -128,6 +128,28 @@ from .kpi import (
 )
 
 from .release import ProjectRelease, ProjectReleaseIssue, ProjectReleaseLabel
+from .qa import (
+    QaBug,
+    QaBugStatusChange,
+    QaCategory,
+    QaDefectStatus,
+    QaEvidence,
+    QaFaq,
+    QaMacro,
+    QaOption,
+    QaProjectSettings,
+    QaResult,
+    QaResultValue,
+    QaSection,
+    QaService,
+    QaTestCase,
+    QaTestResult,
+    QaTestRun,
+    QaTicketMessage,
+    QaTracker,
+    QaRequest,
+    QaWorkspaceSettings,
+)
 from .user_audit import UserAuditLog
 from .telegram import TelegramConnection
 
@@ -164,4 +186,15 @@ from .deadline import (
     OPEN_CASE_STATUSES,
 )
 from .guest_share import WorkItemGuestShare
+from .project_plan import (
+    DEFAULT_PHASES,
+    PlanAction,
+    PlanDeliverable,
+    PlanDeliverableScope,
+    PlanHealth,
+    PlanPhase,
+    PlanRemark,
+    PlanStatusUpdate,
+    ProjectPlan,
+)
 from .workflow import WorkflowStep, WorkflowStepItem, WorkflowTeamLabel

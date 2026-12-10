@@ -1,5 +1,5 @@
 import { useMemo, useCallback } from "react";
-import { Rocket } from "lucide-react";
+import { ClipboardCheck, ListChecks, Rocket } from "lucide-react";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { CycleIcon, IntakeIcon, ModuleIcon, PageIcon, TeamsIcon, ViewsIcon, WorkItemsIcon } from "@plane/propel/icons";
@@ -106,6 +106,26 @@ export const useNavigationItems = ({
         icon: Rocket,
         access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
         shouldRender: !!project?.release_view,
+        sortOrder: 7,
+      },
+      {
+        i18n_key: "sidebar.plan",
+        key: "plan",
+        name: "Plan",
+        href: `/${workspaceSlug}/projects/${projectId}/plan`,
+        icon: ListChecks,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        shouldRender: !!project?.plan_view,
+        sortOrder: 7,
+      },
+      {
+        i18n_key: "sidebar.qa",
+        key: "qa",
+        name: "QA",
+        href: `/${workspaceSlug}/projects/${projectId}/qa`,
+        icon: ClipboardCheck,
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        shouldRender: !!project?.qa_view,
         sortOrder: 7,
       },
     ],

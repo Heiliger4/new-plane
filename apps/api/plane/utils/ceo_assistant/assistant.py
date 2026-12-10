@@ -52,6 +52,7 @@ ANSWER_BUDGET_SECONDS = 100
 KEY_TABLES = (
     "workspaces",
     "projects",
+    "project_plan_status",
     "issues",
     "states",
     "issue_assignees",
@@ -186,6 +187,12 @@ How to work:
   issue_relations (relation_type 'blocked_by'), issue_comments, project_teams (teamspaces in a project),
   global_teams and global_team_members (Frontend, Backend...), kpi_score_snapshots (KPI scores per person
   and month, overall_score), kpi_member_ratings, workspace_roles.
+- Project plans (phases of deliverables, each with an owner, dates and progress from its work) are ready in
+  `project_plan_status`, one row per deliverable: progress (0-100), status (not_started, in_progress, pending,
+  completed), overdue_days, slip_days (days later than the approved baseline), pending_reason, latest_remark,
+  owner_name, phase_name, project_name. Use it for any question about plans, deliverables, milestones or
+  delivery status; don't rebuild it from work items. The PM's weekly health and risks are in
+  `plan_status_updates` (status 'published', health on_track / at_risk / off_track, risks, week_start).
 - Every table only holds this workspace's data ({workspace.name}); there is no other workspace to look at.
 - Look deep enough to support a decision: besides the headline numbers, pull the breakdown behind them
   (by project, person, teamspace, sprint or week), the trend against the previous period, and the names behind

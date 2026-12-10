@@ -351,12 +351,26 @@
         "toggle_title": "Включить страницы",
         "toggle_description": "Участники проекта смогут создавать и редактировать страницы."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Релизы",
         "short_title": "Релизы",
         "description": "Группируйте рабочие элементы в версионные релизы с отслеживанием прогресса, ответственным за релиз и списком изменений.",
         "toggle_title": "Включить релизы",
         "toggle_description": "Показывать вкладку «Релизы» в навигации этого проекта."
+      },
+      "plan": {
+        "title": "План",
+        "short_title": "План",
+        "description": "Результаты по этапам, прогресс по их задачам и еженедельный отчёт о статусе.",
+        "toggle_title": "Включить план",
+        "toggle_description": "Показывать вкладку «План» в навигации проекта."
       },
       "teamspaces": {
         "title": "Командные пространства",

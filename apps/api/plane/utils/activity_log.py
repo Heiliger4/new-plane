@@ -317,6 +317,10 @@ def _snapshot_instance(resource_type, resource_id):
         "release": m.ProjectRelease,
         "comment": m.IssueComment,
         "teamspace": m.ProjectTeam,
+        "bug": m.QaBug,
+        "run": m.QaTestRun,
+        "tracker": m.QaTracker,
+        "defect statuse": m.QaDefectStatus,
     }
     if resource_type == "member":
         return (
@@ -463,6 +467,9 @@ def name_of(resource_type, resource_id):
             "teamspace": (m.ProjectTeam, "name"),
             "release": (m.ProjectRelease, "name"),
             "role": (m.WorkspaceRole, "name"),
+            "bug": (m.QaBug, "title"),
+            "run": (m.QaTestRun, "name"),
+            "tracker": (m.QaTracker, "name"),
         }
         if resource_type == "comment":
             comment = (

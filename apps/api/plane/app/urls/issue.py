@@ -29,9 +29,28 @@ from plane.app.views import (
     WorkItemDescriptionVersionEndpoint,
     IssueMetaEndpoint,
     IssueDetailIdentifierEndpoint,
+    WorkItemImportEndpoint,
+    WorkItemImportPreviewEndpoint,
+    WorkItemImportTemplateEndpoint,
 )
 
 urlpatterns = [
+    # importing work items from a spreadsheet: new ones go to the Backlog, rows with an ID update that work item
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/work-items/import/template/",
+        WorkItemImportTemplateEndpoint.as_view(),
+        name="work-item-import-template",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/work-items/import/preview/",
+        WorkItemImportPreviewEndpoint.as_view(),
+        name="work-item-import-preview",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/work-items/import/",
+        WorkItemImportEndpoint.as_view(),
+        name="work-item-import",
+    ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/guest-shares/",
         WorkItemGuestShareEndpoint.as_view(),

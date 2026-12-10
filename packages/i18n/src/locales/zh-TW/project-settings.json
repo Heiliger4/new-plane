@@ -351,12 +351,26 @@
         "toggle_title": "啟用頁面",
         "toggle_description": "專案成員將能夠建立和編輯頁面。"
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "發布",
         "short_title": "發布",
         "description": "將工作項目歸入具版本號的發布，追蹤即時進度、發布負責人與更新日誌。",
         "toggle_title": "啟用發布",
         "toggle_description": "在此專案的導覽中顯示「發布」分頁。"
+      },
+      "plan": {
+        "title": "計畫",
+        "short_title": "計畫",
+        "description": "依階段的交付項目、來自其工作的進度，以及每週狀態更新。",
+        "toggle_title": "啟用計畫",
+        "toggle_description": "在專案導覽中顯示計畫分頁。"
       },
       "teamspaces": {
         "title": "團隊空間",

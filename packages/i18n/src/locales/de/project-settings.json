@@ -351,12 +351,26 @@
         "toggle_title": "Seiten aktivieren",
         "toggle_description": "Projektmitglieder können Seiten erstellen und bearbeiten."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Releases",
         "short_title": "Releases",
         "description": "Gruppieren Sie Arbeitselemente in versionierte Releases mit Live-Fortschritt, Release-Verantwortlichem und Changelog.",
         "toggle_title": "Releases aktivieren",
         "toggle_description": "Den Tab „Releases“ in der Navigation dieses Projekts anzeigen."
+      },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Lieferobjekte nach Phase, Fortschritt aus ihrer Arbeit und ein wöchentlicher Statusbericht.",
+        "toggle_title": "Plan aktivieren",
+        "toggle_description": "Den Tab Plan in der Projektnavigation anzeigen."
       },
       "teamspaces": {
         "title": "Teamspaces",

@@ -25,10 +25,12 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.db.models import (
     Cycle,
+    GlobalTeam,
     Issue,
     Label,
     Module,
     Project,
+    QaDefectStatus,
     State,
     User,
     Workspace,
@@ -98,14 +100,32 @@ FIELD_LABELS = {
     "url": "URL",
     "access": "Access",
 }
-USER_FIELDS = {"assignee_ids", "assignees", "member", "member_id", "members", "lead", "lead_id", "default_assignee"}
-STATE_FIELDS = {"state", "state_id"}
+USER_FIELDS = {
+    "assignee_ids",
+    "assignees",
+    "member",
+    "member_id",
+    "members",
+    "member_ids",
+    "lead",
+    "lead_id",
+    "lead_ids",
+    "default_assignee",
+    "assigned_qa_id",
+    "assignee_id",
+    "owner_id",
+    "manager_id",
+    "project_managers",
+}
+STATE_FIELDS = {"state", "state_id", "defect_from_work_item_state_ids"}
+STATUS_FIELDS = {"status_id"}
+TEAM_FIELDS = {"team_id", "team_ids", "set_team_ids", "edit_team_ids", "global_team_id"}
 LABEL_FIELDS = {"label_ids", "labels"}
 CYCLE_FIELDS = {"cycle_id", "cycle"}
 MODULE_FIELDS = {"module_ids", "modules"}
 ISSUE_FIELDS = {"parent", "parent_id", "issue", "issue_id", "issues", "issue_ids"}
 PROJECT_FIELDS = {"project_id", "project_ids"}
-ROLE_FIELDS = {"role", "role_id"}
+ROLE_FIELDS = {"role", "role_id", "custom_role_id"}
 KNOWN_FIELDS = (
     USER_FIELDS
     | STATE_FIELDS
@@ -115,6 +135,8 @@ KNOWN_FIELDS = (
     | ISSUE_FIELDS
     | PROJECT_FIELDS
     | ROLE_FIELDS
+    | STATUS_FIELDS
+    | TEAM_FIELDS
 )
 # any other id in a change is looked up in these, in order: (app model name, field shown)
 OTHER_MODELS = (
@@ -182,6 +204,9 @@ class Names:
             for change in entry.changes or []:
                 field = change.get("field")
                 for group, fields in (
+                    ("role", ROLE_FIELDS),
+                    ("status", STATUS_FIELDS),
+                    ("team", TEAM_FIELDS),
                     ("user", USER_FIELDS),
                     ("state", STATE_FIELDS),
                     ("label", LABEL_FIELDS),
@@ -189,7 +214,6 @@ class Names:
                     ("module", MODULE_FIELDS),
                     ("issue", ISSUE_FIELDS),
                     ("project", PROJECT_FIELDS),
-                    ("role", ROLE_FIELDS),
                 ):
                     if field in fields:
                         wanted[group].update(_ids(change.get("value")))
@@ -220,7 +244,15 @@ class Names:
         self.projects = dict(Project.all_objects.filter(id__in=wanted["project"]).values_list("id", "name"))
         self.roles = {
             str(key): value
-            for key, value in WorkspaceRole.objects.filter(id__in=wanted["role"]).values_list("id", "name")
+            for key, value in WorkspaceRole.all_objects.filter(id__in=wanted["role"]).values_list("id", "name")
+        }
+        self.statuses = {
+            str(row["id"]): {"name": row["name"], "color": row["color"], "group": ""}
+            for row in QaDefectStatus.all_objects.filter(id__in=wanted["status"]).values("id", "name", "color")
+        }
+        self.teams = {
+            str(key): value
+            for key, value in GlobalTeam.all_objects.filter(id__in=wanted["team"]).values_list("id", "name")
         }
         self.others = self._other_names(wanted["other"])
         self.cycles = {str(key): value for key, value in self.cycles.items()}
@@ -278,6 +310,10 @@ class Names:
             return "text", ROLE_LABELS.get(value, str(value))
         if field in ROLE_FIELDS and is_uuid(value):
             return "text", self.roles.get(str(value), "A role")
+        if field in STATUS_FIELDS and any(item in self.statuses for item in _ids(value)):
+            return "states", [self.statuses[item] for item in _ids(value) if item in self.statuses]
+        if field in TEAM_FIELDS:
+            return "list", [self.teams.get(item, "A teamspace") for item in _ids(value)]
         if field not in KNOWN_FIELDS and isinstance(value, str) and is_uuid(value):
             return "text", self.others.get(value, "Unknown")
         if field not in KNOWN_FIELDS and isinstance(value, list) and value and all(is_uuid(item) for item in value):
