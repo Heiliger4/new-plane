@@ -104,6 +104,7 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
   const phase = plan?.phases.find((item) => item.id === data.phase_id);
   const planHref = `/${workspaceSlug}/projects/${projectId}/plan`;
   const scopedModules = data.scope.filter((entry) => entry.kind === "module").map((entry) => entry.target_id);
+  const pickedIds = new Set(data.scope.filter((entry) => entry.kind === "issue").map((entry) => entry.target_id));
   const scopedReleases = new Set(
     data.scope.filter((entry) => entry.kind === "release").map((entry) => entry.target_id)
   );
@@ -185,8 +186,9 @@ export const PlanDeliverableRoot = observer(function PlanDeliverableRoot(props: 
         projectId={projectId}
         isOpen={addItemsOpen}
         handleClose={() => setAddItemsOpen(false)}
-        searchParams={{}}
-        shouldHideIssue={(issue) => data.items.some((item) => item.id === issue.id)}
+        // with modules in scope, their work items only: picking some narrows the module to them
+        searchParams={scopedModules.length ? { in_modules: scopedModules.join(",") } : {}}
+        shouldHideIssue={(issue) => pickedIds.has(issue.id)}
         handleOnSubmit={onIssuesAdd}
       />
       {plan && (

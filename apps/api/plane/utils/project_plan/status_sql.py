@@ -1,8 +1,9 @@
 """
 Where a deliverable stands, worked out in one SQL query: its scope's work items (from modules and releases as they are
-now, plus the work items picked one by one), progress, status, days overdue, slip against the baseline and the latest
-remark. The plan page runs it live for one plan; the `project_plan_status` materialized view stores it for every plan,
-so the AI assistant and the portfolio read one ready table.
+now, plus the work items picked one by one; work items picked from a module narrow that module to them), progress,
+status, days overdue, slip against the baseline and the latest remark. The plan page runs it live for one plan; the
+`project_plan_status` materialized view stores it for every plan, so the AI assistant and the portfolio read one ready
+table.
 
 Keep the column list in step with the migration that creates the view.
 """
@@ -34,6 +35,12 @@ scope_items AS (
     JOIN module_issues mi ON mi.module_id = s.module_id AND mi.deleted_at IS NULL
     JOIN modules m ON m.id = s.module_id AND m.deleted_at IS NULL
     WHERE s.deleted_at IS NULL AND s.deliverable_id IN (SELECT id FROM deliverables)
+        -- work items picked from the module narrow it to them (they count below, one by one)
+        AND NOT EXISTS (
+            SELECT 1 FROM plan_deliverable_scopes p
+            JOIN module_issues pm ON pm.issue_id = p.issue_id AND pm.module_id = s.module_id AND pm.deleted_at IS NULL
+            WHERE p.deliverable_id = s.deliverable_id AND p.deleted_at IS NULL AND p.issue_id IS NOT NULL
+        )
     UNION
     SELECT s.deliverable_id, s.issue_id
     FROM plan_deliverable_scopes s

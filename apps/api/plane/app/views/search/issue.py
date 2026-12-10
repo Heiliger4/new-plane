@@ -1,3 +1,6 @@
+# Python imports
+from uuid import UUID
+
 # Django imports
 from django.db.models import Q, QuerySet
 
@@ -100,6 +103,8 @@ class IssueSearchEndpoint(BaseAPIView):
         issue_relation = request.query_params.get("issue_relation", "false")
         cycle = request.query_params.get("cycle", "false")
         module = request.query_params.get("module", False)
+        # only the work items of these modules (comma separated), e.g. a plan item's modules
+        in_modules = [m for m in request.query_params.get("in_modules", "").split(",") if m.strip()]
         sub_issue = request.query_params.get("sub_issue", "false")
         target_date = request.query_params.get("target_date", True)
         issue_id = request.query_params.get("issue_id", False)
@@ -131,6 +136,15 @@ class IssueSearchEndpoint(BaseAPIView):
 
         if module:
             issues = self.exclude_issues_in_module(issues, module)
+
+        if in_modules:
+            try:
+                in_modules = [str(UUID(m.strip())) for m in in_modules]
+            except ValueError:
+                return Response({"error": "in_modules must be module ids."}, status=status.HTTP_400_BAD_REQUEST)
+            issues = issues.filter(
+                issue_module__module_id__in=in_modules, issue_module__deleted_at__isnull=True
+            ).distinct()
 
         if target_date == "none":
             issues = self.filter_issues_without_target_date(issues)
