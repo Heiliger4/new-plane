@@ -351,12 +351,26 @@
         "toggle_title": "Povolit stránky",
         "toggle_description": "Členové projektu budou moci vytvářet a upravovat stránky."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Vydání",
         "short_title": "Vydání",
         "description": "Seskupte pracovní položky do verzovaných vydání s průběžným postupem, vedoucím vydání a seznamem změn.",
         "toggle_title": "Povolit vydání",
         "toggle_description": "Zobrazit kartu Vydání v navigaci tohoto projektu."
+      },
+      "plan": {
+        "title": "Plán",
+        "short_title": "Plán",
+        "description": "Výstupy podle fází, postup z jejich práce a týdenní zpráva o stavu.",
+        "toggle_title": "Zapnout plán",
+        "toggle_description": "Zobrazit kartu Plán v navigaci projektu."
       },
       "teamspaces": {
         "title": "Týmové prostory",

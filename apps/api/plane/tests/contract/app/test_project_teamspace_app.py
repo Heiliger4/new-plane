@@ -520,11 +520,13 @@ class TestTeamspacePagesSharing:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-        # public link: readable without an account
+        # public link: only for logged-in members and guests of the project
         response = client_for(alice).patch(share_url, {"access_level": "public"}, format="json")
         token = response.data["secret_token"]
         assert token
         public_url = f"/api/public/team-pages/{token}/"
+        assert api_client.get(public_url).status_code == 401
+        api_client = client_for(members["guest"])
         assert api_client.get(public_url).status_code == 200
         assert api_client.get(public_url).data["name"] == "Notes"
 

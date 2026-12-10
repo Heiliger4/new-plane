@@ -177,16 +177,12 @@ class TestReleasePermissions:
         assert not ProjectRelease.objects.filter(pk=created.data["id"]).exists()
 
     @pytest.mark.django_db
-    def test_guests_read_shipped_releases_only(self, workspace, project, members):
-        make_release(project, name="draft")
+    def test_guests_never_see_releases(self, workspace, project, members):
         shipped = make_release(project, name="shipped", status="released")
         guest = client_for(members["guest"])
-        assert [release["name"] for release in guest.get(releases_url(workspace, project)).data] == ["shipped"]
+        assert guest.get(releases_url(workspace, project)).status_code == 403
         assert guest.post(releases_url(workspace, project), {"name": "x"}, format="json").status_code == 403
-        assert (
-            guest.patch(releases_url(workspace, project, f"{shipped.id}/changelog/"), {"changelog_html": "<p>x</p>"})
-        ).status_code == 403
-        assert guest.get(releases_url(workspace, project, f"{shipped.id}/changelog/")).status_code == 200
+        assert guest.get(releases_url(workspace, project, f"{shipped.id}/changelog/")).status_code == 403
 
 
 @pytest.mark.contract

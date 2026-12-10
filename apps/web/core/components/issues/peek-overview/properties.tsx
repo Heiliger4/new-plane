@@ -1,4 +1,5 @@
 import { observer } from "mobx-react";
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 // i18n
 import { useTranslation } from "@plane/i18n";
 // ui icons
@@ -23,7 +24,9 @@ import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { useStateMemberIds } from "@/components/project-states/use-state-member-ids";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
+import { useSetsSentBackDates, useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
@@ -35,6 +38,7 @@ import type { TWorkItemProperty } from "@plane/types";
 import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
+import { useUserPermissions } from "@/hooks/store/user";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 // plane web components
@@ -68,13 +72,33 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
   const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug);
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
+  // guests don't see releases
+  const { allowPermissions } = useUserPermissions();
+  const isGuest = !allowPermissions(
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    EUserPermissionsLevel.PROJECT,
+    workspaceSlug,
+    projectId
+  );
   const cannotAdminEdit = disabled || !isProjectAdmin;
   // each property follows its own box on the teamspace's Permissions page (their own work items or others');
   // project admins set dates, the estimate and the priority whatever their teamspace allows
+  // late and its delay not decided yet: the state is locked (below director)
+  const stateLocked = useWorkItemStateLock(workspaceSlug, projectId, issueId);
+  // sent back: its team lead sets the dates whatever their teamspace allows
+  const setsDates = useSetsSentBackDates(workspaceSlug, projectId, issueId);
   const canChange = (property: TWorkItemProperty) =>
-    !disabled && canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin);
+    !disabled &&
+    ((setsDates && (property === "start_date" || property === "target_date")) ||
+      canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin));
   // not Done while its sub-work items are open
   const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));
+  // new assignees come from the people of the state's teamspaces
+  const assignableIds = useStateMemberIds(
+    getIssueById(issueId)?.project_id ?? undefined,
+    getIssueById(issueId)?.state_id,
+    getIssueById(issueId)?.assignee_ids ?? []
+  );
   // derived values
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
@@ -98,7 +122,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             value={issue?.state_id}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
             projectId={projectId}
-            disabled={!canChange("state")}
+            disabled={!canChange("state") || stateLocked}
             blockedStateGroups={doneBlocked}
             buttonVariant="transparent-with-text"
             className="group w-full grow"
@@ -114,6 +138,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             anyoneInWorkspace
             value={issue?.assignee_ids ?? undefined}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
+            memberIds={assignableIds}
             disabled={!canChange("assignees")}
             projectId={projectId}
             placeholder={t("issue.add.assignee")}
@@ -262,7 +287,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           </SidebarPropertyListItem>
         )}
 
-        {projectDetails?.release_view && (
+        {projectDetails?.release_view && !isGuest && (
           <SidebarPropertyListItem icon={Rocket} label={t("sidebar.releases")}>
             <IssueReleaseSelect
               workspaceSlug={workspaceSlug}

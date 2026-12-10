@@ -27,7 +27,6 @@ from django.db.models.functions import Cast, Concat
 # Third Party imports
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
 
 
 # Module imports
@@ -64,6 +63,7 @@ from plane.db.models import (
 )
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.utils.issue_filters import issue_filters
+from plane.space.permissions import PublishedBoardAccess
 
 
 def in_published_project(board, issue_id=None, comment_id=None):
@@ -84,7 +84,7 @@ NOT_IN_PUBLISHED_PROJECT = {"error": "Requested resource could not be found."}
 
 
 class ProjectIssuesPublicEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor):
         filters = issue_filters(request.query_params, "GET")
@@ -235,9 +235,9 @@ class IssueCommentPublicViewSet(BaseViewSet):
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
-            self.permission_classes = [AllowAny]
+            self.permission_classes = [PublishedBoardAccess]
         else:
-            self.permission_classes = [IsAuthenticated]
+            self.permission_classes = [PublishedBoardAccess]
 
         return super(IssueCommentPublicViewSet, self).get_permissions()
 
@@ -626,7 +626,7 @@ class IssueVotePublicViewSet(BaseViewSet):
 
 
 class IssueRetrievePublicEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor, issue_id):
         deploy_board = DeployBoard.objects.get(anchor=anchor)

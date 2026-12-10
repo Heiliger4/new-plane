@@ -18,6 +18,8 @@ interface IWorkspaceMembership {
 export interface IWorkspaceMemberFiltersStore {
   // observables
   filters: IMemberFilters;
+  /** member user id -> workspace role id, so the roles filter can name roles (Director, C-Suite, custom ones) */
+  roleAssignments: Record<string, string>;
   // computed actions
   getFilteredMemberIds: (
     members: IWorkspaceMembership[],
@@ -26,18 +28,22 @@ export interface IWorkspaceMemberFiltersStore {
   ) => string[];
   // actions
   updateFilters: (filters: Partial<IMemberFilters>) => void;
+  setRoleAssignments: (assignments: Record<string, string>) => void;
 }
 
 export class WorkspaceMemberFiltersStore implements IWorkspaceMemberFiltersStore {
   // observables
   filters: IMemberFilters = {};
+  roleAssignments: Record<string, string> = {};
 
   constructor() {
     makeObservable(this, {
       // observables
       filters: observable,
+      roleAssignments: observable.ref,
       // actions
       updateFilters: action,
+      setRoleAssignments: action,
     });
   }
 
@@ -56,7 +62,13 @@ export class WorkspaceMemberFiltersStore implements IWorkspaceMemberFiltersStore
       if (!members || members.length === 0) return [];
 
       // Apply filters and sorting
-      const sortedMembers = sortWorkspaceMembers(members, memberDetailsMap, getMemberKey, this.filters);
+      const sortedMembers = sortWorkspaceMembers(
+        members,
+        memberDetailsMap,
+        getMemberKey,
+        this.filters,
+        this.roleAssignments
+      );
 
       return sortedMembers.map(getMemberKey);
     }
@@ -68,5 +80,9 @@ export class WorkspaceMemberFiltersStore implements IWorkspaceMemberFiltersStore
    */
   updateFilters = (filters: Partial<IMemberFilters>) => {
     this.filters = { ...this.filters, ...filters };
+  };
+
+  setRoleAssignments = (assignments: Record<string, string>) => {
+    this.roleAssignments = assignments;
   };
 }

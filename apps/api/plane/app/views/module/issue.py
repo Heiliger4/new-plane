@@ -13,6 +13,7 @@ from django.views.decorators.gzip import gzip_page
 from rest_framework import status
 from rest_framework.response import Response
 
+from plane.utils.module_status import sync_module_status
 from plane.app.permissions import allow_permission, ROLE
 from plane.utils.permissions.work_items import is_project_admin, project_admin_denied_response
 from plane.app.serializers import ModuleIssueSerializer
@@ -248,6 +249,7 @@ class ModuleIssueViewSet(BaseViewSet):
             )
             for issue in issues
         ]
+        sync_module_status([module_id])
         return Response({"message": "success"}, status=status.HTTP_201_CREATED)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
@@ -323,6 +325,7 @@ class ModuleIssueViewSet(BaseViewSet):
             )
             module_issue.delete()
 
+        sync_module_status([*modules, *removed_modules])
         return Response({"message": "success"}, status=status.HTTP_201_CREATED)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
@@ -345,4 +348,5 @@ class ModuleIssueViewSet(BaseViewSet):
             origin=base_host(request=request, is_app=True),
         )
         module_issue.delete()
+        sync_module_status([module_id])
         return Response(status=status.HTTP_204_NO_CONTENT)

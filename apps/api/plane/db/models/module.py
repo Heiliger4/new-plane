@@ -2,6 +2,8 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 
 # Module imports
 from .project import ProjectBaseModel
@@ -27,8 +29,8 @@ def get_default_display_filters():
         "group_by": "state",
         "order_by": "-created_at",
         "type": None,
-        "sub_issue": True,
-        "show_empty_groups": True,
+        "sub_issue": False,
+        "show_empty_groups": False,
         "layout": "kanban",
         "calendar_date_range": "",
     }
@@ -223,3 +225,11 @@ class ModuleUserProperties(ProjectBaseModel):
 
     def __str__(self):
         return f"{self.module.name} {self.user.email}"
+
+
+@receiver(post_save, sender="db.Issue", dispatch_uid="module_status_follows_its_work_items")
+def module_status_follows_its_work_items(sender, instance, **kwargs):
+    """A work item saved (moved, reopened, archived, deleted): its modules' status follows their work."""
+    from plane.utils.module_status import modules_of_issues, sync_module_status
+
+    sync_module_status(modules_of_issues([instance.pk]))

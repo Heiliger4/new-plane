@@ -5,7 +5,7 @@ export const STATUS_LABEL: Record<TDelayCaseStatus, string> = {
   pending_lead: "Waiting for the team lead",
   pending_director: "Waiting for the director",
   pending_cto: "Waiting for the CTO",
-  pending_admin: "Waiting for an admin",
+  pending_admin: "Waiting for final approval",
   approved: "Approved (justified)",
   rejected: "Rejected (can be resubmitted)",
   cancelled: "Cancelled",

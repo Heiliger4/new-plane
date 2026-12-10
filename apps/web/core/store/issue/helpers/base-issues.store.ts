@@ -40,6 +40,7 @@ import {
 } from "./base-issues-utils";
 import type { IBaseIssueFilterStore } from "./issue-filter-helper.store";
 import { askForBacklogExit, backlogExitMissing } from "@/components/issues/backlog-exit/store";
+import { askForHandoff, handoffNeeds } from "@/components/issues/handoff/store";
 
 export type TIssueDisplayFilterOptions = Exclude<TIssueGroupByOptions, null> | "target_date";
 
@@ -558,10 +559,12 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
     // Store Before state of the issue
     const issueBeforeUpdate = clone(this.rootIssueStore.issues.getIssueById(issueId));
     // moving to another state puts the item at the top of it right away (the API records the same moment)
+    // the hand-over details go to the server only, not into the work item
+    const { handoff: _handoff, ...itemData } = data as Partial<TIssue> & { handoff?: unknown };
     const storeData: Partial<TIssue> =
-      data.state_id && data.state_id !== issueBeforeUpdate?.state_id
-        ? { ...data, state_changed_at: new Date().toISOString() }
-        : data;
+      itemData.state_id && itemData.state_id !== issueBeforeUpdate?.state_id
+        ? { ...itemData, state_changed_at: new Date().toISOString() }
+        : itemData;
     try {
       // Update the Respective Stores
       this.rootIssueStore.issues.updateIssue(issueId, storeData);
@@ -590,6 +593,12 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       const missing = backlogExitMissing(error);
       if (missing) {
         askForBacklogExit({ workspaceSlug, projectId, issueId, data, missing });
+        return;
+      }
+      // a move to another teamspace's state, a send-back or a resume: a window asks for who and by when
+      const needs = handoffNeeds(error);
+      if (needs) {
+        askForHandoff({ workspaceSlug, projectId, issueId, data, needs });
         return;
       }
       throw error;

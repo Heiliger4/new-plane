@@ -92,6 +92,12 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
   const groupedIssueIds = issues?.groupedIssueIds;
 
   const userDisplayFilters = displayFilters || null;
+  // grouped by state, every state shows (empty ones too) until a filter narrows the work items; "Show empty
+  // groups" is for the other groupings
+  const isFiltered = Object.keys(issuesFilter?.issueFilters?.richFilters ?? {}).length > 0;
+  const showEmptyGroup =
+    (userDisplayFilters?.show_empty_groups ?? true) ||
+    ((group_by === "state" || sub_group_by === "state") && !isFiltered);
 
   const KanBanView = sub_group_by ? KanBanSwimLanes : KanBan;
 
@@ -190,7 +196,7 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
                 handleCollapsedGroups={handleCollapsedGroups}
                 collapsedGroups={collapsedGroups}
                 enableQuickIssueCreate={enableQuickAdd}
-                showEmptyGroup={userDisplayFilters?.show_empty_groups ?? true}
+                showEmptyGroup={showEmptyGroup}
                 quickAddCallback={quickAddIssue}
                 disableIssueCreation={!enableIssueCreation || !isEditingAllowed || isCompletedCycle}
                 canEditProperties={canEditProperties}

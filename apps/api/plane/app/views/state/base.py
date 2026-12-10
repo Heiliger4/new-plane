@@ -36,6 +36,7 @@ class StateViewSet(BaseViewSet):
             .filter(is_triage=False)
             .select_related("project")
             .select_related("workspace")
+            .prefetch_related("teams")
             .distinct()
         )
 

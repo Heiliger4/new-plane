@@ -33,6 +33,17 @@ def allow_permission(allowed_roles, level="PROJECT", creator=False, model=None):
                 if obj:
                     return view_func(instance, request, *args, **kwargs)
 
+            # the Super Admin may do everything in a workspace they belong to
+            from plane.utils.permissions.access import super_admin_ids
+
+            if (
+                request.user.pk in super_admin_ids()
+                and WorkspaceMember.objects.filter(
+                    member=request.user, workspace__slug=kwargs["slug"], is_active=True
+                ).exists()
+            ):
+                return view_func(instance, request, *args, **kwargs)
+
             # Convert allowed_roles to their values if they are enum members
             allowed_role_values = [role.value if isinstance(role, ROLE) else role for role in allowed_roles]
 

@@ -9,7 +9,8 @@ change it afterwards (history.deadline_edit_denied).
   all, workspace admins decide.
 - Nobody approves their own case. Someone holding the next role too approves both at once (a row per step).
 - Workspace admins can act at any step.
-- A step that runs past its time limit escalates once: the next level up is told and may decide it.
+- A step that runs past its time limit escalates once: the next level up is told, and the person whose step it is
+  is reminded. The decision stays with them: nobody else is ever given it.
 - Every action adds a DelayDecision row; nothing is edited or removed.
 """
 
@@ -113,7 +114,6 @@ def _advance(case, after_step, now, setting, actor=None, acting_as=None):
         _apply_requested_date(case, actor, now, roles.STEP_LEVELS.get(acting_as or after_step, roles.LEVEL_LEAD))
         return
     start = _index_after(after_step)
-    someone_in_chain = any(holders[step] for step in roles.CHAIN)
     for step in roles.CHAIN[start:]:
         ids = holders[step]
         if not ids:
@@ -137,10 +137,11 @@ def _advance(case, after_step, now, setting, actor=None, acting_as=None):
             continue
         _enter_step(case, step, ids, now, setting)
         return
-    if not someone_in_chain and after_step in ("developer", None):
-        # nobody holds a role in the chain: workspace admins decide
-        admins = [user_id for user_id in roles.admin_ids(case.workspace_id) if user_id != str(case.developer_id)]
-        _enter_step(case, "admin", admins, now, setting)
+    # nobody holds a director or CTO role for it: the Super Admin gives the final approval (a team lead's approval is
+    # never the last one)
+    finals = [user_id for user_id in roles.final_fallback_ids(case.workspace_id) if user_id != str(case.developer_id)]
+    if finals and not (actor is not None and str(actor.pk) in finals):
+        _enter_step(case, "admin", finals, now, setting)
         return
     _close(case, DelayCaseStatus.APPROVED, now)
     _apply_requested_date(case, actor, now, roles.STEP_LEVELS.get(acting_as or after_step or "", roles.LEVEL_LEAD))
@@ -295,7 +296,13 @@ def acting_role(case, user):
             return held[-1]
     if step == "admin" and str(user.pk) in (case.current_approver_ids or []):
         return "admin"
-    if roles.is_workspace_admin(case.workspace_id, user.pk) and str(user.pk) != str(case.developer_id):
+    # the Super Admin decides any step, and their approval is final; other admins and managers act only through a
+    # role in the chain
+    if (
+        roles.is_super_admin(user.pk)
+        and roles.is_workspace_admin(case.workspace_id, user.pk)
+        and str(user.pk) != str(case.developer_id)
+    ):
         return "admin"
     return None
 
@@ -345,7 +352,8 @@ def decide(case, user, decision, comment, date=None):
             _log(
                 case, step, DelayDecisionKind.APPROVED, user, acting_as=role, comment=comment, date=case.requested_date
             )
-            _advance(case, step, now, setting, actor=user, acting_as=role)
+            # the Super Admin's approval is final at any step
+            _advance(case, "admin" if role == "admin" else step, now, setting, actor=user, acting_as=role)
         elif decision == "forward":
             _log(
                 case, step, DelayDecisionKind.FORWARDED, user, acting_as=role, comment=comment, date=case.requested_date
@@ -420,9 +428,15 @@ def refresh(case, now=None, setting=None):
                 _advance(case, step, now, setting)
                 case.save()
                 return "advanced"
-            escalated = set(case.current_approver_ids or []) - set(holders) if case.escalated_at else set()
-            case.current_approver_ids = sorted(set(holders) | escalated)
+            # only the step's own people decide it, escalated or not (an older escalation may have added others)
+            case.current_approver_ids = sorted(holders)
             case.participant_ids = sorted(set(case.participant_ids or []) | set(holders))
+        elif step == "admin":
+            finals = [
+                user_id for user_id in roles.final_fallback_ids(case.workspace_id) if user_id != str(case.developer_id)
+            ]
+            if finals:
+                case.current_approver_ids = finals
         # nobody is chased about a work item while it is on hold
         from .on_hold import is_on_hold
 
@@ -437,29 +451,33 @@ def refresh(case, now=None, setting=None):
     return None
 
 
-def _escalate(case, step, now):
-    """Tell the next level up about a step past its time limit; above the developer they may decide it too."""
+def next_level_ids(case, step):
+    """
+    Who a step past its time limit goes to: the holders of the next step up the chain that has anyone, else the
+    workspace's Admins (the Admin role itself, not every role built on it). Never the developer.
+    """
     holders = roles.chain_holders(case.workspace_id, case.project_id, case.developer_id)
-    after = _index_after(step)
     recipients = []
-    for next_step in roles.CHAIN[after:]:
+    for next_step in roles.CHAIN[_index_after(step) :]:
         if holders[next_step]:
             recipients = holders[next_step]
             break
     if not recipients:
-        recipients = roles.admin_ids(case.workspace_id)
-    recipients = [user_id for user_id in recipients if user_id != str(case.developer_id)]
+        recipients = roles.admin_role_ids(case.workspace_id)
+    return [user_id for user_id in recipients if user_id != str(case.developer_id)]
+
+
+def _escalate(case, step, now):
+    """Tell the next level up about a step past its time limit. They're informed only: the decision stays put."""
+    recipients = next_level_ids(case, step)
     if not recipients:
         return None
     case.escalated_at = now
     case.participant_ids = sorted(set(case.participant_ids or []) | set(recipients))
-    if step != "developer":
-        # the next level up may decide the late step themselves
-        case.current_approver_ids = sorted(set(case.current_approver_ids or []) | set(recipients))
     _log(
         case,
         step,
         DelayDecisionKind.ESCALATED,
-        comment=f"Past its time limit: sent to the next level up ({len(recipients)} people)",
+        comment=f"Past its time limit: the next level up was told ({len(recipients)} people)",
     )
     return recipients

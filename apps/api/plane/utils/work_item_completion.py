@@ -99,6 +99,11 @@ def complete_finished_parents(issue, actor_id, origin=None):
         )
         if done_state is None:
             break
+        # a late parent waiting for its delay to be decided stays open
+        from plane.utils.deadlines.history import completion_denied
+
+        if completion_denied(parent, done_state.id):
+            break
         current_instance = json.dumps(IssueSerializer(parent).data, cls=DjangoJSONEncoder)
         parent.state = done_state
         parent.save(update_fields=["state", "updated_at"])

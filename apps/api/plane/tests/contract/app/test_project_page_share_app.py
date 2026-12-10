@@ -94,13 +94,60 @@ class TestProjectPageSharing:
 
         assert client_for(setup["outsider"]).get(detail).status_code == status.HTTP_403_FORBIDDEN
 
-    def test_guests_cannot_be_invited(self, workspace, setup):
-        response = client_for(setup["owner"]).patch(
-            share_url(workspace, setup["project"], setup["page"]),
-            {"access_level": "specific_users", "shared_user_ids": [str(setup["guest"].id)]},
+    def test_a_guest_it_is_shared_with_edits_it_only_with_edit_access(self, workspace, setup):
+        project, page, guest = setup["project"], setup["page"], setup["guest"]
+        owner = client_for(setup["owner"])
+        response = owner.patch(
+            share_url(workspace, project, page),
+            {"access_level": "specific_users", "shared_user_ids": [str(guest.id)], "can_edit": False},
             format="json",
         )
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_200_OK, response.data
+        reader = client_for(guest)
+        listed = reader.get(f"/api/workspaces/{workspace.slug}/projects/{project.id}/pages/").data
+        assert str(page.id) in [str(row["id"]) for row in listed]
+        opened = reader.get(page_url(workspace, project, page))
+        assert opened.status_code == status.HTTP_200_OK and opened.data["can_edit"] is False
+        # view only
+        assert reader.patch(page_url(workspace, project, page), {"name": "Changed"}, format="json").status_code in (
+            status.HTTP_403_FORBIDDEN,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        # invited by name with edit access: a guest edits it
+        response = owner.patch(
+            share_url(workspace, project, page),
+            {"access_level": "specific_users", "shared_user_ids": [str(guest.id)], "can_edit": True},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert reader.get(page_url(workspace, project, page)).data["can_edit"] is True
+        response = reader.patch(page_url(workspace, project, page), {"name": "Changed"}, format="json")
+        assert response.status_code == status.HTTP_200_OK, response.data
+        description = page_url(workspace, project, page) + "description/"
+        response = reader.patch(description, {"description_html": "<p>Notes</p>"}, format="json")
+        assert response.status_code == status.HTTP_200_OK, response.data
+        versions = page_url(workspace, project, page) + "versions/"
+        response = reader.post(versions, {"description_html": "<p>Notes</p>"}, format="json")
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+
+    def test_a_guest_reads_project_pages(self, workspace, setup):
+        project, page, guest = setup["project"], setup["page"], setup["guest"]
+        reader = client_for(guest)
+        listed = reader.get(f"/api/workspaces/{workspace.slug}/projects/{project.id}/pages/").data
+        assert str(page.id) not in [str(row["id"]) for row in listed]
+        owner = client_for(setup["owner"])
+        response = owner.patch(
+            share_url(workspace, project, page), {"access_level": "project", "can_edit": True}, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK, response.data
+        listed = reader.get(f"/api/workspaces/{workspace.slug}/projects/{project.id}/pages/").data
+        assert str(page.id) in [str(row["id"]) for row in listed]
+        assert reader.get(page_url(workspace, project, page)).status_code == status.HTTP_200_OK
+        # read-only, even when the people it's shared with may edit
+        assert reader.patch(page_url(workspace, project, page), {"name": "Changed"}, format="json").status_code in (
+            status.HTTP_403_FORBIDDEN,
+            status.HTTP_400_BAD_REQUEST,
+        )
 
     def test_only_owner_changes_sharing_of_a_private_page(self, workspace, setup):
         response = client_for(setup["teammate"]).patch(
@@ -115,6 +162,13 @@ class TestProjectPageSharing:
         token = owner.patch(url, {"access_level": "public"}, format="json").data["secret_token"]
         assert token
         assert owner.patch(url, {"access_level": "public"}, format="json").data["secret_token"] == token
+
+        # the link only opens for someone logged in who is invited to the project
+        assert api_client.get(f"/api/public/pages/{token}/").status_code == status.HTTP_401_UNAUTHORIZED
+        stranger = User.objects.create(email=f"s-{uuid.uuid4().hex[:6]}@other.com", username=uuid.uuid4().hex)
+        refused = client_for(stranger).get(f"/api/public/pages/{token}/")
+        assert refused.status_code == status.HTTP_403_FORBIDDEN
+        api_client = client_for(setup["outsider"])
 
         public = api_client.get(f"/api/public/pages/{token}/")
         assert public.status_code == status.HTTP_200_OK
@@ -148,6 +202,8 @@ class TestProjectPageSharing:
         token = owner.patch(
             share_url(workspace, setup["project"], page), {"access_level": "public"}, format="json"
         ).data["secret_token"]
+        assert api_client.get(f"/api/public/pages/{token}/assets/{shown.id}/").status_code == 401
+        api_client = client_for(setup["outsider"])
 
         with mock.patch(
             "plane.utils.public_page_assets.S3Storage.generate_presigned_url", return_value="https://files.test/shown"

@@ -29,6 +29,9 @@ from plane.app.views import (
     MyFeaturePermissionsEndpoint,
     AssistantRuleDetailEndpoint,
     WorkspaceActivityLogEndpoint,
+    DirectMessageEndpoint,
+    DirectMessageDetailEndpoint,
+    DirectMessageListEndpoint,
     WorkspaceActivityLogExportEndpoint,
     WorkspaceAnnouncementEndpoint,
     WorkspaceAnnouncementImageEndpoint,
@@ -198,6 +201,21 @@ urlpatterns = [
         "workspaces/<str:slug>/members/<uuid:pk>/telegram/disconnect/",
         WorkspaceMemberTelegramDisconnectEndpoint.as_view(),
         name="workspace-member-telegram-disconnect",
+    ),
+    path(
+        "workspaces/<str:slug>/direct-messages/",
+        DirectMessageListEndpoint.as_view(),
+        name="workspace-direct-message-list",
+    ),
+    path(
+        "workspaces/<str:slug>/direct-messages/<uuid:user_id>/",
+        DirectMessageEndpoint.as_view(),
+        name="workspace-direct-messages",
+    ),
+    path(
+        "workspaces/<str:slug>/direct-messages/<uuid:user_id>/<uuid:message_id>/",
+        DirectMessageDetailEndpoint.as_view(),
+        name="workspace-direct-message-detail",
     ),
     path(
         "workspaces/<str:slug>/activity-log/",

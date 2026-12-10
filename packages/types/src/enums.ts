@@ -67,6 +67,8 @@ export enum EFileAssetType {
   INITIATIVE_DESCRIPTION = "INITIATIVE_DESCRIPTION",
   PROJECT_DESCRIPTION = "PROJECT_DESCRIPTION",
   TEAM_SPACE_COMMENT_DESCRIPTION = "TEAM_SPACE_COMMENT_DESCRIPTION",
+  /** an image of a QA test result or issue (Issue tracker evidence) */
+  QA_EVIDENCE = "QA_EVIDENCE",
 }
 
 export type TEditorAssetType =

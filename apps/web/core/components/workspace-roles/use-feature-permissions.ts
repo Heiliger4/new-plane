@@ -52,6 +52,8 @@ export const useFeaturePermissions = (workspaceSlug: string | undefined) => {
     /** edit some work items (their own or others') */
     canEditWorkItems: grid.edit_own || grid.edit_others,
     workItemPermissions: grid,
+    /** import from Excel: new work items (into the Backlog) or updates by ID */
+    canImportWorkItems: grid.import_create || grid.import_edit_own || grid.import_edit_others,
     /** per work item: their own (created by or assigned to them) or others' */
     canEditWorkItem: (item: TOwnableWorkItem) => grid[`edit_${whose(item)}`],
     canMoveWorkItem: (item: TOwnableWorkItem) => grid[`move_${whose(item)}`],

@@ -351,12 +351,26 @@
         "toggle_title": "Sayfaları etkinleştir",
         "toggle_description": "Proje üyeleri sayfalar oluşturabilir ve düzenleyebilir."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Sürümler",
         "short_title": "Sürümler",
         "description": "İş öğelerini canlı ilerleme, sürüm sorumlusu ve değişiklik günlüğü olan sürümlerde gruplayın.",
         "toggle_title": "Sürümleri etkinleştir",
         "toggle_description": "Bu projenin gezinmesinde Sürümler sekmesini gösterin."
+      },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Aşamalara göre teslimatlar, işlerinden gelen ilerleme ve haftalık durum güncellemesi.",
+        "toggle_title": "Planı etkinleştir",
+        "toggle_description": "Proje gezinmesinde Plan sekmesini göster."
       },
       "teamspaces": {
         "title": "Takım alanları",

@@ -122,7 +122,7 @@ class TestDailyDeadlineReport:
         assert report["count"] == 2
         assert {row["id"] for row in report["items"]} == {str(first.id), str(second.id)}
         assert all(row["mine"] for row in report["items"])
-        assert "2 work items missed their deadline today" in mine.title
+        assert mine.title.startswith(f"Deadlines report · {TODAY:%d %b %Y}") and "2 missed today" in mine.title
         # their team lead, director and CTO hear about their people's work items
         for key in ("lead", "director", "cto"):
             rows = reports(org[key]).get().data["deadline_report"]["items"]
@@ -157,7 +157,9 @@ class TestDailyDeadlineReport:
 
     @pytest.mark.django_db
     def test_nothing_missed_today_sends_nothing(self, org, channels):
-        item(org, "Due tomorrow", due=TODAY + timedelta(days=1))
+        # everyone has open work, so nobody is idle either
+        for key in ("dev", "lead", "director", "cto", "outsider"):
+            item(org, f"Due tomorrow for {key}", due=TODAY + timedelta(days=1), assignee=key)
         send_due_reports(now=at(18))
         assert not Notification.objects.filter(entity_name="deadline_report").exists()
         channels["email"].assert_not_called()
@@ -205,6 +207,34 @@ class TestDailyDeadlineReport:
 
 
 @pytest.mark.contract
+class TestIdlePeople:
+    @pytest.mark.django_db
+    def test_team_leads_and_directors_hear_about_their_idle_people(self, org, channels):
+        # everyone busy but the developer, who has only finished work
+        for key in ("lead", "director", "cto", "outsider"):
+            item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
+        item(org, "Done already", due=TODAY + timedelta(days=3), state="completed")
+        send_due_reports(now=at(18))
+
+        sent = {n.receiver_id: n for n in Notification.objects.filter(entity_name="deadline_report")}
+        assert set(sent) == {org["lead"].id, org["director"].id}
+        report = sent[org["lead"].id].data["deadline_report"]
+        assert report["count"] == 0 and report["idle_count"] == 1
+        assert report["idle"][0]["member_id"] == str(org["dev"].id)
+        assert f"/profile/{org['dev'].id}/" in report["idle"][0]["url"]
+        assert "1 idle" in sent[org["lead"].id].title
+        assert channels["email"].call_args.kwargs["idle"][0]["member_id"] == str(org["dev"].id)
+
+    @pytest.mark.django_db
+    def test_anyone_with_open_work_is_not_idle(self, org, channels):
+        from plane.utils.deadlines.daily_report import idle_people
+
+        for key in ("dev", "lead", "director", "cto"):
+            item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
+        assert set(idle_people(org["workspace"])) == {str(org["outsider"].id)}
+
+
+@pytest.mark.contract
 class TestReportMessages:
     ITEMS = [
         {"key": "WAL-1", "name": "Payment <API>", "owners": [], "mine": True, "url": "https://x.test/a"},
@@ -246,6 +276,47 @@ class TestReportMessages:
         send.assert_called_once()
         text = send.call_args.args[1]
         assert "WAL-1" in text and "WAL-2" in text and "Payment &lt;API&gt;" in text
+
+
+@pytest.mark.contract
+class TestOverdueInTheReport:
+    @pytest.mark.django_db
+    def test_overdue_work_items_are_listed_with_their_team_lead(self, org, channels):
+        late = item(org, "Ledger export", due=TODAY - timedelta(days=3))
+        item(org, "Done late", due=TODAY - timedelta(days=5), state="completed")
+        today = item(org, "Payment API")
+
+        assert send_due_reports(now=at(18)) == {org["workspace"].slug: 4}
+
+        mine = reports(org["dev"]).get()
+        report = mine.data["deadline_report"]
+        assert [row["id"] for row in report["items"]] == [str(today.id)]
+        assert report["overdue_count"] == 1
+        row = report["overdue"][0]
+        assert row["id"] == str(late.id) and row["days_late"] == 3 and row["mine"]
+        assert row["team_leads"] == ["lead"]
+        assert report["items"][0]["team_leads"] == ["lead"]
+        assert "1 missed today" in mine.title and "1 overdue" in mine.title
+        # the lead hears about it too, without being named as their own lead
+        lead_row = reports(org["lead"]).get().data["deadline_report"]["overdue"][0]
+        assert lead_row["owners"] == ["dev"] and not lead_row["mine"]
+        # email and Telegram carry the overdue list
+        email = channels["email"].call_args_list[0].kwargs
+        assert email["overdue_count"] == 1 and email["overdue"][0]["key"] == row["key"]
+
+    @pytest.mark.django_db
+    def test_an_overdue_item_alone_sends_the_report(self, org):
+        item(org, "Ledger export", due=TODAY - timedelta(days=1))
+        assert send_due_reports(now=at(18)) == {org["workspace"].slug: 4}
+        assert reports(org["dev"]).get().title == f"Deadlines report · {TODAY:%d %b %Y} · 1 overdue"
+
+    def test_overdue_rows_in_the_email_name_the_lead_and_days(self):
+        from plane.bgtasks.deadline_task import _report_lines
+
+        rows, more = _report_lines(
+            [{"key": "WAL-9", "name": "Export", "owners": ["Hana"], "team_leads": ["Abel"], "days_late": 2}], 1
+        )
+        assert rows[0][2] == "Hana · lead Abel · 2 days late" and more == 0
 
 
 def teamspace(org, name, members, daily_report=False):

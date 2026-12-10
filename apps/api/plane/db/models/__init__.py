@@ -128,6 +128,28 @@ from .kpi import (
 )
 
 from .release import ProjectRelease, ProjectReleaseIssue, ProjectReleaseLabel
+from .qa import (
+    QaBug,
+    QaBugStatusChange,
+    QaCategory,
+    QaDefectStatus,
+    QaEvidence,
+    QaFaq,
+    QaMacro,
+    QaOption,
+    QaProjectSettings,
+    QaResult,
+    QaResultValue,
+    QaSection,
+    QaService,
+    QaTestCase,
+    QaTestResult,
+    QaTestRun,
+    QaTicketMessage,
+    QaTracker,
+    QaRequest,
+    QaWorkspaceSettings,
+)
 from .user_audit import UserAuditLog
 from .telegram import TelegramConnection
 
@@ -146,6 +168,7 @@ from .workspace_role import WorkspaceRole
 from .assistant import AssistantConversation, AssistantMessage, AssistantRule
 from .two_factor import UserTwoFactor
 from .activity_log import WorkspaceActivityLog
+from .direct_message import DirectMessage
 from .announcement import WorkspaceAnnouncement, WorkspaceAnnouncementRead
 from .response_encryption import ResponseEncryptionKey
 from .deadline import (
@@ -153,6 +176,8 @@ from .deadline import (
     DeadlineReportRecipient,
     WorkItemDeadline,
     DeadlineChangeStatus,
+    WorkStretch,
+    WorkStretchKind,
     DelayCase,
     DelayCaseStatus,
     DelayCategory,
@@ -160,3 +185,16 @@ from .deadline import (
     DelayDecisionKind,
     OPEN_CASE_STATUSES,
 )
+from .guest_share import WorkItemGuestShare
+from .project_plan import (
+    DEFAULT_PHASES,
+    PlanAction,
+    PlanDeliverable,
+    PlanDeliverableScope,
+    PlanHealth,
+    PlanPhase,
+    PlanRemark,
+    PlanStatusUpdate,
+    ProjectPlan,
+)
+from .workflow import WorkflowStep, WorkflowStepItem, WorkflowTeamLabel

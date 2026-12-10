@@ -8,7 +8,6 @@ from django.utils import timezone
 
 # Third party imports
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
@@ -18,14 +17,15 @@ from plane.utils.path_validator import sanitize_filename
 
 # Module imports
 from .base import BaseAPIView
+from plane.space.permissions import PublishedBoardAccess
 
 
 class EntityAssetEndpoint(BaseAPIView):
     def get_permissions(self):
         if self.request.method == "GET":
-            permission_classes = [AllowAny]
+            permission_classes = [PublishedBoardAccess]
         else:
-            permission_classes = [IsAuthenticated]
+            permission_classes = [PublishedBoardAccess]
         return [permission() for permission in permission_classes]
 
     def get(self, request, anchor, pk):
@@ -61,9 +61,7 @@ class EntityAssetEndpoint(BaseAPIView):
         # same-origin XSS when Spaces assets are served on the application's origin.
         storage = S3Storage(request=request)
         asset_mime_type = (asset.attributes.get("type") or "").split(";")[0].strip().lower()
-        disposition = (
-            "attachment" if asset_mime_type in settings.SCRIPT_CAPABLE_MIME_TYPES else "inline"
-        )
+        disposition = "attachment" if asset_mime_type in settings.SCRIPT_CAPABLE_MIME_TYPES else "inline"
         # Generate a presigned URL to share an S3 object
         signed_url = storage.generate_presigned_url(
             object_name=asset.asset.name,

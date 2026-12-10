@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_can_see
 from plane.db.models import (
     IssueVersion,
     IssueDescriptionVersion,
@@ -93,7 +94,7 @@ class WorkItemDescriptionVersionEndpoint(BaseAPIView):
                 is_active=True,
             ).exists()
             and not project.guest_view_all_features
-            and not issue.created_by == request.user
+            and not guest_can_see(request.user, issue)
         ):
             return Response(
                 {"error": "You are not allowed to view this issue"},

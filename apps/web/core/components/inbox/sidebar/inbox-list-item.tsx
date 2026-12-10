@@ -11,6 +11,7 @@ import { cn, renderFormattedDate } from "@plane/utils";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 // hooks
 import { useLabel } from "@/hooks/store/use-label";
+import { GuestBadge } from "@/components/guests/guest-badge";
 import { useMember } from "@/hooks/store/use-member";
 import { useProjectInbox } from "@/hooks/store/use-project-inbox";
 import { usePlatformOS } from "@/hooks/use-platform-os";
@@ -67,6 +68,8 @@ export const InboxIssueListItem = observer(function InboxIssueListItem(props: In
                 {projectIdentifier}-{issue.sequence_id}
               </div>
               <div className="flex items-center gap-2">
+                {/* requests sent in by someone from outside the company */}
+                <GuestBadge userId={issue.created_by ?? undefined} projectId={projectId} />
                 {inboxIssue.status !== -2 && <InboxIssueStatus inboxIssue={inboxIssue} iconSize={12} />}
               </div>
             </div>

@@ -20,12 +20,11 @@ from django.shortcuts import get_object_or_404
 
 # Third party imports
 from rest_framework import serializers, status
-from rest_framework.permissions import AllowAny
+from plane.space.permissions import can_open_project
 from rest_framework.response import Response
 
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
-from plane.app.serializers.project_team import get_eligible_member_ids
 from plane.app.views.project_team.helpers import is_project_admin
 from plane.db.models import Page, PageShareMember, ProjectMember
 from plane.utils.public_page_assets import public_page_asset_response
@@ -67,10 +66,31 @@ def reset_page_sharing(page):
         page.save(update_fields=["share_token", "updated_at"])
 
 
+def shareable_user_ids(project_id):
+    """The people a page can be shared with: the project's active members and guests (no bots)."""
+    return {
+        str(member_id)
+        for member_id in ProjectMember.objects.filter(
+            project_id=project_id, is_active=True, member__is_bot=False
+        ).values_list("member_id", flat=True)
+    }
+
+
+def is_project_guest(user, project_id):
+    return ProjectMember.objects.filter(
+        project_id=project_id, member=user, is_active=True, role=ROLE.GUEST.value
+    ).exists()
+
+
+def guest_page_q(user):
+    """The pages a guest sees (read-only): their own, the project's pages and those shared with them."""
+    return visible_page_q(user)
+
+
 def can_edit_project_page(user, page, slug, project_id):
     """
     The owner and project admins always; anyone else only when the page lets the people it's shared with edit it:
-    invited people on "Specific people", non-guest project members on "Project" and "Public link".
+    invited people on "Specific people" (guests included), non-guest project members on "Project" and "Public link".
     """
     if page.owned_by_id == user.id or is_project_admin(user, slug, project_id):
         return True
@@ -81,6 +101,8 @@ def can_edit_project_page(user, page, slug, project_id):
         return False
     if level == SPECIFIC_USERS:
         return is_shared_with(page, user)
+    if is_project_guest(user, project_id):
+        return False
     return ProjectMember.objects.filter(
         project_id=project_id, member=user, is_active=True, role__gte=ROLE.MEMBER.value
     ).exists()
@@ -113,10 +135,10 @@ class ProjectPageShareSerializer(serializers.Serializer):
             unique_ids = list(dict.fromkeys(str(user_id) for user_id in attrs.get("shared_user_ids") or []))
             if not unique_ids:
                 raise serializers.ValidationError({"shared_user_ids": "Pick at least one person to share with."})
-            eligible_ids = get_eligible_member_ids(self.context["project_id"])
+            eligible_ids = shareable_user_ids(self.context["project_id"])
             if any(user_id not in eligible_ids for user_id in unique_ids):
                 raise serializers.ValidationError(
-                    {"shared_user_ids": "Pages can only be shared with active members (not guests) of this project."}
+                    {"shared_user_ids": "Pages can only be shared with this project's members and guests."}
                 )
             attrs["shared_user_ids"] = unique_ids
         return attrs
@@ -227,16 +249,19 @@ def public_project_page(token):
     )
 
 
-class PublicProjectPageEndpoint(BaseAPIView):
-    """Read-only view of a project page published through a public link. No account required."""
+NOT_INVITED = "You need to be invited to this project to open this page."
 
-    permission_classes = [AllowAny]
-    authentication_classes = []
+
+class PublicProjectPageEndpoint(BaseAPIView):
+    """Read-only view of a project page published through a link.
+    Only for someone logged in who is a member or guest of its project."""
 
     def get(self, request, token):
         page = public_project_page(token)
         if page is None:
             return Response({"error": "Page not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_open_project(request.user, page.projects.values_list("id", flat=True).first(), page.workspace_id):
+            return Response({"error": NOT_INVITED}, status=status.HTTP_403_FORBIDDEN)
         project = page.projects.filter(archived_at__isnull=True).first()
         return Response(
             {
@@ -252,13 +277,13 @@ class PublicProjectPageEndpoint(BaseAPIView):
 
 
 class PublicProjectPageAssetEndpoint(BaseAPIView):
-    """An image of a project page published through a public link (only the page's own images). No account required."""
-
-    permission_classes = [AllowAny]
-    authentication_classes = []
+    """An image of a project page published through a link (only the page's own images).
+    Only for someone logged in who is a member or guest of its project."""
 
     def get(self, request, token, asset_id):
         page = public_project_page(token)
         if page is None:
             return Response({"error": "Page not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_open_project(request.user, page.projects.values_list("id", flat=True).first(), page.workspace_id):
+            return Response({"error": NOT_INVITED}, status=status.HTTP_403_FORBIDDEN)
         return public_page_asset_response(request, page.workspace_id, page.description_html, asset_id)

@@ -26,6 +26,7 @@ import { DateDropdown } from "@/components/dropdowns/date";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { useStateMemberIds } from "@/components/project-states/use-state-member-ids";
 import { ModuleDropdown } from "@/components/dropdowns/module/dropdown";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
@@ -59,6 +60,8 @@ export interface IIssueProperties {
 
 export const IssueProperties = observer(function IssueProperties(props: IIssueProperties) {
   const { issue, updateIssue, displayProperties, isReadOnly, className, isEpic = false } = props;
+  // new assignees come from the people of the state's teamspaces
+  const assignableIds = useStateMemberIds(issue?.project_id ?? undefined, issue?.state_id, issue?.assignee_ids ?? []);
   // i18n
   const { t } = useTranslation();
   // store hooks
@@ -421,6 +424,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             projectId={issue?.project_id}
             value={issue?.assignee_ids}
             onChange={handleAssignee}
+            memberIds={assignableIds}
             disabled={!canChange("assignees")}
             multiple
             buttonVariant={issue.assignee_ids?.length > 0 ? "transparent-without-text" : "border-without-text"}

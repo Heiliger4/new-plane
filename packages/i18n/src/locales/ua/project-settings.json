@@ -351,12 +351,26 @@
         "toggle_title": "Увімкнути сторінки",
         "toggle_description": "Учасники проекту зможуть створювати та редагувати сторінки."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Релізи",
         "short_title": "Релізи",
         "description": "Групуйте робочі елементи у версійні релізи з відстеженням прогресу, відповідальним за реліз і списком змін.",
         "toggle_title": "Увімкнути релізи",
         "toggle_description": "Показувати вкладку «Релізи» в навігації цього проєкту."
+      },
+      "plan": {
+        "title": "План",
+        "short_title": "План",
+        "description": "Результати за етапами, прогрес за їхніми задачами та щотижневий звіт про стан.",
+        "toggle_title": "Увімкнути план",
+        "toggle_description": "Показувати вкладку «План» у навігації проєкту."
       },
       "teamspaces": {
         "title": "Командні простори",

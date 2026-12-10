@@ -45,6 +45,12 @@ export type TNotificationDeadlineReportItem = {
   owners: string[];
   /** the receiver is one of them */
   mine: boolean;
+  /** the team leads of its owners in its project */
+  team_leads?: string[];
+  /** its due date */
+  due?: string | null;
+  /** overdue items: days past the due date */
+  days_late?: number;
   url: string;
 };
 
@@ -53,6 +59,23 @@ export type TNotificationDeadlineReport = {
   /** how many work items missed their deadline (the list may be shorter) */
   count: number;
   items: TNotificationDeadlineReportItem[];
+  /** every work item still past its due date (the list may be shorter than overdue_count) */
+  overdue?: TNotificationDeadlineReportItem[];
+  overdue_count?: number;
+  /** the receiver's team members with no open work (for team leads and directors) */
+  idle?: { member_id: string; name: string; url: string }[];
+  idle_count?: number;
+};
+
+export type TNotificationDefect = {
+  id: string;
+  project_id: string;
+  /** like BUG-12 */
+  key: string;
+  title: string;
+  tracker: string;
+  /** "defect", or "ticket" in a help desk */
+  noun: string;
 };
 
 export type TNotificationData = {
@@ -62,6 +85,8 @@ export type TNotificationData = {
   mention?: TNotificationMention;
   /** the evening report of the day's missed deadlines (entity_name "deadline_report") */
   deadline_report?: TNotificationDeadlineReport;
+  /** a defect or ticket assigned to the receiver (entity_name "qa_bug") */
+  defect?: TNotificationDefect;
   issue_activity?: {
     id: string | undefined;
     actor: string | undefined;

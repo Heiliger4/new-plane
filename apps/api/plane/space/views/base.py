@@ -13,7 +13,6 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status
 from rest_framework.exceptions import APIException
 from rest_framework.filters import SearchFilter
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
@@ -23,6 +22,7 @@ from plane.utils.exception_logger import log_exception
 from plane.utils.paginator import BasePaginator
 from plane.authentication.session import BaseSessionAuthentication
 from plane.utils.project_freeze import refuse_if_frozen
+from plane.space.permissions import PublishedBoardAccess
 
 
 class TimezoneMixin:
@@ -44,7 +44,7 @@ class TimezoneMixin:
 class BaseViewSet(TimezoneMixin, ModelViewSet, BasePaginator):
     model = None
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [PublishedBoardAccess]
 
     filter_backends = (DjangoFilterBackend, SearchFilter)
 
@@ -130,7 +130,7 @@ class BaseViewSet(TimezoneMixin, ModelViewSet, BasePaginator):
 
 
 class BaseAPIView(TimezoneMixin, APIView, BasePaginator):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [PublishedBoardAccess]
 
     filter_backends = (DjangoFilterBackend, SearchFilter)
 

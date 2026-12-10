@@ -599,11 +599,32 @@ def detailed_items(items):
         .values_list("issue_id", "module_id", "module__name")
     ):
         modules[issue_id].append({"id": str(module_id), "name": module_name})
+    # the team leads of the assignees' teamspaces in the work item's project (not the assignees themselves)
+    project_of = {item.id: item.project_id for item in items}
+    everyone = {assignee for ids in assignees.values() for assignee in ids}
+    teams_of = defaultdict(set)
+    for member_id, team_id, project_id in ProjectTeamMember.objects.filter(
+        member_id__in=everyone, team__project_id__in=set(project_of.values()), team__deleted_at__isnull=True
+    ).values_list("member_id", "team_id", "team__project_id"):
+        teams_of[(str(member_id), project_id)].add(team_id)
+    leads_of_team = lead_ids_by_team({team for teams in teams_of.values() for team in teams})
+
+    def team_leads(item_id):
+        ids = assignees[item_id]
+        leads = {
+            lead
+            for assignee in ids
+            for team in teams_of[(assignee, project_of[item_id])]
+            for lead in leads_of_team[team]
+        }
+        return sorted(leads - set(ids))
+
     return [
         {
             **serialize_work_item(item),
             "state_color": item.state.color if item.state else None,
             "assignee_ids": assignees[item.id],
+            "team_lead_ids": team_leads(item.id),
             "modules": modules[item.id],
         }
         for item in items
@@ -633,10 +654,30 @@ def overdue_overview(user, workspace):
     buckets = {"under_week": 0, "weeks": 0, "over_month": 0}
     by_project = defaultdict(list)
     projects = {}
+    from plane.utils.deadlines.handoff import sent_back_counts
+
+    sent_back = sent_back_counts([item.id for item in items])
+    # the teamspaces whose state each item is late in (e.g. QA), to find what is late in a teamspace
+    state_teams = defaultdict(list)
+    for state_id, team_name in (
+        State.teams.through.objects.filter(
+            state_id__in={item.state_id for item in items}, projectteam__deleted_at__isnull=True
+        )
+        .order_by("projectteam__name")
+        .values_list("state_id", "projectteam__name")
+    ):
+        state_teams[state_id].append(team_name)
     for row, item in zip(detailed_items(items), items):
         days = (today - item.target_date).days
         buckets["under_week" if days < 7 else "weeks" if days <= 30 else "over_month"] += 1
-        by_project[item.project_id].append({**row, "days_overdue": days})
+        by_project[item.project_id].append(
+            {
+                **row,
+                "days_overdue": days,
+                "sent_back": sent_back.get(str(item.id), 0),
+                "state_teams": state_teams[item.state_id],
+            }
+        )
         projects[item.project_id] = item.project
     rows = [
         {
@@ -870,6 +911,15 @@ def people_overview(user, workspace, member_ids=None):
         )
     }
     everyone = set(workspace_members.values_list("member_id", flat=True)) | {pid for pid in totals if pid}
+    # times work came back to each person for rework (in the visible projects)
+    from plane.db.models import WorkStretch, WorkStretchKind
+
+    sent_back = defaultdict(int)
+    for assignee_ids in WorkStretch.objects.filter(
+        project_id__in=project_ids, kind=WorkStretchKind.SEND_BACK
+    ).values_list("assignee_ids", flat=True):
+        for assignee_id in set(assignee_ids or []):
+            sent_back[str(assignee_id)] += 1
     titles = member_roles(workspace, list(everyone))
     role_names = workspace_role_names(workspace, list(everyone))
     # names come with the rows, so people who joined after the page loaded its member list still show by name
@@ -889,6 +939,7 @@ def people_overview(user, workspace, member_ids=None):
             ),
             "teamspaces": teams_by_member.get(member_id, []),
             "global_team": global_team_of.get(member_id),
+            "sent_back": sent_back.get(str(member_id), 0),
         }
         for member_id in everyone
     ]

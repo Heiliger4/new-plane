@@ -351,12 +351,26 @@
         "toggle_title": "Activați paginile",
         "toggle_description": "Membrii proiectului vor putea crea și edita pagini."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Lansări",
         "short_title": "Lansări",
         "description": "Grupați elementele de lucru în lansări versionate, cu progres în timp real, un responsabil de lansare și un jurnal de modificări.",
         "toggle_title": "Activați lansările",
         "toggle_description": "Afișați fila Lansări în navigarea acestui proiect."
+      },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Livrabile pe faze, progres din munca lor și o actualizare săptămânală a stării.",
+        "toggle_title": "Activează planul",
+        "toggle_description": "Afișează fila Plan în navigarea proiectului."
       },
       "teamspaces": {
         "title": "Spații de echipă",

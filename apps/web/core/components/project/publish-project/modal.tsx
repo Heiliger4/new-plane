@@ -309,7 +309,7 @@ export const PublishProjectModal = observer(function PublishProjectModal(props: 
         <div className="relative mt-4 flex items-center justify-between border-t border-subtle px-5 py-4">
           <div className="flex items-center gap-1 text-13 text-placeholder">
             <GlobeIcon className="size-3.5" />
-            <div className="text-13">Anyone with the link can access</div>
+            <div className="text-13">Members and invited guests of this project can open it after logging in</div>
           </div>
           {!fetchSettingsLoader && (
             <div className="relative flex items-center gap-2">

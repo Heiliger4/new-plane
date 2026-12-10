@@ -1,15 +1,15 @@
 # Third Party imports
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny
 
 # Module imports
 from .base import BaseAPIView
 from plane.db.models import DeployBoard, Label
+from plane.space.permissions import PublishedBoardAccess
 
 
 class ProjectLabelsEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor):
         deploy_board = DeployBoard.objects.filter(anchor=anchor).first()

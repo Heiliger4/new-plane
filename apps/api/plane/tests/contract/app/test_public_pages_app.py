@@ -1,6 +1,6 @@
 """
-Published projects (space, /api/public/): what anyone with the link can read, and what signed-in visitors can do
-only when the workspace turned it on. Nothing of an unpublished project, or of another project, is reachable.
+Published projects (space, /api/public/): only logged-in members and invited guests of the project can open them;
+nobody else, with or without the link. Nothing of an unpublished project, or of another project, is reachable.
 """
 
 from unittest import mock
@@ -68,12 +68,19 @@ def published(db, workspace, create_user):
     return {"project": project, "issue": issue, "board": board, "intake": intake, "secret": secret}
 
 
-def visitor():
+def visitor(published=None):
+    """A logged-in user; invited to the published project as a guest when `published` is given."""
     uid = uuid4().hex[:8]
     user = User.objects.create(email=f"visitor-{uid}@example.com", username=f"visitor_{uid}", first_name="Vi")
+    if published:
+        ProjectMember.objects.create(project=published["project"], member=user, role=5, is_active=True)
     client = APIClient()
     client.force_authenticate(user=user)
     return user, client
+
+
+def reader(published):
+    return visitor(published)[1]
 
 
 def anchor_url(published, path=""):
@@ -84,33 +91,33 @@ def anchor_url(published, path=""):
 class TestReadingAPublishedProject:
     @pytest.mark.django_db
     @pytest.mark.parametrize("path", ["settings/", "meta/", "states/", "labels/", "cycles/", "modules/", "members/"])
-    def test_project_details_are_public(self, published, path):
-        assert APIClient().get(anchor_url(published, path)).status_code == status.HTTP_200_OK
+    def test_project_details_for_invited_people(self, published, path):
+        assert reader(published).get(anchor_url(published, path)).status_code == status.HTTP_200_OK
 
     @pytest.mark.django_db
     def test_work_items_of_that_project_only(self, published):
-        response = APIClient().get(anchor_url(published, "issues/"))
+        response = reader(published).get(anchor_url(published, "issues/"))
         assert response.status_code == status.HTTP_200_OK
         assert "Secret" not in str(response.data) and "Visible" in str(response.data)
 
     @pytest.mark.django_db
     @pytest.mark.parametrize("group_by", ["state_id", "priority", "labels__id", "assignees__id"])
     def test_grouped_lists(self, published, group_by):
-        response = APIClient().get(anchor_url(published, "issues/"), {"group_by": group_by})
+        response = reader(published).get(anchor_url(published, "issues/"), {"group_by": group_by})
         assert response.status_code == status.HTTP_200_OK, response.data
 
     @pytest.mark.django_db
     def test_one_work_item(self, published):
-        assert APIClient().get(anchor_url(published, f"issues/{published['issue'].id}/")).status_code == 200
-        hidden = APIClient().get(anchor_url(published, f"issues/{published['secret'].id}/"))
+        assert reader(published).get(anchor_url(published, f"issues/{published['issue'].id}/")).status_code == 200
+        hidden = reader(published).get(anchor_url(published, f"issues/{published['secret'].id}/"))
         assert hidden.status_code == status.HTTP_404_NOT_FOUND
 
     @pytest.mark.django_db
     def test_unknown_or_unpublished_links_show_nothing(self, published):
-        assert APIClient().get("/api/public/anchor/not-a-real-anchor/issues/").status_code == 404
+        assert reader(published).get("/api/public/anchor/not-a-real-anchor/issues/").status_code == 404
         anchor = published["board"].anchor
         published["board"].delete()
-        assert APIClient().get(f"/api/public/anchor/{anchor}/issues/").status_code == 404
+        assert reader(published).get(f"/api/public/anchor/{anchor}/issues/").status_code == 404
 
     @pytest.mark.django_db
     def test_anchor_lookup_and_workspace_boards(self, session_client, workspace, published):
@@ -122,25 +129,46 @@ class TestReadingAPublishedProject:
 
 
 @pytest.mark.contract
+class TestOnlyInvitedPeople:
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("path", ["settings/", "meta/", "states/", "issues/", "members/"])
+    def test_anonymous_and_uninvited_are_refused(self, published, path):
+        assert APIClient().get(anchor_url(published, path)).status_code == status.HTTP_401_UNAUTHORIZED
+        _, outsider = visitor()
+        assert outsider.get(anchor_url(published, path)).status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.django_db
+    def test_inactive_guest_is_refused(self, published):
+        user, client = visitor(published)
+        ProjectMember.objects.filter(member=user).update(is_active=False)
+        assert client.get(anchor_url(published, "issues/")).status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.django_db
+    def test_members_and_guests_get_in(self, published, session_client):
+        assert session_client.get(anchor_url(published, "issues/")).status_code == status.HTTP_200_OK
+        assert reader(published).get(anchor_url(published, "issues/")).status_code == status.HTTP_200_OK
+
+
+@pytest.mark.contract
 class TestTakingPart:
     @pytest.mark.django_db
     def test_comments_by_signed_in_visitors(self, published):
-        user, client = visitor()
+        user, client = visitor(published)
         url = anchor_url(published, f"issues/{published['issue'].id}/comments/")
         assert APIClient().post(url, {"comment_html": "<p>Hi</p>"}, format="json").status_code == 401
         response = client.post(url, {"comment_html": "<p>Hi</p>"}, format="json")
         assert response.status_code == status.HTTP_201_CREATED, response.data
         comment = response.data["id"]
-        assert APIClient().get(url).status_code == status.HTTP_200_OK
+        assert reader(published).get(url).status_code == status.HTTP_200_OK
         assert client.patch(f"{url}{comment}/", {"comment_html": "<p>Hello</p>"}, format="json").status_code == 200
         # someone else can't change it
-        _, other = visitor()
+        _, other = visitor(published)
         assert other.patch(f"{url}{comment}/", {"comment_html": "<p>x</p>"}, format="json").status_code == 404
         assert client.delete(f"{url}{comment}/").status_code == status.HTTP_204_NO_CONTENT
 
     @pytest.mark.django_db
     def test_comment_reactions(self, published):
-        user, client = visitor()
+        user, client = visitor(published)
         comment = IssueComment.objects.create(
             issue=published["issue"], project=published["project"], comment_html="<p>Hi</p>", actor=user
         )
@@ -151,7 +179,7 @@ class TestTakingPart:
 
     @pytest.mark.django_db
     def test_reactions_and_votes(self, published):
-        _, client = visitor()
+        _, client = visitor(published)
         reactions = anchor_url(published, f"issues/{published['issue'].id}/reactions/")
         assert client.post(reactions, {"reaction": "🎉"}, format="json").status_code == status.HTTP_201_CREATED
         assert [item["reaction"] for item in client.get(reactions).data] == ["🎉"]
@@ -166,7 +194,7 @@ class TestTakingPart:
         DeployBoard.objects.filter(pk=published["board"].pk).update(
             is_comments_enabled=False, is_reactions_enabled=False, is_votes_enabled=False
         )
-        _, client = visitor()
+        _, client = visitor(published)
         issue = published["issue"].id
         assert (
             client.post(
@@ -191,7 +219,7 @@ class TestOtherProjectsStayPrivate:
 
     @pytest.mark.django_db
     def test_no_comments_reactions_or_votes_on_other_projects(self, published):
-        _, client = visitor()
+        _, client = visitor(published)
         secret = published["secret"].id
         comment = client.post(anchor_url(published, f"issues/{secret}/comments/"), {"comment_html": "x"}, format="json")
         assert comment.status_code == status.HTTP_404_NOT_FOUND
@@ -210,7 +238,7 @@ class TestOtherProjectsStayPrivate:
             actor=create_user,
             access="EXTERNAL",
         )
-        _, client = visitor()
+        _, client = visitor(published)
         url = anchor_url(published, f"comments/{hidden_comment.id}/reactions/")
         assert client.post(url, {"reaction": "👍"}, format="json").status_code == status.HTTP_404_NOT_FOUND
 
@@ -223,7 +251,7 @@ class TestOtherProjectsStayPrivate:
             actor=create_user,
             access="EXTERNAL",
         )
-        response = APIClient().get(anchor_url(published, f"issues/{published['secret'].id}/comments/"))
+        response = reader(published).get(anchor_url(published, f"issues/{published['secret'].id}/comments/"))
         assert "internal" not in str(response.data)
 
 
@@ -231,7 +259,7 @@ class TestOtherProjectsStayPrivate:
 class TestPublicIntake:
     @pytest.mark.django_db
     def test_submitting_and_listing_requests(self, published):
-        _, client = visitor()
+        _, client = visitor(published)
         url = anchor_url(published, f"intakes/{published['intake'].id}/intake-issues/")
         assert client.post(url, {"issue": {}}, format="json").status_code == status.HTTP_400_BAD_REQUEST
         bad_priority = {"issue": {"name": "Bug", "priority": "panic"}}
@@ -245,7 +273,7 @@ class TestPublicIntake:
     @pytest.mark.django_db
     def test_no_intake_published(self, published):
         DeployBoard.objects.filter(pk=published["board"].pk).update(intake=None)
-        _, client = visitor()
+        _, client = visitor(published)
         url = anchor_url(published, f"intakes/{published['intake'].id}/intake-issues/")
         assert client.post(url, {"issue": {"name": "x"}}, format="json").status_code == status.HTTP_400_BAD_REQUEST
         assert client.get(url).status_code == status.HTTP_400_BAD_REQUEST
@@ -255,7 +283,7 @@ class TestPublicIntake:
 class TestPublicFiles:
     @pytest.mark.django_db
     def test_upload_confirm_delete_restore_and_view(self, published):
-        user, client = visitor()
+        user, client = visitor(published)
         url = f"/api/public/assets/v2/anchor/{published['board'].anchor}/"
         assert (
             client.post(url, {"name": "a.png", "type": "image/png", "entity_type": "NOPE"}, format="json").status_code
@@ -280,12 +308,12 @@ class TestPublicFiles:
         )
         assert response.status_code == status.HTTP_200_OK, response.data
         asset_id = response.data["asset_id"]
-        assert APIClient().get(f"{url}{asset_id}/").status_code == status.HTTP_404_NOT_FOUND  # not uploaded yet
+        assert reader(published).get(f"{url}{asset_id}/").status_code == status.HTTP_404_NOT_FOUND  # not uploaded yet
         assert client.patch(f"{url}{asset_id}/", {}, format="json").status_code == 204
-        viewed = APIClient().get(f"{url}{asset_id}/")
+        viewed = reader(published).get(f"{url}{asset_id}/")
         assert viewed.status_code == status.HTTP_302_FOUND
         # only the uploader can change it
-        _, other = visitor()
+        _, other = visitor(published)
         assert other.delete(f"{url}{asset_id}/").status_code == status.HTTP_404_NOT_FOUND
         assert client.delete(f"{url}{asset_id}/").status_code == 204
         assert client.post(f"{url}restore/{asset_id}/").status_code == 204
@@ -300,7 +328,7 @@ class TestPublicFiles:
             is_uploaded=True,
             entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
         )
-        response = APIClient().get(f"/api/public/assets/v2/anchor/{published['board'].anchor}/{attachment.id}/")
+        response = reader(published).get(f"/api/public/assets/v2/anchor/{published['board'].anchor}/{attachment.id}/")
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
@@ -324,7 +352,7 @@ class TestPublicBoardGrouping:
     @pytest.mark.django_db
     @pytest.mark.parametrize("group_by", GROUPS)
     def test_every_grouping_shows_only_this_project(self, published, group_by):
-        response = APIClient().get(anchor_url(published, "issues/"), {"group_by": group_by})
+        response = reader(published).get(anchor_url(published, "issues/"), {"group_by": group_by})
         assert response.status_code == 200, (group_by, response.data)
         assert "Visible" in str(response.data) and "Secret" not in str(response.data)
 
@@ -332,9 +360,11 @@ class TestPublicBoardGrouping:
     @pytest.mark.parametrize("sub_group_by", ["priority", "labels__id", "assignees__id"])
     def test_sub_grouping(self, published, sub_group_by):
         params = {"group_by": "state_id", "sub_group_by": sub_group_by}
-        response = APIClient().get(anchor_url(published, "issues/"), params)
+        response = reader(published).get(anchor_url(published, "issues/"), params)
         assert response.status_code == 200
-        same = APIClient().get(anchor_url(published, "issues/"), {"group_by": "priority", "sub_group_by": "priority"})
+        same = reader(published).get(
+            anchor_url(published, "issues/"), {"group_by": "priority", "sub_group_by": "priority"}
+        )
         assert same.status_code == 400
 
 
@@ -345,7 +375,7 @@ class TestPublicIntakeRequests:
 
     @pytest.mark.django_db
     def test_submit_list_and_edit_own_request(self, published):
-        _, client = visitor()
+        _, client = visitor(published)
         created = client.post(self.url(published), {"issue": {"name": "Dark mode", "priority": "low"}}, format="json")
         assert created.status_code == 200, created.data
         listed = client.get(self.url(published))
@@ -359,13 +389,13 @@ class TestPublicIntakeRequests:
 
     @pytest.mark.django_db
     def test_refusals(self, published):
-        _, client = visitor()
+        _, client = visitor(published)
         url = self.url(published)
         assert client.post(url, {"issue": {}}, format="json").status_code == 400
         assert client.post(url, {"issue": {"name": "x", "priority": "panic"}}, format="json").status_code == 400
         created = client.post(url, {"issue": {"name": "Mine"}}, format="json")
         intake_issue = IntakeIssue.objects.get(issue_id=created.data["id"])
-        _, other = visitor()
+        _, other = visitor(published)
         response = other.patch(self.url(published, f"{intake_issue.id}/"), {"issue": {"name": "Hacked"}}, format="json")
         assert response.status_code == 400
         assert Issue.all_objects.get(pk=created.data["id"]).name == "Mine"
@@ -374,7 +404,7 @@ class TestPublicIntakeRequests:
     @pytest.mark.django_db
     def test_switched_off_intake(self, published):
         DeployBoard.objects.filter(pk=published["board"].pk).update(intake=None)
-        _, client = visitor()
+        _, client = visitor(published)
         assert client.get(self.url(published)).status_code == 400
         assert client.post(self.url(published), {"issue": {"name": "x"}}, format="json").status_code == 400
 
@@ -386,8 +416,8 @@ class TestPublicRequestsArePrivate:
 
     @pytest.mark.django_db
     def test_visitors_see_and_remove_only_their_own(self, published):
-        _, mine = visitor()
-        _, theirs = visitor()
+        _, mine = visitor(published)
+        _, theirs = visitor(published)
         created = mine.post(self.url(published), {"issue": {"name": "Salary complaint"}}, format="json")
         intake_issue = IntakeIssue.objects.get(issue_id=created.data["id"])
         assert "Salary complaint" in str(mine.get(self.url(published)).data)
@@ -400,7 +430,7 @@ class TestPublicRequestsArePrivate:
 
     @pytest.mark.django_db
     def test_another_intake_is_refused(self, published):
-        _, client = visitor()
+        _, client = visitor(published)
         other = anchor_url(published, f"intakes/{uuid4()}/intake-issues/{uuid4()}/")
         assert client.get(other).status_code == 400
         assert client.delete(other).status_code == 400
@@ -412,7 +442,7 @@ class TestPublicFileLinks:
     def test_unpublished_boards_and_bad_links(self, published, workspace):
         from plane.db.models import FileAsset, IssueComment
 
-        user, client = visitor()
+        user, client = visitor(published)
         missing = "/api/public/assets/v2/anchor/no-such-board/"
         assert client.post(missing, {"name": "a.png", "type": "image/png", "size": 1}, format="json").status_code == 404
         assert client.patch(f"{missing}{uuid4()}/", {}, format="json").status_code == 404
@@ -456,7 +486,7 @@ class TestSwitchedOffAfterTheFact:
 
     @pytest.mark.django_db
     def test_existing_comments_and_reactions_are_frozen(self, published):
-        user, client = visitor()
+        user, client = visitor(published)
         issue = published["issue"].id
         comments = anchor_url(published, f"issues/{issue}/comments/")
         comment = client.post(comments, {"comment_html": "<p>Hi</p>"}, format="json").data["id"]
@@ -476,7 +506,7 @@ class TestSwitchedOffAfterTheFact:
 
     @pytest.mark.django_db
     def test_bad_bodies(self, published):
-        _, client = visitor()
+        _, client = visitor(published)
         issue = published["issue"].id
         comments = anchor_url(published, f"issues/{issue}/comments/")
         assert client.post(comments, {"comment_html": "<p>x</p>", "access": "NOPE"}, format="json").status_code == 400

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Eye,
   FileStack,
+  FileSpreadsheet,
   Info,
   Layers3,
   Loader2,
@@ -37,9 +38,11 @@ import { refreshFeaturePermissions } from "@/components/workspace-roles/use-feat
 import type { TWhose } from "./work-item-access";
 import {
   ALWAYS_ON_PERMISSIONS,
+  IMPORT_KEYS,
   PROPERTY_GROUPS,
   SIMPLE_ROWS,
   WORK_ITEM_PERMISSION_PRESETS,
+  applyPreset,
   clonePermissions,
   countPermissions,
   matchingPreset,
@@ -48,6 +51,7 @@ import {
 } from "./work-item-access";
 import { globalTeamService, useGlobalTeams } from "./use-global-teams";
 import { OnOffSwitch as Pill } from "@/components/common/on-off-switch";
+import { TeamspaceTrackerPermissions } from "@/components/qa/teamspace-tracker-permissions";
 
 const ROW_ICONS: Record<string, LucideIcon> = {
   create: Plus,
@@ -69,6 +73,8 @@ const PRESET_CARDS: Record<string, { icon: LucideIcon; blurb: string }> = {
 type TOptions = {
   is_default: boolean;
   can_decide_intake: boolean;
+  can_move_across_teams: boolean;
+  can_send_back: boolean;
   appear_on_dashboard: boolean;
   daily_report: boolean;
 };
@@ -111,6 +117,45 @@ const rowTitle = (icon: LucideIcon, label: string, description: string) => {
   );
 };
 
+/** A sub-row for importing from Excel, inside the Create or Edit row (three grid cells) */
+function ImportRow(props: {
+  label: string;
+  description: string;
+  own: { on: boolean; onToggle: () => void };
+  others?: { on: boolean; onToggle: () => void };
+  readOnly: boolean;
+}) {
+  const { label, description, own, others, readOnly } = props;
+  return (
+    <div className="grid grid-cols-[1fr_150px_150px] items-center gap-2 px-3 py-1.5">
+      <span className="flex items-center gap-2 pl-12 text-13 text-secondary">
+        <FileSpreadsheet className="size-3.5 flex-shrink-0 text-success-primary" />
+        {label}
+        <span className="text-11 text-tertiary">· {description}</span>
+      </span>
+      {(
+        [
+          ["own", own],
+          ["others", others],
+        ] as const
+      ).map(([whose, box]) => (
+        <span key={whose} className="flex justify-center">
+          {box ? (
+            <Pill
+              state={box.on ? "on" : "off"}
+              label={`${label}, ${whoseLabel(whose)} work items`}
+              disabled={readOnly}
+              onToggle={box.onToggle}
+            />
+          ) : (
+            <span className="text-placeholder">—</span>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Settings → Teamspaces → Permissions: what a teamspace's people may do with their own work items (created by or
  * assigned to them) and with others', down to each property, plus the teamspace's other switches.
@@ -137,6 +182,8 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
     setOptions({
       is_default: team.is_default,
       can_decide_intake: team.can_decide_intake,
+      can_move_across_teams: team.can_move_across_teams ?? false,
+      can_send_back: team.can_send_back ?? false,
       appear_on_dashboard: team.appear_on_dashboard,
       daily_report: team.daily_report,
     });
@@ -159,7 +206,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
   const { selected, total } = countPermissions(permissions);
   // how many switches differ from what is saved (for the save bar)
   const changeCount =
-    SIMPLE_ROWS.flatMap((row) => [row.own, row.others])
+    [...SIMPLE_ROWS.flatMap((row) => [row.own, row.others]), ...IMPORT_KEYS]
       .filter((key): key is TWorkItemPermissionKey => !!key)
       .filter((key) => permissions[key] !== saved[key]).length +
     (Object.keys(permissions.fields) as TWorkItemProperty[]).reduce(
@@ -167,9 +214,16 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         count + WHOSE.filter((whose) => permissions.fields[property][whose] !== saved.fields[property][whose]).length,
       0
     ) +
-    (["is_default", "can_decide_intake", "appear_on_dashboard", "daily_report"] as const).filter(
-      (key) => options[key] !== team[key]
-    ).length;
+    (
+      [
+        "is_default",
+        "can_decide_intake",
+        "can_move_across_teams",
+        "can_send_back",
+        "appear_on_dashboard",
+        "daily_report",
+      ] as const
+    ).filter((key) => options[key] !== (team[key] ?? false)).length;
   const dirty = changeCount > 0;
 
   const update = (change: (next: TWorkItemPermissions) => void) => {
@@ -188,6 +242,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         next[row.own] = value || ALWAYS_ON_PERMISSIONS.includes(row.own);
         if (row.others) next[row.others] = value || ALWAYS_ON_PERMISSIONS.includes(row.others);
       }
+      for (const key of IMPORT_KEYS) next[key] = value;
       for (const property of Object.keys(next.fields) as TWorkItemProperty[])
         next.fields[property] = { own: value, others: value };
     });
@@ -196,6 +251,8 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
     setOptions({
       is_default: team.is_default,
       can_decide_intake: team.can_decide_intake,
+      can_move_across_teams: team.can_move_across_teams ?? false,
+      can_send_back: team.can_send_back ?? false,
       appear_on_dashboard: team.appear_on_dashboard,
       daily_report: team.daily_report,
     });
@@ -302,7 +359,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
                   <button
                     key={option.key}
                     type="button"
-                    onClick={() => setPermissions(clonePermissions(option.permissions))}
+                    onClick={() => setPermissions(applyPreset(permissions, option.permissions))}
                     className={cn(
                       "group relative flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all",
                       active
@@ -360,8 +417,54 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
             </div>
 
             <div className="space-y-2 px-3 pb-4">
-              {/* Create and View */}
-              {SIMPLE_ROWS.slice(0, 2).map((row) => (
+              {/* Create: folds out to importing new work items */}
+              {(() => {
+                const expanded = open.create ?? permissions.import_create;
+                return (
+                  <div className="overflow-hidden rounded-xl border border-subtle">
+                    <div className="grid grid-cols-[1fr_150px_150px] items-center gap-2 px-3 py-2.5 transition-colors hover:bg-layer-1/50">
+                      <button
+                        type="button"
+                        onClick={() => setOpen({ ...open, create: !expanded })}
+                        className="flex items-center gap-2 text-left"
+                        aria-expanded={expanded}
+                      >
+                        {rowTitle(ROW_ICONS.create, SIMPLE_ROWS[0].label, SIMPLE_ROWS[0].description)}
+                        <span className="ml-1 flex items-center gap-1 rounded-full bg-layer-1 px-2 py-0.5 text-11 whitespace-nowrap text-tertiary">
+                          <FileSpreadsheet className="size-3" />
+                          Import
+                          <ChevronDown className={cn("size-3 transition-transform", { "rotate-180": expanded })} />
+                        </span>
+                      </button>
+                      <span className="flex justify-center">
+                        <Pill
+                          state={permissions.create ? "on" : "off"}
+                          label="Create work items"
+                          disabled={readOnly}
+                          onToggle={() => setKey("create", !permissions.create)}
+                        />
+                      </span>
+                      <span className="flex justify-center text-placeholder">—</span>
+                    </div>
+                    {expanded && (
+                      <div className="border-t border-subtle bg-layer-1/40 py-1">
+                        <ImportRow
+                          label="Import from Excel"
+                          description="into the Backlog only"
+                          own={{
+                            on: permissions.import_create,
+                            onToggle: () => setKey("import_create", !permissions.import_create),
+                          }}
+                          readOnly={readOnly}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* View */}
+              {SIMPLE_ROWS.slice(1, 2).map((row) => (
                 <div
                   key={row.action}
                   className="grid grid-cols-[1fr_150px_150px] items-center gap-2 rounded-xl border border-subtle px-3 py-2.5 transition-colors hover:bg-layer-1/50"
@@ -394,7 +497,10 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
                 const keys = group.properties.map((property) => property.key);
                 const counts = WHOSE.map((whose) => keys.filter((key) => permissions.fields[key][whose]).length);
                 const isMixed = counts.some((count) => count > 0 && count < keys.length);
-                const expanded = open[group.group] ?? isMixed;
+                // Edit also opens when its import switch is on, so it's seen
+                const importOn =
+                  group.group === "edit" && (permissions.import_edit_own || permissions.import_edit_others);
+                const expanded = open[group.group] ?? (isMixed || importOn);
                 return (
                   <div key={group.group} className="overflow-hidden rounded-xl border border-subtle">
                     <div className="grid grid-cols-[1fr_150px_150px] items-center gap-2 px-3 py-2.5 transition-colors hover:bg-layer-1/50">
@@ -407,7 +513,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
                         {rowTitle(ROW_ICONS[group.group], group.label, group.description)}
                         <span className="ml-1 flex items-center gap-1 rounded-full bg-layer-1 px-2 py-0.5 text-11 whitespace-nowrap text-tertiary">
                           <Layers3 className="size-3" />
-                          {keys.length} properties
+                          {keys.length} properties{group.group === "edit" ? " · import" : ""}
                           <ChevronDown className={cn("size-3 transition-transform", { "rotate-180": expanded })} />
                         </span>
                       </button>
@@ -452,6 +558,23 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
                             ))}
                           </div>
                         ))}
+                        {group.group === "edit" && (
+                          <div className="mt-1 border-t border-subtle pt-1">
+                            <ImportRow
+                              label="Import updates from Excel"
+                              description="rows with an ID"
+                              own={{
+                                on: permissions.import_edit_own,
+                                onToggle: () => setKey("import_edit_own", !permissions.import_edit_own),
+                              }}
+                              others={{
+                                on: permissions.import_edit_others,
+                                onToggle: () => setKey("import_edit_others", !permissions.import_edit_others),
+                              }}
+                              readOnly={readOnly}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -490,6 +613,9 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
         </p>
       </section>
 
+      {/* what it may see and change in each Issue tracker tab (saved at once, like the tracker's own settings) */}
+      <TeamspaceTrackerPermissions workspaceSlug={workspaceSlug} teamId={teamId} readOnly={readOnly} />
+
       {/* the teamspace's other switches */}
       <section className="overflow-hidden rounded-2xl border border-subtle bg-surface-1">
         <SectionHeading icon={Settings2} title="Teamspace" description="Other settings" />
@@ -506,6 +632,14 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
               hint: "Accept or decline intake work items",
             },
             {
+              key: "can_move_across_teams",
+              label: "Moves work to other teamspaces",
+            },
+            {
+              key: "can_send_back",
+              label: "Sends work back",
+            },
+            {
               key: "appear_on_dashboard",
               label: "Appear on dashboard",
               hint: "Show it on the dashboard",
@@ -515,7 +649,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
               label: "Daily missed-deadline report",
               hint: "Everyone in it gets the work items its people missed, at 6 PM",
             },
-          ] as { key: keyof TOptions; label: string; hint: string }[]
+          ] as { key: keyof TOptions; label: string; hint?: string }[]
         ).map((option) => (
           <div
             key={option.key}
@@ -523,7 +657,7 @@ export const TeamspacePermissions = observer(function TeamspacePermissions(props
           >
             <span>
               <span className="block text-13 font-medium text-primary">{option.label}</span>
-              <span className="block text-12 text-tertiary">{option.hint}</span>
+              {option.hint && <span className="block text-12 text-tertiary">{option.hint}</span>}
             </span>
             <Pill
               state={options[option.key] ? "on" : "off"}

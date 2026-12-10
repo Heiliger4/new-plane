@@ -95,6 +95,12 @@ class ProjectPagePermission(BasePermission):
         if not PageShareMember.objects.filter(page=page, user=request.user).exists():
             return False
         role = self._check_project_member_access(request, slug, project_id)
+        # a guest invited by name may change it, and commit versions of it, when the page gives the people it's
+        # shared with edit access
+        if role == GUEST and page.shared_can_edit:
+            url_name = getattr(getattr(request, "resolver_match", None), "url_name", "")
+            if request.method in ["PUT", "PATCH"] or (request.method == "POST" and url_name == "page-versions"):
+                return True
         return self._check_project_action_access(request, role)
 
     def _check_project_action_access(self, request, role):

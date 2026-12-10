@@ -23,6 +23,7 @@ from plane.db.models import (
     WorkItemDeadline,
     WorkspaceDeadlineSetting,
     WorkspaceMember,
+    WorkspaceRole,
 )
 from plane.utils.deadlines import cases
 from plane.utils.deadlines.detection import check_workspace
@@ -140,6 +141,182 @@ class TestApprovedDeadline:
 
 
 @pytest.mark.contract
+class TestOverdueLock:
+    @pytest.mark.django_db
+    def test_a_passed_due_date_is_moved_only_by_a_director_and_up(self, org):
+        from plane.utils.deadlines.history import deadline_edit_denied
+
+        late = late_item(org, days_late=2)
+        for who in ("developer", "lead"):
+            assert "has passed" in deadline_edit_denied(org[who], late), who
+        for who in ("director", "cto"):
+            assert deadline_edit_denied(org[who], late) is None, who
+        # a due date still ahead stays the member's to change
+        assert deadline_edit_denied(org["developer"], late_item(org, days_late=-3, name="Later")) is None
+
+    @pytest.mark.django_db
+    def test_a_work_item_on_hold_is_not_locked(self, org):
+        from plane.db.models import State
+        from plane.utils.deadlines.history import deadline_edit_denied
+
+        late = late_item(org, days_late=2)
+        hold = State.objects.create(
+            name="On hold", project=org["project"], workspace=org["project"].workspace, group="on_hold"
+        )
+        late.state = hold
+        late.save()
+        assert deadline_edit_denied(org["developer"], late) is None
+
+    @pytest.mark.django_db
+    def test_the_work_item_refuses_moving_a_passed_date(self, org):
+        late = late_item(org, days_late=2)
+        url = f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{late.id}/"
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            refused = client_for(org["developer"]).patch(url, {"target_date": "2030-01-01"}, format="json")
+            allowed = client_for(org["director"]).patch(url, {"target_date": "2030-01-01"}, format="json")
+        assert refused.status_code == 403 and "has passed" in refused.data["error"]
+        assert allowed.status_code == 204
+
+
+@pytest.mark.contract
+class TestNoCompletionWhileWaiting:
+    @pytest.mark.django_db
+    def test_a_late_item_waiting_for_its_delay_cannot_be_completed(self, org):
+        case = open_case(org)
+        issue = case.issue
+        project = org["project"]
+        done = State.objects.create(name="Done", project=project, workspace=project.workspace, group="completed")
+        doing = State.objects.create(name="Doing", project=project, workspace=project.workspace, group="started")
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/{issue.id}/"
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            # below director the state is locked; nobody completes it while its case is open
+            for who, reason in (("developer", "state can't change"), ("director", "waiting")):
+                refused = client_for(org[who]).patch(url, {"state_id": str(done.id)}, format="json")
+                assert refused.status_code == 403 and reason in refused.data["error"], who
+            # a director moves it to other states
+            assert client_for(org["director"]).patch(url, {"state_id": str(doing.id)}, format="json").status_code == 204
+            # once the case is decided it can be completed
+            DelayCase.objects.filter(pk=case.pk).update(status="approved")
+            assert client_for(org["developer"]).patch(url, {"state_id": str(done.id)}, format="json").status_code == 204
+        issue.refresh_from_db()
+        assert issue.state_id == done.id
+
+
+def make_super_admin(user):
+    from plane.license.models import Instance, InstanceAdmin
+
+    instance = Instance.objects.first() or Instance.objects.create(
+        instance_name="Test",
+        instance_id=uuid4().hex,
+        current_version="1.0.0",
+        last_checked_at=timezone.now(),
+        is_setup_done=True,
+    )
+    InstanceAdmin.objects.create(instance=instance, user=user, role=20)
+    return user
+
+
+@pytest.mark.contract
+class TestSuperAdmin:
+    """The Super Admin may do everything and decide anything, whatever their role in the workspace."""
+
+    @pytest.mark.django_db
+    def test_decides_any_step_and_completes_a_late_item(self, org):
+        boss = make_super_admin(person(org["project"].workspace, "superadmin", role=15))
+        ProjectMember.objects.create(project=org["project"], member=boss, role=15)
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        assert case.status == "pending_lead"
+        assert cases.decide(case, boss, "approve", "Approved by the Super Admin") is None
+        # a late item with its case open: the Super Admin still completes it
+        other = open_case(org, name="Another late one")
+        project = org["project"]
+        done = State.objects.create(name="Done", project=project, workspace=project.workspace, group="completed")
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/issues/{other.issue_id}/"
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            response = client_for(boss).patch(url, {"state_id": str(done.id)}, format="json")
+        assert response.status_code == 204, response.data
+
+    @pytest.mark.django_db
+    def test_every_permission_and_every_project_action(self, org):
+        from plane.utils.permissions.access import has_permission
+        from plane.utils.permissions.registry import PERMISSION_REGISTRY
+
+        workspace = org["project"].workspace
+        boss = make_super_admin(person(workspace, "superadmin", role=15))
+        ProjectMember.objects.create(project=org["project"], member=boss, role=5)
+        assert all(has_permission(boss, key, workspace_id=workspace.id) for key in PERMISSION_REGISTRY)
+        # a project-admin action, though they're only a guest in the project
+        url = f"/api/workspaces/{workspace.slug}/projects/{org['project'].id}/states/"
+        response = client_for(boss).post(url, {"name": "Review", "group": "started", "color": "#000000"}, format="json")
+        assert response.status_code == 200 or response.status_code == 201, response.data
+        # the same member without the Super Admin is refused
+        plain = person(workspace, "plain", role=15)
+        ProjectMember.objects.create(project=org["project"], member=plain, role=5)
+        assert client_for(plain).post(url, {"name": "Other", "group": "started"}, format="json").status_code == 403
+
+
+@pytest.mark.contract
+class TestStateLockedWhileLate:
+    """Like its due date, a late work item's state is locked below director until Approvals decides its delay."""
+
+    def url(self, org, issue):
+        return f"/api/workspaces/{org['project'].workspace.slug}/projects/{org['project'].id}/issues/{issue.id}/"
+
+    def doing(self, org):
+        return State.objects.create(
+            name="Doing", project=org["project"], workspace=org["project"].workspace, group="started"
+        )
+
+    @pytest.mark.django_db
+    def test_late_before_and_while_its_case_is_open(self, org):
+        issue = late_item(org)
+        doing = self.doing(org)
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            # late, before the daily check opens a case
+            refused = client_for(org["developer"]).patch(
+                self.url(org, issue), {"state_id": str(doing.id)}, format="json"
+            )
+            assert refused.status_code == 403 and "state" in refused.data["error"]
+            check_workspace(org["setting"])
+            for who in ("developer", "lead"):
+                response = client_for(org[who]).patch(self.url(org, issue), {"state_id": str(doing.id)}, format="json")
+                assert response.status_code == 403, who
+            # directors and above still move it
+            moved = client_for(org["cto"]).patch(self.url(org, issue), {"state_id": str(doing.id)}, format="json")
+            assert moved.status_code == 204
+        issue.refresh_from_db()
+        assert issue.state_id == doing.id
+
+    @pytest.mark.django_db
+    def test_unlocked_once_approvals_decides(self, org):
+        doing = self.doing(org)
+        for decision in ("approved", "rejected"):
+            case = open_case(org, name=f"Item {decision}")
+            DelayCase.objects.filter(pk=case.pk).update(status=decision)
+            with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+                response = client_for(org["developer"]).patch(
+                    self.url(org, case.issue), {"state_id": str(doing.id)}, format="json"
+                )
+            assert response.status_code == 204, decision
+
+    @pytest.mark.django_db
+    def test_on_time_items_move_freely_and_the_panel_says_when_locked(self, org):
+        on_time = late_item(org, days_late=-3, name="Not late")
+        late = late_item(org, name="Late")
+        with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
+            response = client_for(org["developer"]).patch(
+                self.url(org, on_time), {"state_id": str(self.doing(org).id)}, format="json"
+            )
+        assert response.status_code == 204
+        panel = lambda who, issue: client_for(org[who]).get(f"{self.url(org, issue)}deadline/").data  # noqa: E731
+        assert panel("developer", late)["state_locked"] is True
+        assert panel("director", late)["state_locked"] is False
+        assert panel("developer", on_time)["state_locked"] is False
+
+
+@pytest.mark.contract
 class TestDetection:
     @pytest.mark.django_db
     def test_a_missed_deadline_opens_one_case_per_assignee_once(self, org):
@@ -250,8 +427,12 @@ class TestApprovalChain:
         assert "can't decide" in cases.decide(case, org["cto"], "approve", "Skipping ahead")
         assert "can't decide" in cases.decide(case, org["outsider"], "approve", "Me too")
         assert "comment is required" in cases.decide(case, org["lead"], "approve", " ")
-        # a workspace admin can act at any step
-        assert cases.decide(case, org["admin"], "approve", "Admin approves") is None
+        # a workspace admin outside the chain can't act; the Super Admin can, and their approval is final
+        assert "can't decide" in cases.decide(case, org["admin"], "approve", "Admin approves")
+        boss = make_super_admin(person(org["project"].workspace, "superadmin", role=20))
+        assert cases.decide(case, boss, "approve", "Super Admin approves") is None
+        case.refresh_from_db()
+        assert case.status == "approved"
 
     @pytest.mark.django_db
     def test_a_missing_lead_is_skipped(self, org):
@@ -263,7 +444,7 @@ class TestApprovalChain:
         assert DelayDecision.objects.filter(case=case, step="team_lead", decision="skipped").exists()
 
     @pytest.mark.django_db
-    def test_nobody_in_the_chain_goes_to_admins(self, org):
+    def test_nobody_in_the_chain_goes_to_the_owner(self, org):
         org["team"].leads.clear()
         org["team"].directors.clear()
         org["project"].ctos.clear()
@@ -271,6 +452,83 @@ class TestApprovalChain:
         cases.submit(case, org["developer"], "Reason", "other", FUTURE)
         case.refresh_from_db()
         assert case.status == "pending_admin" and str(org["admin"].id) in case.current_approver_ids
+        assert cases.decide(case, org["admin"], "approve", "OK") is None
+        case.refresh_from_db()
+        assert case.status == "approved"
+
+    @pytest.mark.django_db
+    def test_a_teamspace_without_a_director_skips_to_the_cto_not_every_workspace_director(
+        self, org, no_background_tasks
+    ):
+        from plane.utils.permissions.access import ensure_roles
+
+        workspace = org["project"].workspace
+        director_role = {role.key: role for role in ensure_roles(workspace.id)}["director"]
+        ws_directors = [person(workspace, f"wsdirector{n}", role=20) for n in range(3)]
+        WorkspaceMember.objects.filter(member__in=ws_directors).update(custom_role=director_role)
+        org["team"].directors.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine")
+        case.refresh_from_db()
+        assert case.status == "pending_cto" and case.current_approver_ids == [str(org["cto"].id)]
+        assert DelayDecision.objects.filter(case=case, step="director", decision="skipped").exists()
+        # and a late lead step tells the CTO, not the workspace's Directors
+        late = open_case(org, name="Another")
+        cases.submit(late, org["developer"], "Reason", "other", FUTURE)
+        DelayCase.objects.filter(pk=late.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        no_background_tasks.reset_mock()
+        check_workspace(org["setting"])
+        told = {str(call.args[0]) for call in no_background_tasks.call_args_list}
+        assert str(org["cto"].id) in told and not told & {str(user.id) for user in ws_directors}
+
+    @pytest.mark.django_db
+    def test_with_no_director_or_cto_the_workspace_directors_decide_then_the_owner(self, org):
+        from plane.utils.permissions.access import ensure_roles
+
+        workspace = org["project"].workspace
+        named = {role.key: role for role in ensure_roles(workspace.id)}
+        # every admin-level member holds a named role, the owner included
+        WorkspaceMember.objects.filter(workspace=workspace, member=org["admin"]).update(custom_role=named["ceo"])
+        ws_director = person(workspace, "wsdirector", role=20)
+        WorkspaceMember.objects.filter(member=ws_director).update(custom_role=named["director"])
+        org["team"].leads.clear()
+        org["team"].directors.clear()
+        org["project"].ctos.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        # the workspace's Directors give the final approval, not the C-Suite or the Admins
+        assert case.status == "pending_director" and case.current_approver_ids == [str(ws_director.id)]
+        # with no Director either, the owner (no Super Admin here) decides
+        WorkspaceMember.objects.filter(member=ws_director).update(custom_role=None, role=15)
+        other = open_case(org, name="Another one")
+        cases.submit(other, org["developer"], "Reason", "other", FUTURE)
+        other.refresh_from_db()
+        assert other.status == "pending_admin" and other.current_approver_ids == [str(org["admin"].id)]
+
+    @pytest.mark.django_db
+    def test_the_lead_changes_the_date_and_the_director_gives_the_final_approval(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Blocked by the bank's API", "blocked", FUTURE)
+        lead_date = (timezone.localdate() + timedelta(days=5)).isoformat()
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Sooner", date=lead_date) is None
+        case.refresh_from_db()
+        assert case.status == "pending_director" and str(case.requested_date) == lead_date
+        assert cases.decide(case, org["director"], "approve", "Agreed") is None
+        case.refresh_from_db()
+        assert case.status == "approved" and str(case.issue.target_date) == lead_date
+
+    @pytest.mark.django_db
+    def test_with_no_director_or_cto_the_final_approval_is_not_the_leads(self, org):
+        org["team"].directors.clear()
+        org["project"].ctos.clear()
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine") is None
+        case.refresh_from_db()
+        # the lead's approval is never the last one: with no Director in the workspace, the owner decides
+        assert case.status == "pending_admin" and case.current_approver_ids == [str(org["admin"].id)]
         assert cases.decide(case, org["admin"], "approve", "OK") is None
         case.refresh_from_db()
         assert case.status == "approved"
@@ -325,18 +583,58 @@ class TestApprovalChain:
 @pytest.mark.contract
 class TestUpkeep:
     @pytest.mark.django_db
-    def test_a_late_step_escalates_once_and_the_next_level_may_decide(self, org):
+    def test_a_late_step_escalates_once_but_stays_with_its_own_approver(self, org, no_background_tasks):
         case = open_case(org)
         cases.submit(case, org["developer"], "Reason", "other", FUTURE)
         DelayCase.objects.filter(pk=case.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        no_background_tasks.reset_mock()
         assert check_workspace(org["setting"])["escalated"] == 1
         assert check_workspace(org["setting"])["escalated"] == 0
         case.refresh_from_db()
-        assert str(org["director"].id) in case.current_approver_ids
-        assert cases.decide(case, org["director"], "approve", "Taking it over") is None
+        # the director is told, the lead reminded; only the lead decides
+        told = {str(call.args[0]) for call in no_background_tasks.call_args_list}
+        assert {str(org["director"].id), str(org["lead"].id)} <= told
+        assert case.current_approver_ids == [str(org["lead"].id)] and case.status == "pending_lead"
+        assert "can't decide" in cases.decide(case, org["director"], "approve", "Taking it over")
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine") is None
+
+    @pytest.mark.django_db
+    def test_past_the_cto_the_admins_are_told_and_the_cto_still_decides(self, org, no_background_tasks):
+        from plane.utils.permissions.access import ensure_roles
+
+        workspace = org["project"].workspace
+        named = {role.key: role for role in ensure_roles(workspace.id)}
+        # admin-level members with a named role: a workspace Director, C-Suite and a custom Manager role
+        manager = WorkspaceRole.objects.create(workspace=workspace, key="manager", name="Manager", base_role=20)
+        others = [person(workspace, key, role=20) for key in ("wsdirector", "csuite", "manager")]
+        for user, role in zip(others, (named["director"], named["ceo"], manager)):
+            WorkspaceMember.objects.filter(workspace=workspace, member=user).update(custom_role=role)
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine")
+        cases.decide(DelayCase.objects.get(pk=case.pk), org["director"], "forward", "CTO should look")
+        DelayCase.objects.filter(pk=case.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        no_background_tasks.reset_mock()
+        assert check_workspace(org["setting"])["escalated"] == 1
         case.refresh_from_db()
-        # the director decided in the lead's place, and as director their approval is final
-        assert case.status == "approved"
+        assert case.status == "pending_cto" and case.current_approver_ids == [str(org["cto"].id)]
+        told = {str(call.args[0]) for call in no_background_tasks.call_args_list}
+        # the Admins are told; not the Directors, C-Suite or Managers
+        assert str(org["admin"].id) in told
+        assert not told & {str(user.id) for user in others}
+
+    @pytest.mark.django_db
+    def test_an_old_escalation_to_everyone_shrinks_on_the_daily_check(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        bystander = person(org["project"].workspace, "bystander", role=20)
+        DelayCase.objects.filter(pk=case.pk).update(
+            escalated_at=timezone.now(),
+            current_approver_ids=[str(org["lead"].id), str(org["director"].id), str(bystander.id)],
+        )
+        check_workspace(org["setting"])
+        case.refresh_from_db()
+        assert case.current_approver_ids == [str(org["lead"].id)]
 
     @pytest.mark.django_db
     def test_the_history_outlives_a_deleted_work_item(self, org):

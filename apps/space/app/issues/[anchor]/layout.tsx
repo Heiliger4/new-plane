@@ -3,6 +3,7 @@ import { Outlet } from "react-router";
 import type { ShouldRevalidateFunctionArgs } from "react-router";
 import useSWR from "swr";
 // components
+import { BoardAccessGate } from "@/components/account/board-access-gate";
 import { LogoSpinner } from "@/components/common/logo-spinner";
 import { PoweredBy } from "@/components/common/powered-by";
 import { SomethingWentWrongError } from "@/components/issues/issue-layouts/error";
@@ -127,6 +128,9 @@ function IssuesLayout(props: Route.ComponentProps) {
       </div>
     );
   }
+
+  // not logged in, or not invited to the project
+  if (error?.status === 401 || error?.status === 403) return <BoardAccessGate path={`/issues/${anchor}`} />;
 
   if (error?.status === 404) return <PageNotFound />;
 

@@ -96,7 +96,8 @@ export class ProjectPage extends BasePage implements TProjectPage {
    */
   get canCurrentUserAccessPage() {
     const isPagePublic = this.access === EPageAccess.PUBLIC;
-    return isPagePublic || this.isCurrentUserOwner;
+    // the page details came back (can_edit is set only there): the server let them in, e.g. a page shared with them
+    return isPagePublic || this.isCurrentUserOwner || this.can_edit !== undefined;
   }
 
   /**
@@ -180,9 +181,10 @@ export class ProjectPage extends BasePage implements TProjectPage {
     const isArchived = this.archived_at;
     const isLocked = this.is_locked;
 
-    return (
-      !isArchived && !isLocked && (isOwner || (isPublic && !!highestRole && highestRole >= EUserPermissions.MEMBER))
-    );
+    if (isArchived || isLocked) return false;
+    // the server's answer (page details) when known: it covers people the page is shared with by name
+    if (this.can_edit !== undefined) return this.can_edit;
+    return isOwner || (isPublic && !!highestRole && highestRole >= EUserPermissions.MEMBER);
   }
 
   getRedirectionLink = computedFn(() => {

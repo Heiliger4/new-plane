@@ -29,8 +29,8 @@ def get_default_display_filters():
         "group_by": "state",
         "order_by": "-created_at",
         "type": None,
-        "sub_issue": True,
-        "show_empty_groups": True,
+        "sub_issue": False,
+        "show_empty_groups": False,
         "layout": "kanban",
         "calendar_date_range": "",
     }

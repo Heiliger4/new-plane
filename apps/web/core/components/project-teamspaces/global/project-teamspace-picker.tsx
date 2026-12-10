@@ -9,11 +9,14 @@ type Props = {
   workspaceSlug: string;
   value: string[];
   onChange: (globalTeamIds: string[]) => void;
+  /** shown when none is chosen */
+  placeholder?: string;
+  disabled?: boolean;
 };
 
-/** Choose which global teamspaces a new project uses (Frontend, Backend...). */
+/** Choose global teamspaces (Frontend, Backend...): which a new project uses, who works a tracker ... */
 export const ProjectTeamspacePicker = observer(function ProjectTeamspacePicker(props: Props) {
-  const { workspaceSlug, value, onChange } = props;
+  const { workspaceSlug, value, onChange, placeholder = "Teamspaces", disabled } = props;
   const { teams } = useGlobalTeams(workspaceSlug);
   if (teams.length === 0) return null;
 
@@ -24,6 +27,7 @@ export const ProjectTeamspacePicker = observer(function ProjectTeamspacePicker(p
         value={value}
         onChange={(next: string[]) => onChange(next)}
         multiple
+        disabled={disabled}
         options={teams.map((team) => ({
           value: team.id,
           query: team.name,
@@ -38,7 +42,7 @@ export const ProjectTeamspacePicker = observer(function ProjectTeamspacePicker(p
           <span className="flex items-center gap-1.5">
             <TeamsIcon className="h-3 w-3 flex-shrink-0" />
             <span className={names.length ? "text-primary" : "text-placeholder"}>
-              {names.length === 0 ? "Teamspaces" : names.length <= 2 ? names.join(", ") : `${names.length} teamspaces`}
+              {names.length === 0 ? placeholder : names.length <= 2 ? names.join(", ") : `${names.length} teamspaces`}
             </span>
           </span>
         }

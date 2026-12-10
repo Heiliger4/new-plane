@@ -29,6 +29,11 @@ PERMISSION_KEYS = (
     "move_others",
     "delete_own",
     "delete_others",
+    # importing from Excel: new work items (into the Backlog), and updates to their own / others' work items. Off
+    # unless a teamspace turns them on; each update still needs the edit boxes of the fields it changes.
+    "import_create",
+    "import_edit_own",
+    "import_edit_others",
 )
 # Viewing can't be switched off yet: hiding work items would mean filtering every list, board, search and dashboard
 ALWAYS_ON = ("view_own", "view_others")
@@ -95,13 +100,16 @@ ALL_ALLOWED = {key: True for key in PERMISSION_KEYS}
 ALL_ALLOWED["fields"] = resolve_fields(ALL_ALLOWED)
 
 # What "moving" a work item may change: its state (a column on the board), its position and who it is assigned to
-MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids"}
+# "handoff" carries a move's new due date and note when it hands work to another teamspace (part of the move)
+MOVE_FIELDS = {"state", "state_id", "sort_order", "assignee_ids", "handoff"}
 # What a project admin may change in their project whatever their teamspace allows: the dates, estimate and priority
 PROJECT_ADMIN_FIELDS = {"start_date", "start_time", "target_date", "target_time", "estimate_point", "priority"}
 # Identity the board sends along with a move (dragging a card); read-only, so they change nothing
 IDENTITY_FIELDS = {"id", "project_id"}
 
 CREATE_DENIED = "Your teamspace can't create work items. Ask an admin to allow it in Settings > Teamspaces."
+IMPORT_CREATE_DENIED = "Your teamspace can't import new work items. Ask an admin to allow it in Settings > Teamspaces."
+IMPORT_EDIT_DENIED = "Your teamspace can't update this work item by import. Ask an admin in Settings > Teamspaces."
 PROJECT_ADMIN_DENIED = "Only project admins can change a work item's modules or releases."
 EDIT_DENIED = "Your teamspace can only move work items (change their state, assignees or order), not edit them."
 EDIT_OTHERS_DENIED = "Your teamspace can't edit work items created by others. Ask an admin in Settings > Teamspaces."
@@ -167,7 +175,12 @@ def legacy_flags(grid):
 
 
 def is_workspace_admin(user, workspace_id=None, workspace_slug=None):
-    members = WorkspaceMember.objects.filter(member=user, is_active=True, role=ADMIN)
+    from plane.utils.permissions.access import super_admin_ids
+
+    members = WorkspaceMember.objects.filter(member=user, is_active=True)
+    # the Super Admin counts as an admin in every workspace they belong to, whatever their role there
+    if getattr(user, "pk", None) not in super_admin_ids():
+        members = members.filter(role=ADMIN)
     if workspace_id:
         return members.filter(workspace_id=workspace_id).exists()
     return members.filter(workspace__slug=workspace_slug).exists()

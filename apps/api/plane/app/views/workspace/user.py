@@ -28,6 +28,7 @@ from rest_framework.response import Response
 from plane.app.permissions import WorkspaceEntityPermission, WorkspaceViewerPermission
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_visible_q
 from plane.app.serializers import (
     IssueActivitySerializer,
     ProjectMemberSerializer,
@@ -70,7 +71,10 @@ def visible_issue_ids(user, slug):
         .filter(
             Q(project__project_projectmember__role__gt=5)
             | Q(project__project_projectmember__role=5, project__guest_view_all_features=True)
-            | Q(project__project_projectmember__role=5, project__guest_view_all_features=False, created_by=user),
+            | (
+                Q(project__project_projectmember__role=5, project__guest_view_all_features=False)
+                & guest_visible_q(user)
+            ),
             project__project_projectmember__member=user,
             project__project_projectmember__is_active=True,
         )
@@ -323,9 +327,11 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     created_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__created_by_id=user_id,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         ),
                     )
@@ -333,20 +339,30 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     assigned_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
-                        ),
+                        )
+                        # not work still in Intake
+                        & ~Q(project_issue__state__group="triage"),
                     )
                 )
                 .annotate(
                     completed_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__completed_at__isnull=False,
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         ),
                     )
@@ -354,14 +370,18 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     pending_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__state__group__in=[
                                 "backlog",
                                 "unstarted",
                                 "started",
                             ],
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         ),
                     )
@@ -369,13 +389,17 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
                 .annotate(
                     overdue_issues=Count(
                         "project_issue",
+                        distinct=True,
                         filter=Q(
                             project_issue__target_date__lt=timezone.now().date(),
-                            project_issue__assignees__in=[user_id],
+                            # a current assignee (not one removed from it)
+                            project_issue__issue_assignee__assignee_id=user_id,
+                            project_issue__issue_assignee__deleted_at__isnull=True,
                             project_issue__archived_at__isnull=True,
+                            project_issue__deleted_at__isnull=True,
                             project_issue__is_draft=False,
                         )
-                        & ~Q(project_issue__state__group__in=["completed", "cancelled"]),
+                        & ~Q(project_issue__state__group__in=["completed", "cancelled", "triage"]),
                     )
                 )
                 .values(

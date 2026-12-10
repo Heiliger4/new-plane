@@ -56,7 +56,13 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
   const notificationTriggeredBy = notification.triggered_by_details || undefined;
   // a mention in a page or a teamspace discussion (not a work item)
   const mention = notification?.data?.mention;
-  const mentionHref = mention ? mentionLink(workspaceSlug, mention) : undefined;
+  // a defect or ticket assigned to the person: opens it in the Issue tracker
+  const defect = notification?.data?.defect;
+  const mentionHref = mention
+    ? mentionLink(workspaceSlug, mention)
+    : defect
+      ? `/${workspaceSlug}/projects/${defect.project_id}/qa/defects/bugs/${defect.id}`
+      : undefined;
 
   const handleNotificationIssuePeekOverview = async () => {
     if (panel && workspaceSlug && issueId && !isSnoozeStateModalOpen && !customSnoozeModal) {
@@ -153,7 +159,7 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
           "bg-accent-primary/5": notification.read_at === null,
         }
       )}
-      onClick={mention ? handleOpenMention : handleNotificationIssuePeekOverview}
+      onClick={mention || defect ? handleOpenMention : handleNotificationIssuePeekOverview}
     >
       {notification.read_at === null && (
         <div className="absolute top-[50%] left-2 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-accent-primary" />
@@ -175,7 +181,14 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
         <div className="-mt-2 w-full space-y-1">
           <div className="relative flex h-8 items-center gap-3">
             <div className="line-clamp-1 w-full truncate overflow-hidden text-body-xs-medium break-all whitespace-normal text-primary">
-              {mention ? (
+              {defect ? (
+                <span>
+                  <span className="text-primary">
+                    {notificationTriggeredBy?.display_name || notificationTriggeredBy?.first_name || "Someone"}
+                  </span>
+                  <span className="font-normal text-secondary"> assigned you the {defect.noun}</span>
+                </span>
+              ) : mention ? (
                 <span>
                   <span className="text-primary">
                     {notificationTriggeredBy?.display_name || notificationTriggeredBy?.first_name || "Someone"}
@@ -209,7 +222,11 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
 
           <div className="relative flex items-center gap-3 text-caption-sm-regular text-secondary">
             <div className="line-clamp-1 w-full truncate overflow-hidden break-words whitespace-normal">
-              {mention ? (
+              {defect ? (
+                <>
+                  {defect.key}&nbsp;{defect.title}
+                </>
+              ) : mention ? (
                 mention.excerpt
               ) : (
                 <>

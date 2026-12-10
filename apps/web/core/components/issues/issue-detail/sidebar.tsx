@@ -23,7 +23,9 @@ import { EstimateDropdown } from "@/components/dropdowns/estimate";
 import { useDoneBlockedBySubIssues } from "@/components/issues/use-done-blocked-by-sub-issues";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { useStateMemberIds } from "@/components/project-states/use-state-member-ids";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
+import { useSetsSentBackDates, useWorkItemStateLock } from "@/components/deadlines/work-item-deadline";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 // hooks
 import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-permissions";
@@ -37,8 +39,12 @@ import { useProjectState } from "@/hooks/store/use-project-state";
 // components
 import { IssueParentSelectRoot } from "@/components/issues/parent-select-root";
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
+import { WorkItemGuestShare } from "@/components/guests/work-item-guest-share";
+import { WorkItemQaCard } from "@/components/qa/work-item-qa";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
-import { Rocket } from "lucide-react";
+import { Rocket, UserCheck } from "lucide-react";
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
+import { useUserPermissions } from "@/hooks/store/user";
 import { IssueTimeTrackingCard } from "@/components/performance/issue-detail/issue-time-tracking-card";
 import { IssueCycleSelect } from "./cycle-select";
 import { IssueLabel } from "./label";
@@ -69,14 +75,34 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
   const { canChangeWorkItemField } = useFeaturePermissions(workspaceSlug);
   // only project admins set modules and releases
   const isProjectAdmin = useIsProjectAdmin(workspaceSlug, projectId);
+  // members and admins share work items with guests; guests don't see who else it's shared with
+  const { allowPermissions } = useUserPermissions();
+  const canSeeGuests = allowPermissions(
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    EUserPermissionsLevel.PROJECT,
+    workspaceSlug,
+    projectId
+  );
   const cannotAdminEdit = !isEditable || !isProjectAdmin;
   // each property follows its own box on the teamspace's Permissions page (their own work items or others');
   // project admins set dates, the estimate and the priority whatever their teamspace allows
+  // late and its delay not decided yet: the state is locked (below director)
+  const stateLocked = useWorkItemStateLock(workspaceSlug, projectId, issueId);
+  // sent back: its team lead sets the dates whatever their teamspace allows
+  const setsDates = useSetsSentBackDates(workspaceSlug, projectId, issueId);
   const canChange = (property: TWorkItemProperty) =>
-    !!isEditable && canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin);
+    !!isEditable &&
+    ((setsDates && (property === "start_date" || property === "target_date")) ||
+      canChangeWorkItemField(getIssueById(issueId), property, isProjectAdmin));
   const { getStateById } = useProjectState();
   // not Done while its sub-work items are open
   const doneBlocked = useDoneBlockedBySubIssues(getIssueById(issueId));
+  // new assignees come from the people of the state's teamspaces
+  const assignableIds = useStateMemberIds(
+    getIssueById(issueId)?.project_id ?? undefined,
+    getIssueById(issueId)?.state_id,
+    getIssueById(issueId)?.assignee_ids ?? []
+  );
   const issue = getIssueById(issueId);
   if (!issue) return <></>;
 
@@ -103,7 +129,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                 value={issue?.state_id}
                 onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
                 projectId={projectId?.toString() ?? ""}
-                disabled={!canChange("state")}
+                disabled={!canChange("state") || stateLocked}
                 blockedStateGroups={doneBlocked}
                 buttonVariant="transparent-with-text"
                 className="group w-full grow"
@@ -119,6 +145,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                 anyoneInWorkspace
                 value={issue?.assignee_ids ?? undefined}
                 onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
+                memberIds={assignableIds}
                 disabled={!canChange("assignees")}
                 projectId={projectId?.toString() ?? ""}
                 placeholder={t("issue.add.assignee")}
@@ -262,7 +289,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               </SidebarPropertyListItem>
             )}
 
-            {projectDetails?.release_view && (
+            {projectDetails?.release_view && canSeeGuests && (
               <SidebarPropertyListItem icon={Rocket} label={t("sidebar.releases")}>
                 <IssueReleaseSelect
                   workspaceSlug={workspaceSlug}
@@ -305,12 +332,31 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
                 disabled={!canChange("labels")}
               />
             </SidebarPropertyListItem>
+
+            {/* people from outside the company see only the work items they created or that are shared with them */}
+            {canSeeGuests && (
+              <SidebarPropertyListItem icon={UserCheck} label="Guests">
+                <WorkItemGuestShare
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
+                  issueId={issueId}
+                  disabled={!isEditable}
+                />
+              </SidebarPropertyListItem>
+            )}
           </div>
           <IssueTimeTrackingCard
             workspaceSlug={workspaceSlug}
             projectId={projectId}
             issueId={issueId}
             stateId={issue.state_id}
+          />
+          {/* send it to QA (or another tracker) to be tested, and where it stands */}
+          <WorkItemQaCard
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            issueId={issueId}
+            disabled={!isEditable}
           />
         </div>
       </div>

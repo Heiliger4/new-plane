@@ -6,6 +6,8 @@ import { ISSUE_DISPLAY_FILTERS_BY_PAGE, PROJECT_VIEW_TRACKER_ELEMENTS } from "@p
 import { EIssueLayoutTypes, EIssuesStoreType } from "@plane/types";
 import { Spinner } from "@plane/ui";
 // components
+import { ProjectWorkflowLayout } from "@/components/project-workflow/board-layout";
+import { isWorkflowLayout, useWorkflowVisible } from "@/components/project-workflow/view-state";
 import { ProjectLevelWorkItemFiltersHOC } from "@/components/work-item-filters/filters-hoc/project-level";
 import { WorkItemFiltersRow } from "@/components/work-item-filters/filters-row";
 // hooks
@@ -46,6 +48,8 @@ export const ProjectLayoutRoot = observer(function ProjectLayoutRoot() {
   // derived values
   const workItemFilters = projectId ? issuesFilter?.getIssueFilters(projectId) : undefined;
   const activeLayout = workItemFilters?.displayFilters?.layout;
+  // the Workflow layout: features by step, when the project uses workflows
+  const showWorkflow = useWorkflowVisible(workspaceSlug, projectId) && isWorkflowLayout(projectId);
 
   useSWR(
     workspaceSlug && projectId ? `PROJECT_ISSUES_${workspaceSlug}_${projectId}` : null,
@@ -87,7 +91,11 @@ export const ProjectLayoutRoot = observer(function ProjectLayoutRoot() {
                   <Spinner className="h-4 w-4" />
                 </div>
               )}
-              <ProjectIssueLayout activeLayout={activeLayout} />
+              {showWorkflow ? (
+                <ProjectWorkflowLayout workspaceSlug={workspaceSlug} projectId={projectId} />
+              ) : (
+                <ProjectIssueLayout activeLayout={activeLayout} />
+              )}
             </div>
             {/* peek overview */}
             <IssuePeekOverview />

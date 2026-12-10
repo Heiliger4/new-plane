@@ -68,26 +68,29 @@ export const filterProjectMembersByRole = (
 
 export const filterWorkspaceMembersByRole = <T extends { role: string | EUserPermissions; is_active?: boolean }>(
   members: T[],
-  roleFilters: string[]
+  roleFilters: string[],
+  /** a member's workspace role id (Admin, Director, C-Suite, a custom role…), when the filters name roles */
+  roleIdOf?: (member: T) => string | undefined
 ): T[] => {
   if (roleFilters.length === 0) return members;
+
+  // Check if suspended is in the role filters
+  const hasSuspendedFilter = roleFilters.includes("suspended");
+  // Get non-suspended role filters
+  const activeRoleFilters = new Set(roleFilters.filter((role) => role !== "suspended"));
 
   return members.filter((member) => {
     const memberRole = String(member.role ?? "");
     const isSuspended = member.is_active === false;
-
-    // Check if suspended is in the role filters
-    const hasSuspendedFilter = roleFilters.includes("suspended");
-    // Get non-suspended role filters
-    const activeRoleFilters = roleFilters.filter((role) => role !== "suspended");
 
     // For suspended users, include them only if suspended filter is selected
     if (isSuspended) {
       return hasSuspendedFilter;
     }
 
-    // For active users, include them only if their role matches any active role filter
-    return activeRoleFilters.includes(memberRole);
+    // For active users, include them only if their role (named or base) matches any active role filter
+    const roleId = roleIdOf?.(member);
+    return activeRoleFilters.has(memberRole) || (!!roleId && activeRoleFilters.has(roleId));
   });
 };
 
@@ -103,6 +106,8 @@ export const sortMembers = <T>(
 
   const { field, direction } = parseOrderKey(orderBy);
 
+  // a sorted copy (toSorted is past the TypeScript target)
+  // oxlint-disable-next-line unicorn/no-array-sort
   return [...members].sort((a, b) => {
     const aKey = getMemberKey(a);
     const bKey = getMemberKey(b);
@@ -168,10 +173,13 @@ export const sortWorkspaceMembers = <T extends { role: string | EUserPermissions
   members: T[],
   memberDetailsMap: Record<string, IUserLite>,
   getMemberKey: (member: T) => string,
-  filters?: IMemberFilters
+  filters?: IMemberFilters,
+  roleAssignments?: Record<string, string>
 ): T[] => {
   const filteredMembers =
-    filters?.roles && filters.roles.length > 0 ? filterWorkspaceMembersByRole(members, filters.roles) : members;
+    filters?.roles && filters.roles.length > 0
+      ? filterWorkspaceMembersByRole(members, filters.roles, (member) => roleAssignments?.[getMemberKey(member)])
+      : members;
 
   // If no order_by filter, return filtered members
   if (!filters?.order_by) return filteredMembers;

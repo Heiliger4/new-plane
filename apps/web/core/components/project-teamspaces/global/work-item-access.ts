@@ -75,6 +75,9 @@ const grid = (...allowed: TWorkItemPermissionKey[]): TWorkItemPermissions => {
     move_others: allowed.includes("move_others"),
     delete_own: allowed.includes("delete_own"),
     delete_others: allowed.includes("delete_others"),
+    import_create: false,
+    import_edit_own: false,
+    import_edit_others: false,
   };
   return { ...base, fields: fieldsFromGroups(base) };
 };
@@ -94,6 +97,20 @@ export const WORK_ITEM_PERMISSION_PRESETS: { key: string; label: string; permiss
   { key: "move", label: "Move only", permissions: grid("move_own", "move_others") },
   { key: "view", label: "View only", permissions: grid() },
 ];
+
+/**
+ * Importing from Excel, off until a teamspace turns it on: new work items (shown under Create; they always go to the
+ * Backlog) and updates by ID (shown under Edit; each still needs the boxes of the properties it changes). The presets
+ * leave these as they are.
+ */
+export const IMPORT_KEYS: TWorkItemPermissionKey[] = ["import_create", "import_edit_own", "import_edit_others"];
+
+/** A preset's boxes, keeping the grid's import switches as they are */
+export const applyPreset = (current: TWorkItemPermissions, preset: TWorkItemPermissions): TWorkItemPermissions => {
+  const next = clonePermissions(preset);
+  for (const key of IMPORT_KEYS) next[key] = !!current[key];
+  return next;
+};
 
 export const clonePermissions = (permissions: TWorkItemPermissions): TWorkItemPermissions => ({
   ...permissions,
@@ -115,7 +132,9 @@ type TTeamFlags = Pick<IGlobalTeam, "can_create_work_items" | "can_move_work_ite
 export const teamWorkItemPermissions = (team: TTeamFlags): TWorkItemPermissions => {
   const saved = team.work_item_permissions;
   if (!saved) return workItemPermissionsFromFlags(team.can_create_work_items, team.can_move_work_items);
-  return { ...saved, fields: { ...fieldsFromGroups(saved), ...saved.fields } };
+  // saved before importing existed: off
+  const imports = Object.fromEntries(IMPORT_KEYS.map((key) => [key, !!saved[key]]));
+  return { ...saved, ...imports, fields: { ...fieldsFromGroups(saved), ...saved.fields } };
 };
 
 const BASE_KEYS: TWorkItemPermissionKey[] = [
@@ -137,7 +156,7 @@ const samePermissions = (a: TWorkItemPermissions, b: TWorkItemPermissions) =>
       a.fields[property].own === b.fields[property].own && a.fields[property].others === b.fields[property].others
   );
 
-/** The preset a grid matches, or null for a custom grid */
+/** The preset a grid matches (the import switches aside), or null for a custom grid */
 export const matchingPreset = (permissions: TWorkItemPermissions) =>
   WORK_ITEM_PERMISSION_PRESETS.find((preset) => samePermissions(preset.permissions, permissions)) ?? null;
 
@@ -153,6 +172,7 @@ export const countPermissions = (permissions: TWorkItemPermissions) => {
     permissions.view_others,
     permissions.delete_own,
     permissions.delete_others,
+    ...IMPORT_KEYS.map((key) => permissions[key]),
     ...Object.values(permissions.fields).flatMap((property) => [property.own, property.others]),
   ];
   return { selected: boxes.filter(Boolean).length, total: boxes.length };

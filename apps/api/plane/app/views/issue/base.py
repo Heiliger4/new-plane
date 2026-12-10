@@ -28,6 +28,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.utils.permissions.guest_share import guest_can_see, guest_visible_q
 from plane.app.permissions import ROLE, allow_permission
 from plane.utils.permissions.work_items import (
     can_create_work_items,
@@ -111,7 +112,7 @@ class IssueListEndpoint(BaseAPIView):
             is_active=True,
             project__guest_view_all_features=False,
         ).exists():
-            queryset = queryset.filter(created_by=request.user)
+            queryset = queryset.filter(guest_visible_q(request.user))
 
         # Apply filtering from filterset
         queryset = self.filter_queryset(queryset)
@@ -328,8 +329,8 @@ class IssueViewSet(BaseViewSet):
             ).exists()
             and not project.guest_view_all_features
         ):
-            issue_queryset = issue_queryset.filter(created_by=request.user)
-            filtered_issue_queryset = filtered_issue_queryset.filter(created_by=request.user)
+            issue_queryset = issue_queryset.filter(guest_visible_q(request.user))
+            filtered_issue_queryset = filtered_issue_queryset.filter(guest_visible_q(request.user))
 
         if group_by:
             if sub_group_by:
@@ -624,7 +625,7 @@ class IssueViewSet(BaseViewSet):
                 is_active=True,
             ).exists()
             and not project.guest_view_all_features
-            and not issue.created_by == request.user
+            and not guest_can_see(request.user, issue)
         ):
             return Response(
                 {"error": "You are not allowed to view this issue"},
@@ -648,15 +649,56 @@ class IssueViewSet(BaseViewSet):
         queryset = self.apply_annotations(queryset)
 
         skip_activity = request.data.pop("skip_activity", False)
-        denied = work_item_update_denied(request.user, slug, project_id, request.data, issue_id=pk)
+        from plane.utils.deadlines.handoff import lead_dates_exempt
+
+        # a team lead setting the dates of work sent back: theirs to set, whatever their teamspace's edit permission
+        rest = lead_dates_exempt(request.user, pk, request.data)
+        denied = (rest or rest is request.data) and work_item_update_denied(
+            request.user, slug, project_id, rest, issue_id=pk
+        )
         if denied:
             return denied
-        if "target_date" in request.data or "target_time" in request.data:
+        from plane.utils.deadlines import handoff as stretches
+
+        moved_issue = Issue.objects.select_related("state", "project").filter(pk=pk, project_id=project_id).first()
+        if request.data.get("state_id"):
+            # a late work item's state is locked until Approvals decides its delay (below director), and it can't be
+            # completed while that case is open
+            from plane.utils.deadlines.history import completion_denied, state_change_denied
+
+            refusal = state_change_denied(request.user, moved_issue, request.data.get("state_id")) or completion_denied(
+                moved_issue, request.data.get("state_id"), request.user
+            )
+            if refusal:
+                return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
+        # moving it to another teamspace's state, back for rework or off hold starts a new stretch: new assignees
+        # and a due date (the app asks for them and sends the move again)
+        handoff_plan = None
+        if moved_issue is not None:
+            refusal, handoff_plan = stretches.check_move(request.user, moved_issue, request.data)
+            if refusal:
+                return refusal
+            refusal = stretches.assignee_limit_denied(moved_issue, request.data, request.user)
+            if refusal:
+                return refusal
+            # sent back without dates: the people reworking it set them before it moves on
+            refusal = (
+                stretches.dates_needed_denied(request.user, moved_issue, request.data) if handoff_plan is None else None
+            )
+            if refusal:
+                return refusal
+            # and only its team lead (or an admin) sets those dates
+            refusal = (
+                stretches.dates_edit_denied(request.user, moved_issue, request.data) if handoff_plan is None else None
+            )
+            if refusal:
+                return refusal
+        request.data.pop("handoff", None)
+        if handoff_plan is None and ("target_date" in request.data or "target_time" in request.data):
             # a due date (and its time) set by a higher rank (e.g. an approved delay case) is theirs to change
             from plane.utils.deadlines.history import deadline_edit_denied
 
-            locked_issue = Issue.objects.filter(pk=pk, project_id=project_id).first()
-            refusal = deadline_edit_denied(request.user, locked_issue) if locked_issue else None
+            refusal = deadline_edit_denied(request.user, moved_issue) if moved_issue else None
             if refusal:
                 return Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
         is_description_update = request.data.get("description_html") is not None
@@ -747,6 +789,8 @@ class IssueViewSet(BaseViewSet):
                     issue_id=str(serializer.data.get("id", None)),
                     user_id=request.user.id,
                 )
+            if handoff_plan is not None:
+                stretches.record_move(request.user, moved_issue, handoff_plan)
             # finishing the last open sub-work item moves the parent to Done
             if "state_id" in request.data:
                 issue.refresh_from_db()
@@ -957,8 +1001,8 @@ class IssuePaginatedViewSet(BaseViewSet):
             is_active=True,
         )
         if project_member.exists() and not project.guest_view_all_features:
-            base_queryset = base_queryset.filter(created_by=request.user)
-            queryset = queryset.filter(created_by=request.user)
+            base_queryset = base_queryset.filter(guest_visible_q(request.user))
+            queryset = queryset.filter(guest_visible_q(request.user))
 
         # filtering issues by greater then updated_at given by the user
         if updated_at:
@@ -1090,8 +1134,8 @@ class IssueDetailEndpoint(BaseAPIView):
                     project__project_projectmember__is_active=True,
                     project__project_projectmember__role=ROLE.GUEST.value,
                     project__guest_view_all_features=False,
-                    created_by=self.request.user,
                 )
+                & guest_visible_q(self.request.user)
             )
             .values("id")
         )
@@ -1397,7 +1441,7 @@ class IssueDetailIdentifierEndpoint(BaseAPIView):
                 is_active=True,
             ).exists()
             and not project.guest_view_all_features
-            and not issue.created_by == request.user
+            and not guest_can_see(request.user, issue)
         ):
             return Response(
                 {"error": "You are not allowed to view this issue"},

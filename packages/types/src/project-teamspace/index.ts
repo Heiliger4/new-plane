@@ -13,7 +13,11 @@ export type TWorkItemPermissionKey =
   | "move_own"
   | "move_others"
   | "delete_own"
-  | "delete_others";
+  | "delete_others"
+  /** importing from Excel: new work items (into the Backlog), and updates to their own / others' work items */
+  | "import_create"
+  | "import_edit_own"
+  | "import_edit_others";
 
 /** Work item properties with their own boxes; a property follows its group (edit, or move for state and assignees) */
 export type TWorkItemProperty =
@@ -51,6 +55,10 @@ export interface IGlobalTeam {
   work_item_permissions: TWorkItemPermissions;
   /** whether its people accept or decline intake work items in the projects the teamspace works on */
   can_decide_intake: boolean;
+  /** whether its people hand work over to another teamspace's state */
+  can_move_across_teams: boolean;
+  /** whether its people send work back to a teamspace it was with before */
+  can_send_back: boolean;
   /** whether the teamspace appears on the dashboard */
   appear_on_dashboard: boolean;
   /** whether everyone in it gets the evening report of the work items its people missed that day */
@@ -81,6 +89,8 @@ export type TGlobalTeamFormData = Partial<
     | "can_move_work_items"
     | "work_item_permissions"
     | "can_decide_intake"
+    | "can_move_across_teams"
+    | "can_send_back"
     | "appear_on_dashboard"
     | "daily_report"
   > & {

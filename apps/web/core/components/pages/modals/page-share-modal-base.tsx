@@ -39,6 +39,8 @@ type Props<T extends string> = {
   privateLevel: T;
   current: TPageShareState<T> | undefined;
   onSave: (accessLevel: T, sharedUserIds: string[] | undefined, canEdit: boolean) => Promise<void>;
+  /** the people "Specific people" can pick (the project's members when not given) */
+  memberIds?: string[];
 };
 
 /** Shared "Share page" dialog used by teamspace pages and project pages. */
@@ -154,10 +156,11 @@ export function PageShareModalBase<T extends string>(props: Props<T>) {
         )}
         {accessLevel === specificUsersLevel && (
           <div className="space-y-1">
-            <p className="text-12 text-secondary">People (project members)</p>
+            <p className="text-12 text-secondary">People</p>
             <div className="h-8">
               <MemberDropdown
                 projectId={projectId}
+                memberIds={props.memberIds}
                 value={sharedUserIds}
                 onChange={setSharedUserIds}
                 multiple

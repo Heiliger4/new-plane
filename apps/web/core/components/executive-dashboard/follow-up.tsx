@@ -1,33 +1,53 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
+import { sortBy } from "lodash-es";
 import useSWR from "swr";
-import { ChevronRight } from "lucide-react";
+import { Briefcase, ChevronRight, CircleDot, Clock, Layers, Search, Undo2, User, UserCheck, Users } from "lucide-react";
 // plane imports
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import type { IDashboardDetailedItem } from "@plane/types";
-import { cn } from "@plane/utils";
-// components
-import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
+import { Avatar } from "@plane/ui";
+import { cn, getFileURL } from "@plane/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 // services
 import { executiveDashboardService } from "@/services/executive-dashboard.service";
 // local imports
 import { EmptyBlock, ErrorBlock, LoadingBlock, errorMessage } from "./common";
+import { PeopleAppliedFilters, PeopleFilterMenu, passesPeopleFilters } from "./people-filter";
+import type { TPeopleFilterGroup, TPeopleFilterOption, TPeopleFilterValue } from "./people-filter";
 
 type TColumn<T> = { label: string; className: string; render: (item: T) => ReactNode };
 
-const Assignees = observer(function Assignees(props: { ids: string[] }) {
+/**
+ * People in a cell: each with a larger avatar (it grows on hover) and their name; both open their profile.
+ */
+const People = observer(function People(props: { ids: string[]; empty: string }) {
+  const { workspaceSlug } = useParams();
   const { getUserDetails } = useMember();
-  if (props.ids.length === 0) return <span className="text-tertiary">Unassigned</span>;
+  if (props.ids.length === 0) return <span className="text-tertiary">{props.empty}</span>;
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <ButtonAvatars showTooltip={false} userIds={props.ids} size="sm" />
-      <span className="truncate text-secondary">
-        {props.ids.map((id) => getUserDetails(id)?.display_name ?? "Someone").join(", ")}
-      </span>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+      {props.ids.map((id) => {
+        const user = getUserDetails(id);
+        const name = user?.display_name ?? "Someone";
+        return (
+          <Link
+            key={id}
+            href={`/${workspaceSlug?.toString()}/profile/${id}`}
+            className="group flex min-w-0 items-center gap-1.5 text-secondary hover:text-primary"
+            title={`Open ${name}'s profile`}
+          >
+            <span className="flex-shrink-0 transition-transform duration-150 group-hover:scale-125">
+              <Avatar name={name} src={getFileURL(user?.avatar_url ?? "")} size="md" />
+            </span>
+            <span className="truncate group-hover:underline">{name}</span>
+          </Link>
+        );
+      })}
     </span>
   );
 });
@@ -55,7 +75,7 @@ function ItemTable<T extends IDashboardDetailedItem>(props: {
   const { workspaceSlug, items, columns } = props;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] table-fixed text-13">
+      <table className="w-full min-w-[960px] table-fixed text-13">
         <thead className="text-left text-11 tracking-wide text-tertiary uppercase">
           <tr>
             <th className="px-4 py-2 font-medium">Work item</th>
@@ -96,10 +116,12 @@ function ProjectAccordion(props: {
   project: { id: string; name: string; logo_props: Record<string, unknown>; total: number };
   countLabel: string;
   countClassName?: string;
+  /** opened from the start, e.g. while filters are applied */
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
-  const { project, countLabel, countClassName, children } = props;
-  const [isOpen, setIsOpen] = useState(false);
+  const { project, countLabel, countClassName, defaultOpen = false, children } = props;
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   return (
     <section className="rounded-xl border border-subtle bg-surface-1">
       <button
@@ -131,16 +153,134 @@ function PageHeader(props: { title: string; description: string }) {
   );
 }
 
+const byLabel = (options: TPeopleFilterOption[]) => sortBy(options, (option) => option.label.toLowerCase());
+
+/** Days overdue, in the dashboard's own ranges */
+const LATENESS: { value: string; label: string; test: (days: number) => boolean }[] = [
+  { value: "under_week", label: "Under a week", test: (days) => days < 7 },
+  { value: "weeks", label: "1 to 4 weeks", test: (days) => days >= 7 && days <= 30 },
+  { value: "over_month", label: "Over a month", test: (days) => days > 30 },
+];
+
 /** Every overdue work item, by project: click a project to see its items, most overdue first. */
 export const DashboardOverduePage = observer(function DashboardOverduePage(props: { workspaceSlug: string }) {
   const { workspaceSlug } = props;
+  const { getUserDetails } = useMember();
+  const [filters, setFilters] = useState<TPeopleFilterValue>({});
+  const [search, setSearch] = useState("");
   const { data, error, mutate } = useSWR(`DASHBOARD_OVERDUE_${workspaceSlug}`, () =>
     executiveDashboardService.getOverdue(workspaceSlug)
   );
+
+  type TItem = NonNullable<typeof data>["projects"][number]["items"][number];
+  /** each item's values for the filter groups ("none" when it has none) */
+  const valuesOf = (item: TItem, projectId: string): Record<string, string[]> => ({
+    project: [projectId],
+    module: item.modules.map((module) => module.id),
+    lateness: LATENESS.filter((range) => range.test(item.days_overdue)).map((range) => range.value),
+    assignee: item.assignee_ids,
+    team_lead: item.team_lead_ids ?? [],
+    state: item.state_name ? [item.state_name] : [],
+    teamspace: item.state_teams?.length ? item.state_teams : ["none"],
+    sent_back: [item.sent_back ? "yes" : "no"],
+  });
+
+  const filterGroups: TPeopleFilterGroup[] = useMemo(() => {
+    if (!data) return [];
+    const items = data.projects.flatMap((project) => project.items);
+    const people = (ids: string[], none: string): TPeopleFilterOption[] => [
+      ...byLabel([...new Set(ids)].map((id) => ({ value: id, label: getUserDetails(id)?.display_name ?? "Someone" }))),
+      { value: "none", label: none },
+    ];
+    const modules = new Map(items.flatMap((item) => item.modules.map((module) => [module.id, module.name])));
+    const states = new Map(items.filter((item) => item.state_name).map((item) => [item.state_name!, item.state_color]));
+    return [
+      {
+        key: "project",
+        label: "Project",
+        icon: Briefcase,
+        options: data.projects.map((project) => ({ value: project.id, label: project.name })),
+      },
+      {
+        key: "module",
+        label: "Module",
+        icon: Layers,
+        options: [
+          ...byLabel([...modules].map(([value, label]) => ({ value, label }))),
+          { value: "none", label: "No module" },
+        ],
+      },
+      {
+        key: "lateness",
+        label: "Days overdue",
+        icon: Clock,
+        options: LATENESS.map(({ value, label }) => ({ value, label })),
+      },
+      {
+        key: "assignee",
+        label: "Assigned to",
+        icon: User,
+        options: people(
+          items.flatMap((item) => item.assignee_ids),
+          "Unassigned"
+        ),
+      },
+      {
+        key: "team_lead",
+        label: "Team lead",
+        icon: UserCheck,
+        options: people(
+          items.flatMap((item) => item.team_lead_ids ?? []),
+          "No team lead"
+        ),
+      },
+      {
+        key: "state",
+        label: "State",
+        icon: CircleDot,
+        options: byLabel([...states].map(([value, color]) => ({ value, label: value, color: color ?? undefined }))),
+      },
+      {
+        // e.g. QA: what is late in that teamspace's states
+        key: "teamspace",
+        label: "Late in",
+        icon: Users,
+        options: [
+          ...byLabel(
+            [...new Set(items.flatMap((item) => item.state_teams ?? []))].map((value) => ({ value, label: value }))
+          ),
+          { value: "none", label: "No teamspace" },
+        ],
+      },
+      {
+        key: "sent_back",
+        label: "Sent back",
+        icon: Undo2,
+        options: [
+          { value: "yes", label: "Sent back" },
+          { value: "no", label: "Never sent back" },
+        ],
+      },
+    ];
+  }, [data, getUserDetails]);
+
   if (error) return <ErrorBlock message={errorMessage(error)} onRetry={() => void mutate()} />;
   if (!data) return <LoadingBlock />;
 
-  type TItem = (typeof data.projects)[number]["items"][number];
+  const term = search.trim().toLowerCase();
+  const filtering = !!term || Object.values(filters).some((chosen) => chosen.length);
+  const projects = data.projects
+    .map((project) => {
+      const items = project.items.filter(
+        (item) =>
+          (!term || `${item.identifier} ${item.name}`.toLowerCase().includes(term)) &&
+          passesPeopleFilters(filters, valuesOf(item, project.id))
+      );
+      return { ...project, items, total: items.length };
+    })
+    .filter((project) => project.items.length);
+  const shown = projects.reduce((sum, project) => sum + project.total, 0);
+
   const columns: TColumn<TItem>[] = [
     { label: "Module", className: "w-[20%]", render: (item) => <Modules modules={item.modules} /> },
     {
@@ -152,11 +292,30 @@ export const DashboardOverduePage = observer(function DashboardOverduePage(props
         </span>
       ),
     },
-    { label: "Assigned to", className: "w-[22%]", render: (item) => <Assignees ids={item.assignee_ids} /> },
+    {
+      label: "Assigned to",
+      className: "w-[20%]",
+      render: (item) => <People ids={item.assignee_ids} empty="Unassigned" />,
+    },
+    {
+      label: "Team lead",
+      className: "w-[16%]",
+      render: (item) => <People ids={item.team_lead_ids ?? []} empty="—" />,
+    },
     {
       label: "State",
       className: "w-40",
       render: (item) => <StateBadge name={item.state_name} color={item.state_color} />,
+    },
+    {
+      label: "Sent back",
+      className: "w-24",
+      render: (item) =>
+        item.sent_back ? (
+          <span className="font-medium text-warning-primary">{item.sent_back}×</span>
+        ) : (
+          <span className="text-tertiary">—</span>
+        ),
     },
   ];
 
@@ -169,16 +328,45 @@ export const DashboardOverduePage = observer(function DashboardOverduePage(props
       {data.projects.length === 0 ? (
         <EmptyBlock title="Nothing is overdue" description="No open work item is past its due date." />
       ) : (
-        data.projects.map((project) => (
-          <ProjectAccordion
-            key={project.id}
-            project={project}
-            countLabel="overdue"
-            countClassName="text-danger-primary"
-          >
-            <ItemTable workspaceSlug={workspaceSlug} items={project.items} columns={columns} />
-          </ProjectAccordion>
-        ))
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex w-72 items-center gap-1.5 rounded-md border border-subtle bg-layer-1 px-2 py-1.5">
+              <Search className="h-3.5 w-3.5 text-tertiary" />
+              <input
+                className="w-full bg-transparent text-13 text-primary outline-none placeholder:text-placeholder"
+                placeholder="Search work items"
+                value={search}
+                aria-label="Search work items"
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              {filtering && (
+                <span className="text-13 text-tertiary">
+                  {shown} of {data.total}
+                </span>
+              )}
+              <PeopleFilterMenu groups={filterGroups} value={filters} onChange={setFilters} />
+            </div>
+          </div>
+          <PeopleAppliedFilters groups={filterGroups} value={filters} onChange={setFilters} />
+          {projects.length === 0 ? (
+            <EmptyBlock title="No matches" description="No overdue work item matches these filters." />
+          ) : (
+            projects.map((project) => (
+              <ProjectAccordion
+                // opened while filtering, so the matches show
+                key={`${project.id}-${filtering ? "filtered" : "all"}`}
+                project={project}
+                countLabel="overdue"
+                countClassName="text-danger-primary"
+                defaultOpen={filtering}
+              >
+                <ItemTable workspaceSlug={workspaceSlug} items={project.items} columns={columns} />
+              </ProjectAccordion>
+            ))
+          )}
+        </>
       )}
     </div>
   );
@@ -198,7 +386,11 @@ export const DashboardOnHoldPage = observer(function DashboardOnHoldPage(props: 
 
   const columns: TColumn<IDashboardDetailedItem>[] = [
     { label: "Module", className: "w-[25%]", render: (item) => <Modules modules={item.modules} /> },
-    { label: "Assigned to", className: "w-[30%]", render: (item) => <Assignees ids={item.assignee_ids} /> },
+    {
+      label: "Assigned to",
+      className: "w-[30%]",
+      render: (item) => <People ids={item.assignee_ids} empty="Unassigned" />,
+    },
   ];
 
   return (

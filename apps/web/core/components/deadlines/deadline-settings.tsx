@@ -3,7 +3,7 @@ import useSWR from "swr";
 import { CalendarClock } from "lucide-react";
 // plane imports
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { Loader } from "@plane/ui";
+import { Loader, ToggleSwitch } from "@plane/ui";
 // services
 import type { TDeadlineSetting } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
@@ -15,7 +15,7 @@ const errorMessage = (error: unknown) =>
 
 function NumberChoice(props: {
   label: string;
-  hint: string;
+  hint?: string;
   value: number;
   options: number[];
   unit: string;
@@ -26,7 +26,7 @@ function NumberChoice(props: {
     <label className="flex flex-col gap-2 border-t border-subtle px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <span>
         <span className="block text-13 font-medium text-primary">{label}</span>
-        <span className="block text-11 text-tertiary">{hint}</span>
+        {hint && <span className="block text-11 text-tertiary">{hint}</span>}
       </span>
       <select
         className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary"
@@ -68,14 +68,32 @@ export const DeadlineApprovalsSettings = observer(function DeadlineApprovalsSett
         </h3>
       </div>
       {data ? (
-        <NumberChoice
-          label="Time per step"
-          hint="Working days each person has to act before it escalates"
-          value={data.step_days}
-          options={[1, 2, 3, 5, 10]}
-          unit="working day"
-          onChange={(value) => void save({ step_days: value }, "Time per step saved.")}
-        />
+        <>
+          <NumberChoice
+            label="Time per step"
+            hint="Working days each person has to act before it escalates"
+            value={data.step_days}
+            options={[1, 2, 3, 5, 10]}
+            unit="working day"
+            onChange={(value) => void save({ step_days: value }, "Time per step saved.")}
+          />
+          <NumberChoice
+            label="Suggested rework time"
+            value={data.rework_days}
+            options={[1, 2, 3, 5, 10]}
+            unit="working day"
+            onChange={(value) => void save({ rework_days: value }, "Rework time saved.")}
+          />
+          <div className="flex items-center justify-between gap-2 border-t border-subtle px-4 py-3 sm:px-5">
+            <span className="text-13 font-medium text-primary">Others can send back</span>
+            <ToggleSwitch
+              value={data.others_can_send_back}
+              onChange={() =>
+                void save({ others_can_send_back: !data.others_can_send_back }, "Send back setting saved.")
+              }
+            />
+          </div>
+        </>
       ) : (
         <Loader className="border-t border-subtle px-4 py-3 sm:px-5">
           <Loader.Item height="28px" width="100%" />

@@ -23,6 +23,12 @@ export type TActivityChange = {
   kind: "text" | "changed" | "people" | "states" | "labels" | "list" | "boolean" | "object";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   value: any;
+  /** the value it had before, when the log recorded it (in the same form as value) */
+  has_before?: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  before?: any;
+  /** the field was sent with the value it already had */
+  unchanged?: boolean;
 };
 
 export type TActivityEntry = {

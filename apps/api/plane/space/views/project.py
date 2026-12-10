@@ -4,16 +4,16 @@ from django.db.models import Exists, OuterRef
 # Third Party imports
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny
 
 # Module imports
 from .base import BaseAPIView
 from plane.app.serializers import DeployBoardSerializer
 from plane.db.models import Project, DeployBoard, ProjectMember
+from plane.space.permissions import PublishedBoardAccess
 
 
 class ProjectDeployBoardPublicSettingsEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor):
         project_deploy_board = DeployBoard.objects.get(anchor=anchor, entity_name="project")
@@ -22,7 +22,7 @@ class ProjectDeployBoardPublicSettingsEndpoint(BaseAPIView):
 
 
 class WorkspaceProjectDeployBoardEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor):
         deploy_board = DeployBoard.objects.filter(anchor=anchor, entity_name="project").values_list
@@ -48,7 +48,7 @@ class WorkspaceProjectDeployBoardEndpoint(BaseAPIView):
 
 
 class WorkspaceProjectAnchorEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, slug, project_id):
         project_deploy_board = DeployBoard.objects.get(
@@ -59,7 +59,7 @@ class WorkspaceProjectAnchorEndpoint(BaseAPIView):
 
 
 class ProjectMembersEndpoint(BaseAPIView):
-    permission_classes = [AllowAny]
+    permission_classes = [PublishedBoardAccess]
 
     def get(self, request, anchor):
         deploy_board = DeployBoard.objects.filter(anchor=anchor).first()

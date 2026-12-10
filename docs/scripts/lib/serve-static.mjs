@@ -4,7 +4,10 @@
 // compressed when the browser accepts it, and hashed files in assets/ cached for a year (their names change on every
 // build), while index.html and the service worker are always checked again so a new build shows at once.
 //
-//   node docs/scripts/lib/serve-static.mjs <folder> <port> [host]
+//   node docs/scripts/lib/serve-static.mjs <folder> <port> [host] [base path]
+//
+// The base path (e.g. /super-admin/) is the address the app was built for: requests under it are served from the
+// folder, the bare path without its slash is redirected to it, and anything else is a 404.
 //
 // No dependencies: Node's own http and zlib.
 import { createReadStream, promises as fs } from "node:fs";
@@ -12,9 +15,11 @@ import http from "node:http";
 import path from "node:path";
 import zlib from "node:zlib";
 
-const [root = ".", portArg = "3000", host = "127.0.0.1"] = process.argv.slice(2);
+const [root = ".", portArg = "3000", host = "127.0.0.1", baseArg = "/"] = process.argv.slice(2);
 const ROOT = path.resolve(root);
 const PORT = Number(portArg);
+// "/", or "/name/" with both slashes
+const BASE = `/${baseArg.replace(/^\/+|\/+$/g, "")}/`.replace(/^\/\/$/, "/");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -126,7 +131,16 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(405, { Allow: "GET, HEAD" });
       return res.end();
     }
-    const urlPath = new URL(req.url ?? "/", "http://localhost").pathname;
+    const requested = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (BASE !== "/" && requested === BASE.slice(0, -1)) {
+      res.writeHead(301, { Location: BASE });
+      return res.end();
+    }
+    if (!requested.startsWith(BASE)) {
+      res.writeHead(404);
+      return res.end("Not found");
+    }
+    const urlPath = "/" + requested.slice(BASE.length);
     const found = await resolveFile(urlPath);
     if (found?.status) {
       res.writeHead(found.status);

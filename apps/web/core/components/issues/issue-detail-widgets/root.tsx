@@ -1,6 +1,9 @@
 import React from "react";
 // plane imports
 import type { TIssueServiceType, TWorkItemWidgets } from "@plane/types";
+import { EIssueServiceType } from "@plane/types";
+// components
+import { WorkItemDefectsCard } from "@/components/qa/work-item-defects";
 // local imports
 import { IssueDetailWidgetActionButtons } from "./action-buttons";
 import { IssueDetailWidgetCollapsibles } from "./issue-detail-widget-collapsibles";
@@ -38,6 +41,10 @@ export function IssueDetailWidgets(props: Props) {
           issueServiceType={issueServiceType}
           hideWidgets={hideWidgets}
         />
+        {/* the defects raised from it with Add to defect */}
+        {issueServiceType === EIssueServiceType.ISSUES && (
+          <WorkItemDefectsCard workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+        )}
         <IssueDetailWidgetCollapsibles
           workspaceSlug={workspaceSlug}
           projectId={projectId}

@@ -9,6 +9,7 @@ import type { IState, TStateOperationsCallbacks } from "@plane/types";
 // local imports
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { StateDelete, StateMarksAsDefault } from "./options";
+import { StateTeamspaces } from "./state-teamspaces";
 
 type TBaseStateItemTitleProps = {
   stateCount: number;
@@ -55,6 +56,9 @@ export const StateItemTitle = observer(function StateItemTitle(props: TStateItem
           <h6 className="text-13 font-medium">{state.name}</h6>
           {shouldShowDescription && <p className="text-11 text-secondary">{state.description}</p>}
         </div>
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        <StateTeamspaces state={state} disabled={disabled} />
       </div>
       {!disabled && (
         <div className="hidden items-center gap-2 group-hover:flex">

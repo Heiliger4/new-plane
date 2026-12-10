@@ -74,7 +74,8 @@ export default defineConfig(() => ({
     dedupe: ["react", "react-dom"],
   },
   server: {
-    host: "0.0.0.0",
+    // this PC only: a development server runs code sent to it, so it never listens on a network
+    host: "127.0.0.1",
     port: 13001,
     strictPort: true,
     allowedHosts: ["tracker.eaglelionsystems.com"],

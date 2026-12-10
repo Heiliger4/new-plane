@@ -20,20 +20,24 @@ type Props = {
   /** where the page lives, e.g. workspace, project and teamspace names */
   breadcrumbs: (string | null | undefined)[];
   hasError: boolean;
+  /** why it could not be opened, e.g. the person was not invited to its project */
+  errorMessage?: string;
   /** the address of one of the page's images, read through the share link */
   assetSrc: (assetId: string) => string;
 };
 
 /** Read-only page opened through a public share link. */
 export function PublicPageView(props: Props) {
-  const { editorId, page, breadcrumbs, hasError, assetSrc } = props;
+  const { editorId, page, breadcrumbs, hasError, errorMessage, assetSrc } = props;
 
   if (hasError)
     return (
       <div className="grid h-screen w-full place-items-center bg-surface-1 p-6 text-center">
         <div>
           <h1 className="text-18 font-medium text-primary">This page isn&apos;t available</h1>
-          <p className="mt-1 text-13 text-secondary">The link may have been turned off or the page was deleted.</p>
+          <p className="mt-1 text-13 text-secondary">
+            {errorMessage ?? "The link may have been turned off or the page was deleted."}
+          </p>
         </div>
       </div>
     );

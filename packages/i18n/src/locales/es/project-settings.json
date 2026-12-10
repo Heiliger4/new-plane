@@ -351,12 +351,26 @@
         "toggle_title": "Habilitar páginas",
         "toggle_description": "Los miembros del proyecto podrán crear y editar páginas."
       },
+      "qa": {
+        "title": "Issue tracker",
+        "short_title": "Issue tracker",
+        "description": "QA defects, security findings and other issues tracked in this project, with test cases where a tracker has them.",
+        "toggle_title": "Enable the issue tracker",
+        "toggle_description": "Show the Issue tracker tab in this project's navigation."
+      },
       "releases": {
         "title": "Versiones",
         "short_title": "Versiones",
         "description": "Agrupe elementos de trabajo en versiones con progreso en tiempo real, un responsable de la versión y un registro de cambios.",
         "toggle_title": "Habilitar versiones",
         "toggle_description": "Mostrar la pestaña Versiones en la navegación de este proyecto."
+      },
+      "plan": {
+        "title": "Plan",
+        "short_title": "Plan",
+        "description": "Entregables por fase, progreso según su trabajo y un informe de estado semanal.",
+        "toggle_title": "Activar plan",
+        "toggle_description": "Mostrar la pestaña Plan en la navegación del proyecto."
       },
       "teamspaces": {
         "title": "Espacios de equipo",

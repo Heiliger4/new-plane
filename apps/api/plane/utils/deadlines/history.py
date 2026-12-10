@@ -62,22 +62,112 @@ def current_lock(issue_id):
     )
 
 
+def overdue(issue, today=None):
+    """
+    Whether the work item's due date has passed: the date moved on by its days on hold (time on hold already moves
+    the deadline). A work item on hold now is not overdue.
+    """
+    from .on_hold import deadline_after_holds, is_on_hold
+
+    if issue.target_date is None or is_on_hold(issue):
+        return False
+    today = today or timezone.localdate()
+    return deadline_after_holds(issue, _as_date(issue.target_date)) < today
+
+
 def deadline_edit_denied(user, issue):
     """
-    Why `user` can't change this work item's due date, or None. A due date set by
-    someone of a higher rank (e.g. a director, through an approved delay case) can only be changed by that rank or
-    above; anyone else asks for a new date in Approvals.
+    Why `user` can't change this work item's due date, or None.
+    - A due date set by someone of a higher rank (e.g. a director, through an approved delay case) can only be
+      changed by that rank or above.
+    - A due date that has passed can only be moved through the approval chain (Ask for a new date), or directly by
+      a director, CTO or admin: otherwise a late item could be moved before the daily check opens its case.
+    Anyone else asks for a new date in Approvals.
     """
+    level = roles.level_of(issue.workspace_id, issue.project_id, user.pk)
     lock = current_lock(issue.pk)
-    if lock is None or lock.level == roles.LEVEL_MEMBER:
+    if lock is not None and lock.kind and _leads_new_stretch(user, issue):
+        # the lead of the teamspace a work item was just handed to may adjust its date on the first day
+        lock = None
+    if lock is not None and lock.level != roles.LEVEL_MEMBER and level < lock.level:
+        who = roles.display_name(lock.decided_by or lock.requested_by)
+        return (
+            f"This due date was set by {who or roles.LEVEL_LABELS[lock.level]} "
+            f"({roles.LEVEL_LABELS[lock.level]}); ask for a new date in Approvals."
+        )
+    if level < roles.LEVEL_DIRECTOR and overdue(issue):
+        return "This due date has passed; ask for a new date in Approvals."
+    return None
+
+
+def _leads_new_stretch(user, issue):
+    """Whether `user` leads a teamspace the work item was handed to (or sent back to) in the last day."""
+    from datetime import timedelta
+
+    from plane.db.models import ProjectTeam, WorkStretch
+
+    stretch = WorkStretch.objects.filter(issue_id=issue.pk).order_by("-created_at").first()
+    if stretch is None or not stretch.team_ids or timezone.now() - stretch.created_at > timedelta(days=1):
+        return False
+    return ProjectTeam.leads.through.objects.filter(projectteam_id__in=stretch.team_ids, user_id=user.pk).exists()
+
+
+COMPLETION_REFUSAL = (
+    "This work item is past its due date and its delay is still waiting for justification or approval. "
+    "It can be completed once Approvals decides."
+)
+
+
+def completion_denied(issue, new_state_id, user=None):
+    """
+    Why the work item can't move to this state, or None: a late work item whose delay case is still open (waiting
+    for the developer's justification or for approval) can't be completed until the case is decided.
+    """
+    from plane.db.models import OPEN_CASE_STATUSES, DelayCase, State
+
+    if issue is None or not new_state_id or (user is not None and roles.is_super_admin(user.pk)):
         return None
-    if roles.level_of(issue.workspace_id, issue.project_id, user.pk) >= lock.level:
+    group = State.all_state_objects.filter(pk=new_state_id).values_list("group", flat=True).first()
+    if group != "completed":
         return None
-    who = roles.display_name(lock.decided_by or lock.requested_by)
-    return (
-        f"This due date was set by {who or roles.LEVEL_LABELS[lock.level]} "
-        f"({roles.LEVEL_LABELS[lock.level]}); ask for a new date in Approvals."
+    if DelayCase.objects.filter(issue_id=issue.pk, status__in=OPEN_CASE_STATUSES).exists():
+        return COMPLETION_REFUSAL
+    return None
+
+
+STATE_LOCK_REFUSAL = "This work item is past its due date; its state can't change until Approvals decides its delay."
+
+
+def late_and_undecided(issue):
+    """
+    Whether the work item is late and Approvals hasn't decided its delay yet: its delay case is open, or its due
+    date has passed and no case for that date was approved or rejected (before the daily check opens one).
+    """
+    from plane.db.models import OPEN_CASE_STATUSES, DelayCase, DelayCaseStatus
+
+    cases = DelayCase.objects.filter(issue_id=issue.pk)
+    if cases.filter(status__in=OPEN_CASE_STATUSES).exists():
+        return True
+    if not overdue(issue):
+        return False
+    decided = cases.filter(
+        status__in=[DelayCaseStatus.APPROVED, DelayCaseStatus.REJECTED],
+        missed_date__gte=_as_date(issue.target_date),
     )
+    return not decided.exists()
+
+
+def state_change_denied(user, issue, new_state_id):
+    """
+    Why `user` can't move this work item to another state, or None. Like its due date, a late work item's state is
+    locked below director until Approvals approves (a new date) or rejects its delay; directors, CTOs and admins
+    still move it.
+    """
+    if issue is None or not new_state_id or str(new_state_id) == str(issue.state_id):
+        return None
+    if roles.level_of(issue.workspace_id, issue.project_id, user.pk) >= roles.LEVEL_DIRECTOR:
+        return None
+    return STATE_LOCK_REFUSAL if late_and_undecided(issue) else None
 
 
 def record_deadline_change(issue_id, actor_id, old_value, new_value):
@@ -91,12 +181,22 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
     issue = Issue.all_objects.select_related("project").filter(pk=issue_id).first()
     if issue is None:
         return None
+    latest = (
+        WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.APPROVED)
+        .order_by("-created_at")
+        .values("target_date")
+        .first()
+    )
+    if latest is not None and latest["target_date"] == new:
+        # already recorded where it was set (a hand-over, a send-back, an approval)
+        return None
     actor = User.objects.filter(pk=actor_id).first() if actor_id else None
     level = roles.level_of(issue.workspace_id, issue.project_id, actor.pk) if actor else roles.LEVEL_ADMIN
     now = timezone.now()
     with transaction.atomic():
-        # anything still waiting from the old flow is replaced by this change
-        WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.PENDING).update(
+        # anything still waiting from the old flow is replaced by this change (a later rework or resume date asked
+        # for at a hand-over still waits for its approvers)
+        WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.PENDING, kind="").update(
             status=DeadlineChangeStatus.SUPERSEDED, decided_at=now
         )
         return WorkItemDeadline.objects.create(
@@ -115,6 +215,39 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
         )
 
 
+def _apply_approved_date(change, user):
+    """An approved rework or resume date becomes the work item's due date (and its stretch's)."""
+    import json
+
+    from plane.bgtasks.issue_activities_task import issue_activity
+    from plane.db.models import WorkStretch
+
+    issue = Issue.issue_objects.filter(pk=change.issue_id).first()
+    if issue is None or change.target_date is None:
+        return
+    old = issue.target_date
+    Issue.issue_objects.filter(pk=issue.pk).update(target_date=change.target_date, updated_at=timezone.now())
+    stretch = (
+        WorkStretch.objects.filter(issue_id=issue.pk, requested_due_date=change.target_date)
+        .order_by("-created_at")
+        .first()
+    )
+    if stretch is not None:
+        stretch.due_date, stretch.requested_due_date = change.target_date, None
+        stretch.save(update_fields=["due_date", "requested_due_date", "updated_at"])
+    issue_activity.delay(
+        type="issue.activity.updated",
+        requested_data=json.dumps({"target_date": change.target_date.isoformat()}),
+        actor_id=str(user.pk),
+        issue_id=str(issue.pk),
+        project_id=str(issue.project_id),
+        current_instance=json.dumps({"target_date": old.isoformat() if old else None}),
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=None,
+    )
+
+
 def decide_deadline_change(change, user, approve, comment):
     """An approver approves or rejects a due date change that waits for approval. Returns an error message or None."""
     if change.status != DeadlineChangeStatus.PENDING:
@@ -128,6 +261,8 @@ def decide_deadline_change(change, user, approve, comment):
     change.decided_at = timezone.now()
     change.comment = comment.strip()
     change.save(update_fields=["status", "decided_by", "decided_at", "comment", "updated_at"])
+    if approve and change.kind and change.issue_id:
+        _apply_approved_date(change, user)
     from .notify import deadline_change_decided
 
     deadline_change_decided(change)
@@ -152,5 +287,7 @@ def serialize_change(change):
         "decided_at": change.decided_at,
         "comment": change.comment,
         "level": change.level,
+        # "" for a plain change; handoff, rework or resume when set by a move between teamspaces
+        "kind": change.kind,
         "created_at": change.created_at,
     }
