@@ -21,6 +21,7 @@ import { QaTrackerProvider, QaTrackerSwitcher } from "./tracker-context";
 import { qaKeys, useQaPermissions } from "./use-qa";
 
 export const workItemDefectsKey = (issueId: string) => `QA_WORK_ITEM_DEFECTS_${issueId}`;
+export const workItemDefectCountsKey = (projectId: string) => `QA_WORK_ITEM_DEFECT_COUNTS_${projectId}`;
 
 /** The work item's description as plain text, paragraphs kept on their own lines. */
 const plainText = (html: string) => sanitizeHTML(html.replace(/<\/(p|li|h[1-6]|blockquote)>|<br\s*\/?>/gi, "$&\n"));
@@ -34,6 +35,46 @@ const useWorkItemDefects = (workspaceSlug: string, projectId: string, issueId: s
   );
   return enabled ? data : undefined;
 };
+
+/** Every work item's defect count in the project, in one request shared by every row that shows one. */
+const useWorkItemDefectCounts = (workspaceSlug: string, projectId: string | undefined | null) => {
+  const { getProjectById } = useProject();
+  const enabled = !!projectId && !!getProjectById(projectId)?.qa_view;
+  const { data } = useSWR(enabled ? workItemDefectCountsKey(projectId) : null, () =>
+    qaService.getWorkItemDefectCounts(workspaceSlug, projectId as string)
+  );
+  return enabled ? data : undefined;
+};
+
+/** On a work item card or row: its defects in red, its sub-work items' included, once there are any. */
+export const WorkItemDefectCount = observer(function WorkItemDefectCount(props: {
+  workspaceSlug: string;
+  projectId: string | undefined | null;
+  issueId: string;
+  className?: string;
+}) {
+  const { workspaceSlug, projectId, issueId, className } = props;
+  const counts = useWorkItemDefectCounts(workspaceSlug, projectId)?.[issueId];
+  if (!counts?.total) return null;
+  const fromSubItems = counts.total - counts.own;
+  return (
+    <Tooltip
+      tooltipHeading="Defects"
+      tooltipContent={fromSubItems ? `${counts.own} here · ${fromSubItems} in sub-work items` : `${counts.total}`}
+      position="top"
+    >
+      <span
+        className={cn(
+          "flex flex-shrink-0 items-center gap-1 rounded-sm bg-danger-subtle px-1.5 py-0.5 text-11 font-medium text-danger-primary tabular-nums",
+          className
+        )}
+      >
+        <Bug className="size-3" strokeWidth={2} />
+        {counts.total}
+      </span>
+    </Tooltip>
+  );
+});
 
 /**
  * "Add to defect", beside Add sub-work item / Add relation / Add link / Attach: shown when the project's Issue tracker
@@ -78,7 +119,10 @@ export const AddToDefectButton = observer(function AddToDefectButton(props: {
             variant="secondary"
             size="lg"
             disabled={disabled}
-            className={cn(count > 0 && "rounded-r-none")}
+            className={cn(
+              "border-danger-subtle bg-danger-subtle text-danger-primary hover:bg-danger-subtle-hover",
+              count > 0 && "rounded-r-none border-r-0"
+            )}
             onClick={() => setOpen(true)}
           >
             <Bug className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />
@@ -89,10 +133,14 @@ export const AddToDefectButton = observer(function AddToDefectButton(props: {
           <Tooltip tooltipContent="Defects" position="bottom">
             <Link
               href={`${qaPath(workspaceSlug, projectId, "defects")}?work_item=${issueId}`}
-              className={cn(getButtonStyling("secondary", "lg"), "gap-1 px-2.5", canAdd && "rounded-l-none border-l-0")}
+              className={cn(
+                getButtonStyling("secondary", "lg"),
+                "gap-1 border-danger-subtle bg-danger-subtle px-2.5 text-danger-primary hover:bg-danger-subtle-hover",
+                canAdd && "rounded-l-none"
+              )}
             >
-              {!canAdd && <Bug className="h-3.5 w-3.5 flex-shrink-0 text-danger-primary" strokeWidth={2} />}
-              <span className="text-body-xs-medium tabular-nums">{count}</span>
+              {!canAdd && <Bug className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
+              <span className="text-body-xs-medium text-danger-primary tabular-nums">{count}</span>
             </Link>
           </Tooltip>
         )}
@@ -123,6 +171,7 @@ export const AddToDefectButton = observer(function AddToDefectButton(props: {
                   onCreated={() => {
                     setOpen(false);
                     void mutate(workItemDefectsKey(issueId));
+                    void mutate(workItemDefectCountsKey(projectId));
                   }}
                 />
               </QaModuleProvider>

@@ -36,7 +36,14 @@ type BaseProps = {
 };
 
 type Props = BaseProps & { value: string; onChange: (value: string) => void };
-type MultiProps = BaseProps & { value: string[]; onChange: (value: string[]) => void };
+type MultiProps = BaseProps & {
+  value: string[];
+  onChange: (value: string[]) => void;
+  /** a first option meaning "all of them" (nothing chosen), with this label: picking it clears the choices */
+  allLabel?: string;
+};
+
+const ALL = "__all";
 
 function Marker(props: { option: TQaSelectOption }) {
   const { option } = props;
@@ -193,13 +200,17 @@ export function QaSelect(props: Props) {
 
 /** A QA dropdown with several choices: each pick adds or removes one, and closes it. */
 export function QaMultiSelect(props: MultiProps) {
-  const { value, onChange, options, placeholder = "Choose…" } = props;
+  const { value, onChange, options, allLabel, placeholder = allLabel ?? "Choose…" } = props;
   const chosen = options.filter((o) => value.includes(o.value));
   return (
     <QaDropdown
       {...props}
-      selected={value}
-      onPick={(picked) => onChange(value.includes(picked) ? value.filter((v) => v !== picked) : [...value, picked])}
+      options={allLabel ? [{ value: ALL, label: allLabel }, ...options] : options}
+      selected={allLabel && !value.length ? [ALL] : value}
+      onPick={(picked) => {
+        if (picked === ALL) onChange([]);
+        else onChange(value.includes(picked) ? value.filter((v) => v !== picked) : [...value, picked]);
+      }}
       label={
         <span className="flex min-w-0 items-center gap-1.5">
           {chosen.length ? (
