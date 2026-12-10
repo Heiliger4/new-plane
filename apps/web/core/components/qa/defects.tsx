@@ -216,12 +216,12 @@ export function DefectDetail(props: {
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex aspect-video items-center justify-center bg-layer-2 text-secondary hover:text-primary"
-                    aria-label="Open the Jam recording"
+                    className="flex aspect-video w-full items-center justify-center bg-layer-2 text-secondary hover:text-primary"
+                    aria-label="Open the video in a new tab"
                   >
                     <span className="flex flex-col items-center gap-1.5 text-12">
                       <Play className="h-8 w-8" />
-                      Open the recording on Jam
+                      Play
                     </span>
                   </a>
                 )}
@@ -254,8 +254,8 @@ export function DefectDetail(props: {
                 className={inputClass}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="Add a Jam link: https://jam.dev/c/…"
-                aria-label="Jam recording link"
+                placeholder="Add a video link: https://…"
+                aria-label="Video link"
               />
               <Button variant="secondary" size="sm" loading={adding} onClick={() => void add()}>
                 Add

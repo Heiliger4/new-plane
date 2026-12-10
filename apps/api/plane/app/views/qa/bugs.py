@@ -21,7 +21,7 @@ from plane.db.models import (
     QaTestResult,
     QaTestRun,
 )
-from plane.qa.bugs import change_status, create_bug, missing_fields
+from plane.qa.bugs import change_status, create_bug, missing_fields, notify_assigned
 from plane.qa.config import ensure_defect_statuses, get_tracker_settings, options_by_key
 from plane.qa.workflow import Workflow, require_change, require_set
 
@@ -425,7 +425,12 @@ class QaBugDetailEndpoint(QaTabAccessMixin, BaseAPIView):
             bug.updated_by = request.user
             bug.save(update_fields=[*fields, "updated_by", "updated_at"])
         if "assignee_ids" in data:
+            before = {str(i) for i in bug.assignees.values_list("id", flat=True)}
             bug.assignees.set(data["assignee_ids"])
+            # the people just added to it are told
+            added = [str(i) for i in data["assignee_ids"] if str(i) not in before]
+            if added:
+                notify_assigned(bug, added, request.user)
 
         case_updated = False
         note = data.get("note", "")

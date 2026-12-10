@@ -157,6 +157,12 @@ export const QaBugPage = observer(function QaBugPage(props: Props) {
               )}
             </div>
             <h1 className="text-20 font-semibold text-primary">{bug.title}</h1>
+            {bug.reported_by_id && (
+              <p className="mt-1 text-13 text-tertiary">
+                By <span className="font-medium text-secondary">{nameOf(bug.reported_by_id)}</span> ·{" "}
+                {renderFormattedDate(bug.created_at)}
+              </p>
+            )}
           </div>
           {actions}
         </div>
@@ -282,7 +288,7 @@ export const QaBugPage = observer(function QaBugPage(props: Props) {
               )}
               {bug.found_in_build && <Detail label="Found in build">{bug.found_in_build}</Detail>}
               {bug.environment && <Detail label="Environment">{bug.environment}</Detail>}
-              <Detail label="Reported">
+              <Detail label="Author">
                 {bug.reported_by_id ? nameOf(bug.reported_by_id) : "—"} · {renderFormattedDate(bug.created_at)}
               </Detail>
             </div>

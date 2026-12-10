@@ -67,6 +67,17 @@ export type TNotificationDeadlineReport = {
   idle_count?: number;
 };
 
+export type TNotificationDefect = {
+  id: string;
+  project_id: string;
+  /** like BUG-12 */
+  key: string;
+  title: string;
+  tracker: string;
+  /** "defect", or "ticket" in a help desk */
+  noun: string;
+};
+
 export type TNotificationData = {
   /** work item notifications */
   issue?: TNotificationIssueLite | undefined;
@@ -74,6 +85,8 @@ export type TNotificationData = {
   mention?: TNotificationMention;
   /** the evening report of the day's missed deadlines (entity_name "deadline_report") */
   deadline_report?: TNotificationDeadlineReport;
+  /** a defect or ticket assigned to the receiver (entity_name "qa_bug") */
+  defect?: TNotificationDefect;
   issue_activity?: {
     id: string | undefined;
     actor: string | undefined;

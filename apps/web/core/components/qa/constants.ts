@@ -20,8 +20,9 @@ export const QA_SERIES = [
 export const qaPath = (workspaceSlug: string, projectId: string, suffix = "") =>
   `/${workspaceSlug}/projects/${projectId}/qa${suffix ? `/${suffix}` : ""}`;
 
-/** A Jam recording link, the same rule the API checks. */
-export const JAM_LINK = /^https:\/\/(www\.)?jam\.dev\/c\/[A-Za-z0-9-]+\/?(\?.*)?$/;
+/** A video link, the same rule the API checks. */
+// a video link (Jam, Loom, YouTube, Google Drive ...): any https address
+export const JAM_LINK = /^https:\/\/[^\s/?#@]+\.[^\s/?#@]+(?:[/?#]\S*)?$/;
 
 /** How a help desk caller reached us. */
 export const CALLER_CHANNELS = [

@@ -3,7 +3,7 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import useSWR, { useSWRConfig } from "swr";
-import { ArrowLeft, Crown, Plus, Trash2, Video } from "lucide-react";
+import { ArrowLeft, Crown, Plus, Trash2 } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import type { TQaBug, TQaBugFormData, TQaCategory } from "@plane/types";
@@ -36,6 +36,7 @@ import { WorkItemCasePicker } from "./work-item-case-picker";
 import { QaWorkItemSelect } from "./work-item-select";
 import type { TQaWorkItemRef } from "./work-item-select";
 import { qaKeys, useQaPermissions, useQaRuns, useQaServices, useQaSettings } from "./use-qa";
+import { QaVideoLinkRow } from "./video-preview";
 
 type Props = { workspaceSlug: string; projectId: string };
 
@@ -246,7 +247,7 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
     const url = jam.trim();
     if (!url) return;
     if (!JAM_LINK.test(url)) {
-      setErrors((e) => ({ ...e, evidence_urls: "Paste a Jam recording link, like https://jam.dev/c/…" }));
+      setErrors((e) => ({ ...e, evidence_urls: "Paste a video link that starts with https://" }));
       return;
     }
     set("evidence_urls", [...form.evidence_urls, url]);
@@ -524,31 +525,25 @@ export const QaBugForm = observer(function QaBugForm(props: FormProps) {
                 </div>
               )}
               {form.evidence_urls.map((url) => (
-                <div key={url} className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-12">
-                  <Video className="h-3.5 w-3.5 text-secondary" />
-                  <span className="min-w-0 flex-1 truncate text-primary">{url}</span>
-                  <button
-                    type="button"
-                    aria-label="Remove link"
-                    className="text-tertiary hover:text-danger-primary"
-                    onClick={() =>
-                      set(
-                        "evidence_urls",
-                        form.evidence_urls.filter((u) => u !== url)
-                      )
-                    }
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                <QaVideoLinkRow
+                  key={url}
+                  url={url}
+                  className="flex items-center gap-2 rounded-md bg-layer-1 px-3 py-2 text-12"
+                  onRemove={() =>
+                    set(
+                      "evidence_urls",
+                      form.evidence_urls.filter((u) => u !== url)
+                    )
+                  }
+                />
               ))}
               {(settings?.evidence_jam_enabled ?? true) && (
                 <div className="flex gap-2">
                   <input
                     className={inputClass}
                     value={jam}
-                    placeholder="https://jam.dev/c/…"
-                    aria-label="Jam recording link"
+                    placeholder="https://…"
+                    aria-label="Video link"
                     onChange={(e) => setJam(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {

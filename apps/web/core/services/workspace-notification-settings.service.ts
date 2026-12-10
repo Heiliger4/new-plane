@@ -3,7 +3,7 @@ import { APIService } from "@/services/api.service";
 
 export type TNotificationCategory = "property_change" | "state_change" | "issue_completed" | "comment" | "mention";
 /** the workspace policy also covers missed deadlines and their daily report (not member settings) */
-export type TPolicyCategory = TNotificationCategory | "deadline" | "deadline_report";
+export type TPolicyCategory = TNotificationCategory | "deadline" | "deadline_report" | "defect";
 export type TNotificationChannel = "in_app" | "email" | "telegram";
 export type TNotificationFlags = Record<TNotificationCategory, boolean>;
 

@@ -772,7 +772,7 @@ class QaEvidenceEndpoint(QaTabAccessMixin, BaseAPIView):
             )
             return Response(serialize_evidence(item), status=status.HTTP_201_CREATED)
         if not settings.evidence_jam_enabled:
-            return Response({"error": "Jam links are turned off in this project's QA settings."}, status=400)
+            return Response({"error": "Video links are turned off in this project's QA settings."}, status=400)
         serializer = QaJamEvidenceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         item = QaEvidence.objects.create(

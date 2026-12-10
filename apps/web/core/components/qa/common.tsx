@@ -159,6 +159,13 @@ const TABS: { key: string; label: string; tab: TQaTab }[] = [
   { key: "intake", label: "Intake", tab: "intake" },
 ];
 
+/** The Issue tracker pages shown for now (the tab keys); the others come later. A help desk shows all of its own. */
+export const QA_SHOWN_TABS = ["defects"];
+
+/** Whether a tracker shows the page with this tab key. */
+export const isQaTabShown = (tracker: { is_helpdesk?: boolean } | undefined, key: string) =>
+  !!tracker?.is_helpdesk || QA_SHOWN_TABS.includes(key);
+
 /** The tab a QA page belongs to, from its path. */
 export const qaTabOfPath = (pathname: string): TQaTab => {
   const part = pathname.split("/qa")[1]?.split("/")[1] ?? "";
@@ -192,7 +199,9 @@ export function QaTabs(props: { workspaceSlug: string; projectId: string }) {
             { key: "report", label: "Report", tab: "report" as const },
             { key: "intake", label: "Intake", tab: "intake" as const },
           ]
-  ).filter((t) => tracker?.access?.[t.tab]?.view !== false);
+  )
+    .filter((t) => isQaTabShown(tracker, t.key))
+    .filter((t) => tracker?.access?.[t.tab]?.view !== false);
   return (
     <nav className="-mb-px flex gap-1 px-page-x" aria-label="Issue tracker">
       {tabs.map((tab) => {

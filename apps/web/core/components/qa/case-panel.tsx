@@ -433,8 +433,8 @@ export function QaCasePanel(props: Props) {
                   className={inputClass}
                   value={jamUrl}
                   onChange={(e) => setJamUrl(e.target.value)}
-                  placeholder="https://jam.dev/c/…"
-                  aria-label="Jam recording link"
+                  placeholder="https://…"
+                  aria-label="Video link"
                 />
                 <Button variant="secondary" size="sm" loading={addingJam} onClick={() => void addJam()}>
                   Add

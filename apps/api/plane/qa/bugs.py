@@ -142,7 +142,16 @@ def create_bug(
     QaEvidence.objects.bulk_create(evidence)
     if data.get("assignee_ids"):
         bug.assignees.set(data["assignee_ids"])
+        notify_assigned(bug, data["assignee_ids"], actor)
     return bug
+
+
+def notify_assigned(bug, user_ids, actor):
+    """Once the defect is saved, tell the people it was just assigned to."""
+    from plane.qa.notify import defect_assigned
+
+    ids, actor_id = [str(i) for i in user_ids], getattr(actor, "pk", None)
+    transaction.on_commit(lambda: defect_assigned(bug.pk, ids, actor_id))
 
 
 # a defect status of these kinds records the same result on the defect's case, while its run is open

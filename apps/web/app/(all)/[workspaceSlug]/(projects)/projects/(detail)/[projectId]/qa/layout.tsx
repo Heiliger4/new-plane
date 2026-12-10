@@ -7,7 +7,7 @@ import { useParams, usePathname } from "next/navigation";
 // components
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
-import { QaDisabledState, QaEmpty, QaTabs, qaTabOfPath } from "@/components/qa/common";
+import { QA_SHOWN_TABS, QaDisabledState, QaEmpty, QaTabs, qaTabOfPath } from "@/components/qa/common";
 import { QA_TOOLBAR_SLOT_ID, useQaCompactHeader } from "@/components/qa/compact";
 import { QaModuleProvider, QaModuleSwitcher } from "@/components/qa/module-context";
 import { QaTrackerProvider, QaTrackerSwitcher, useQaTracker } from "@/components/qa/tracker-context";
@@ -66,12 +66,15 @@ const QaTrackerPages = observer(function QaTrackerPages(props: { workspaceSlug: 
     ] as const
   ).find(([t]) => (!issuesOnly || t === "issues" || t === "report" || t === "intake") && canView(t));
   const landed = tab === "overview" && !canView("overview");
+  // only the shown pages open; any other goes to Defects (a help desk shows all of its pages)
+  const hidden = !!tracker && !tracker.is_helpdesk && !QA_SHOWN_TABS.some((key) => pathname.includes(`/qa/${key}`));
   useEffect(() => {
-    if (issuesOnly && !onIssues)
+    if (hidden) router.replace(`/${workspaceSlug}/projects/${projectId}/qa/defects`);
+    else if (issuesOnly && !onIssues)
       router.replace(`/${workspaceSlug}/projects/${projectId}/qa/${tracker?.is_helpdesk ? "inbox" : "defects"}`);
     else if (landed && firstTab) router.replace(`/${workspaceSlug}/projects/${projectId}/qa/${firstTab[1]}`);
-  }, [issuesOnly, onIssues, landed, firstTab, router, workspaceSlug, projectId, tracker?.is_helpdesk]);
-  if (isLoading || !tracker || (issuesOnly && !onIssues) || (landed && firstTab)) return null;
+  }, [hidden, issuesOnly, onIssues, landed, firstTab, router, workspaceSlug, projectId, tracker?.is_helpdesk]);
+  if (hidden || isLoading || !tracker || (issuesOnly && !onIssues) || (landed && firstTab)) return null;
   if (!canView(tab))
     return (
       <div className="p-page-x py-6">

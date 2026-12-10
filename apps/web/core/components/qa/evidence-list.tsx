@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { ExternalLink, Play } from "lucide-react";
 // plane imports
 import type { TQaEvidence } from "@plane/types";
 import { getFileURL } from "@plane/utils";
 // local imports
 import { QaImageViewer } from "./image-viewer";
+import { QaVideoLinkRow } from "./video-preview";
 
-/** Evidence as a list: images as thumbnails that open big, Jam recordings as links. */
+/** Evidence as a list: images as thumbnails that open big, video links that open in a preview. */
 export function QaEvidenceList(props: { evidence: TQaEvidence[]; onRemove?: (id: string) => void }) {
   const { evidence, onRemove } = props;
   const [viewing, setViewing] = useState<number | null>(null);
@@ -41,28 +41,12 @@ export function QaEvidenceList(props: { evidence: TQaEvidence[]; onRemove?: (id:
         </div>
       )}
       {links.map((item) => (
-        <div key={item.id} className="flex items-center gap-2 rounded-md border border-subtle px-3 py-2 text-12">
-          <Play className="h-3.5 w-3.5 flex-shrink-0 text-secondary" />
-          <a
-            href={item.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-w-0 flex-1 truncate text-accent-primary hover:underline"
-          >
-            {item.caption || item.url}
-          </a>
-          <ExternalLink className="h-3 w-3 text-tertiary" />
-          {onRemove && (
-            <button
-              type="button"
-              onClick={() => onRemove(item.id)}
-              className="text-tertiary hover:text-danger-primary"
-              aria-label="Remove link"
-            >
-              ✕
-            </button>
-          )}
-        </div>
+        <QaVideoLinkRow
+          key={item.id}
+          url={item.url}
+          label={item.caption}
+          onRemove={onRemove ? () => onRemove(item.id) : undefined}
+        />
       ))}
       <QaImageViewer
         images={images.map((i) => ({ src: getFileURL(i.image_url!) ?? "", name: i.caption }))}

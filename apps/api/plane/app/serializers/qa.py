@@ -16,7 +16,8 @@ from plane.db.models import (
     State,
 )
 
-JAM_URL = re.compile(r"^https://(www\.)?jam\.dev/c/[A-Za-z0-9-]+/?(\?.*)?$")
+# a video link (Jam, Loom, YouTube, Google Drive ...): any https address
+JAM_URL = re.compile(r"^https://[^\s/?#@]+\.[^\s/?#@]+(?:[/?#]\S*)?$")
 
 BUG_FIELDS = [
     "steps",
@@ -213,7 +214,7 @@ class QaJamEvidenceSerializer(serializers.Serializer):
 
     def validate_url(self, value):
         if not JAM_URL.match(value):
-            raise serializers.ValidationError("Paste a Jam recording link, like https://jam.dev/c/…")
+            raise serializers.ValidationError("Paste a video link that starts with https://")
         return value
 
 
@@ -269,7 +270,7 @@ class QaBugCreateSerializer(serializers.Serializer):
     def validate_evidence_urls(self, value):
         for url in value:
             if not JAM_URL.match(url):
-                raise serializers.ValidationError("Paste Jam recording links, like https://jam.dev/c/…")
+                raise serializers.ValidationError("Paste video links that start with https://")
         return value
 
     def validate(self, attrs):

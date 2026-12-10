@@ -389,8 +389,12 @@ class TestEvidence:
         )
         QaTestResult.objects.create(project=project, run=run, case=case, result=QaResult.FAILED)
         url = qa_url(workspace, project, f"runs/{run.id}/results/{case.id}/evidence/")
-        bad = session_client.post(url, {"url": "https://example.com/c/abc"}, format="json")
+        # any https video link (Jam, Loom ...); not a plain http one
+        bad = session_client.post(url, {"url": "http://example.com/c/abc"}, format="json")
         assert bad.status_code == 400
+        loom = session_client.post(url, {"url": "https://www.loom.com/share/abc"}, format="json")
+        assert loom.status_code == 201
+        session_client.delete(f"{url}{loom.data['id']}/")
         good = session_client.post(url, {"url": "https://jam.dev/c/3f2a-91bc"}, format="json")
         assert good.status_code == 201 and good.data["kind"] == "jam"
         listing = session_client.get(qa_url(workspace, project, f"runs/{run.id}/results/?result=failed")).data
@@ -909,7 +913,7 @@ class TestBugs:
         assert ok.status_code == 201, ok.data
         bad_link = session_client.post(
             qa_url(workspace, project, "bugs/"),
-            {"name": "Y", "priority": "low", "evidence_urls": ["https://evil.example/c/1"]},
+            {"name": "Y", "priority": "low", "evidence_urls": ["http://evil.example/c/1"]},
             format="json",
         )
         assert bad_link.status_code == 400

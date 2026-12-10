@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 import {
+  Bug,
   CalendarClock,
   AtSign,
   ClipboardList,
@@ -73,6 +74,12 @@ const CATEGORY: Record<TPolicyCategory, { label: string; short: string; hint: st
     short: "Daily report",
     hint: "At 6 PM, one message listing the work items that missed their deadline that day",
     icon: ClipboardList,
+  },
+  defect: {
+    label: "Assigned defects",
+    short: "Defects",
+    hint: "A defect or ticket in the Issue tracker is assigned to someone",
+    icon: Bug,
   },
 };
 const CHANNELS: { key: TNotificationChannel; label: string; icon: LucideIcon }[] = [

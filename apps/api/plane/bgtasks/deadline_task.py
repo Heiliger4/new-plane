@@ -30,8 +30,14 @@ def daily_deadline_check():
     return results
 
 
+DEADLINE_EMAIL_FOOTER = (
+    "Missed deadlines and their approvals. Workspace admins choose which of these are emailed in Workspace settings, "
+    "Notifications."
+)
+
+
 @shared_task(bind=True, max_retries=3)
-def send_deadline_email(self, receiver_id, subject, text, url):
+def send_deadline_email(self, receiver_id, subject, text, url, footer=None):
     from plane.utils.deadlines.notify import user_email
 
     email = user_email(receiver_id)
@@ -46,8 +52,7 @@ def send_deadline_email(self, receiver_id, subject, text, url):
             '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">'
             f"<p>{html.escape(text)}</p>"
             f'<p><a href="{html.escape(url)}" style="color:#9d2a2f">Open it in Eaglelion</a></p>'
-            '<p style="color:#6b7280;font-size:12px">Missed deadlines and their approvals. Workspace admins choose '
-            "which of these are emailed in Workspace settings, Notifications.</p></div>"
+            f'<p style="color:#6b7280;font-size:12px">{html.escape(footer or DEADLINE_EMAIL_FOOTER)}</p></div>'
         )
         connection = get_connection(
             host=host,

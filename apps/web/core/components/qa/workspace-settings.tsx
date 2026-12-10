@@ -1271,7 +1271,7 @@ function Rules(props: SectionProps) {
       </Section>
 
       <Section id="qa-evidence" title="Evidence">
-        <Row title="Jam recordings">
+        <Row title="Video links">
           <ToggleSwitch
             value={settings.evidence_jam_enabled}
             onChange={(value) => void save({ evidence_jam_enabled: value })}
