@@ -140,10 +140,24 @@ def _team_lead_id(team):
     return first.id if first else None
 
 
+# how far up the parents are followed (a guard against a parent loop)
+MAX_DEPTH = 50
+
+
+def within_a_step(issue):
+    """Whether the work item is a step of a feature, or a sub-work item (at any depth) of one: it can't have steps."""
+    chain, seen, current = [], set(), issue.id
+    while current and current not in seen and len(chain) < MAX_DEPTH:
+        seen.add(current)
+        chain.append(current)
+        current = Issue.all_objects.filter(pk=current).values_list("parent_id", flat=True).first()
+    return WorkflowStepItem.objects.filter(issue_id__in=chain, step__deleted_at__isnull=True).exists()
+
+
 def add_steps(feature, actor_id):
     """Create the feature's step items. Returns them."""
-    if WorkflowStepItem.objects.filter(issue_id=feature.id, step__deleted_at__isnull=True).exists():
-        raise WorkflowError("This work item is a step of another feature.")
+    if within_a_step(feature):
+        raise WorkflowError("This work item is part of a step, so it can't have steps.")
     if active_items(feature.id):
         raise WorkflowError("This feature already has its steps.")
     steps = active_steps(feature.project_id)

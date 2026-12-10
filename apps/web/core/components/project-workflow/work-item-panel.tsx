@@ -2,7 +2,7 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
-import { Check, CornerUpLeft } from "lucide-react";
+import { Check, ChevronDown, CornerUpLeft } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
 import { StateGroupIcon } from "@plane/propel/icons";
@@ -79,6 +79,8 @@ export const WorkItemWorkflowPanel = observer(function WorkItemWorkflowPanel(pro
     { refreshInterval: 20000, keepPreviousData: true }
   );
   const [adding, setAdding] = useState(false);
+  // the stepper already sums the steps up: their work items show on demand
+  const [expanded, setExpanded] = useState(false);
   const [sending, setSending] = useState<{ step: TFeatureWorkflowStep; item: TWorkflowStepItem } | null>(null);
 
   if (!enabled || !data) return null;
@@ -135,9 +137,21 @@ export const WorkItemWorkflowPanel = observer(function WorkItemWorkflowPanel(pro
           )}
         </div>
         {hasItems && (
-          <span className="text-12 text-tertiary">
-            {done} of {data.steps.length} steps done
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-12 text-tertiary">
+              {done} of {data.steps.length} steps done
+            </span>
+            <Button
+              variant="ghost"
+              size="base"
+              aria-expanded={expanded}
+              aria-controls={`workflow-items-${issueId}`}
+              appendIcon={<ChevronDown className={cn("transition-transform", expanded && "rotate-180")} />}
+              onClick={() => setExpanded((open) => !open)}
+            >
+              {expanded ? "Hide" : "Show"}
+            </Button>
+          </div>
         )}
       </div>
 
@@ -155,69 +169,71 @@ export const WorkItemWorkflowPanel = observer(function WorkItemWorkflowPanel(pro
           )}
         </div>
       ) : (
-        <div className="flex flex-col divide-y divide-subtle">
-          {data.steps.flatMap((step) =>
-            step.items.map((item) => {
-              const current = item.issue_id === data.current_issue_id;
-              const canSend =
-                !disabled &&
-                step.send_back_to.length > 0 &&
-                (item.state_group === "unstarted" || item.state_group === "started");
-              return (
-                <div
-                  key={item.issue_id}
-                  className={cn(
-                    "grid grid-cols-[110px_minmax(0,1fr)_auto_190px_96px] items-center gap-3 py-2 text-13",
-                    current && "rounded-md bg-accent-subtle px-2"
-                  )}
-                >
-                  <span className={cn("truncate", current ? "font-semibold text-accent-primary" : "text-tertiary")}>
-                    {item.team_name || step.name}
-                  </span>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Link
-                      href={link(item.issue_id, item.sequence_id)}
-                      className="flex-shrink-0 text-12 text-tertiary hover:text-accent-primary hover:underline"
-                    >
-                      {ref(item.sequence_id)}
-                    </Link>
-                    <Link
-                      href={link(item.issue_id, item.sequence_id)}
-                      className="truncate text-primary hover:underline"
-                    >
-                      {item.name}
-                    </Link>
-                    {item.rework_count > 0 && (
-                      <span className="flex-shrink-0 rounded bg-danger-subtle px-1.5 py-0.5 text-11 font-medium text-danger-primary">
-                        Reworked ×{item.rework_count}
-                      </span>
+        expanded && (
+          <div id={`workflow-items-${issueId}`} className="flex flex-col divide-y divide-subtle">
+            {data.steps.flatMap((step) =>
+              step.items.map((item) => {
+                const current = item.issue_id === data.current_issue_id;
+                const canSend =
+                  !disabled &&
+                  step.send_back_to.length > 0 &&
+                  (item.state_group === "unstarted" || item.state_group === "started");
+                return (
+                  <div
+                    key={item.issue_id}
+                    className={cn(
+                      "grid grid-cols-[110px_minmax(0,1fr)_auto_190px_96px] items-center gap-3 py-2 text-13",
+                      current && "rounded-md bg-accent-subtle px-2"
                     )}
-                  </span>
-                  <ButtonAvatars showTooltip userIds={item.assignee_ids} size="sm" />
-                  <span className="flex min-w-0 items-center gap-1.5" title={`State: ${item.state_name}`}>
-                    <StateGroupIcon stateGroup={item.state_group} />
-                    <span className="truncate font-medium text-primary">{item.label}</span>
-                    {item.label !== item.state_name && (
-                      <span className="truncate text-11 text-tertiary">{item.state_name}</span>
-                    )}
-                  </span>
-                  <span className="flex justify-end">
-                    {canSend && (
-                      <Button
-                        variant="secondary"
-                        size="base"
-                        prependIcon={<CornerUpLeft />}
-                        onClick={() => setSending({ step, item })}
+                  >
+                    <span className={cn("truncate", current ? "font-semibold text-accent-primary" : "text-tertiary")}>
+                      {item.team_name || step.name}
+                    </span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Link
+                        href={link(item.issue_id, item.sequence_id)}
+                        className="flex-shrink-0 text-12 text-tertiary hover:text-accent-primary hover:underline"
                       >
-                        Send back
-                      </Button>
-                    )}
-                  </span>
-                </div>
-              );
-            })
-          )}
-        </div>
+                        {ref(item.sequence_id)}
+                      </Link>
+                      <Link
+                        href={link(item.issue_id, item.sequence_id)}
+                        className="truncate text-primary hover:underline"
+                      >
+                        {item.name}
+                      </Link>
+                      {item.rework_count > 0 && (
+                        <span className="flex-shrink-0 rounded bg-danger-subtle px-1.5 py-0.5 text-11 font-medium text-danger-primary">
+                          Reworked ×{item.rework_count}
+                        </span>
+                      )}
+                    </span>
+                    <ButtonAvatars showTooltip userIds={item.assignee_ids} size="sm" />
+                    <span className="flex min-w-0 items-center gap-1.5" title={`State: ${item.state_name}`}>
+                      <StateGroupIcon stateGroup={item.state_group} />
+                      <span className="truncate font-medium text-primary">{item.label}</span>
+                      {item.label !== item.state_name && (
+                        <span className="truncate text-11 text-tertiary">{item.state_name}</span>
+                      )}
+                    </span>
+                    <span className="flex justify-end">
+                      {canSend && (
+                        <Button
+                          variant="secondary"
+                          size="base"
+                          prependIcon={<CornerUpLeft />}
+                          onClick={() => setSending({ step, item })}
+                        >
+                          Send back
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )
       )}
 
       {sending && (
