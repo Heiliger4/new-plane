@@ -628,6 +628,51 @@ class TestApprovalChain:
 
 
 @pytest.mark.contract
+class TestANewDateFromAboveClosesTheCase:
+    """A due date set by a director or above is the decision the justification was for: the case closes."""
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("who", ["director", "cto", "admin"])
+    def test_a_final_approver_setting_the_date_closes_the_open_case(self, org, who):
+        case = open_case(org)
+        new = workspace_today(org) + timedelta(days=5)
+        record_deadline_change(case.issue_id, org[who].id, case.missed_date, new)
+        case.refresh_from_db()
+        assert case.status == "approved" and case.requested_date == new and case.closed_at is not None
+        last = DelayDecision.objects.filter(case=case).order_by("-created_at").first()
+        assert last.decision == "approved" and last.actor_id == org[who].id and last.date == new
+        # on time now: the daily check opens nothing new
+        check_workspace(org["setting"])
+        assert DelayCase.objects.filter(issue_id=case.issue_id).count() == 1
+
+    @pytest.mark.django_db
+    def test_it_closes_whatever_step_the_case_is_at(self, org):
+        case = open_case(org)
+        assert cases.submit(case, org["developer"], "Blocked by the bank", "other", FUTURE) is None
+        case.refresh_from_db()
+        assert case.status == "pending_lead"
+        record_deadline_change(
+            case.issue_id, org["director"].id, case.missed_date, workspace_today(org) + timedelta(days=4)
+        )
+        case.refresh_from_db()
+        assert case.status == "approved"
+
+    @pytest.mark.django_db
+    def test_a_team_leads_date_or_a_date_not_after_today_leaves_it_open(self, org):
+        case = open_case(org)
+        record_deadline_change(
+            case.issue_id, org["lead"].id, case.missed_date, workspace_today(org) + timedelta(days=4)
+        )
+        case.refresh_from_db()
+        assert case.status == "awaiting_justification"
+        record_deadline_change(
+            case.issue_id, org["director"].id, workspace_today(org) + timedelta(days=4), workspace_today(org)
+        )
+        case.refresh_from_db()
+        assert case.status == "awaiting_justification"
+
+
+@pytest.mark.contract
 class TestUpkeep:
     @pytest.mark.django_db
     def test_a_late_step_escalates_once_but_stays_with_its_own_approver(self, org, no_background_tasks):

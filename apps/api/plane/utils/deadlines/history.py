@@ -233,7 +233,7 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
         WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.PENDING, kind="").update(
             status=DeadlineChangeStatus.SUPERSEDED, decided_at=now
         )
-        return WorkItemDeadline.objects.create(
+        change = WorkItemDeadline.objects.create(
             workspace_id=issue.workspace_id,
             project_id=issue.project_id,
             issue=issue,
@@ -247,6 +247,11 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
             decided_at=now,
             level=level,
         )
+        # a director or above set the new date: the delay case it would have decided has nothing left to decide
+        from .cases import close_for_new_date
+
+        close_for_new_date(issue.pk, actor, level, new)
+        return change
 
 
 def _apply_approved_date(change, user):
@@ -297,6 +302,11 @@ def decide_deadline_change(change, user, approve, comment):
     change.save(update_fields=["status", "decided_by", "decided_at", "comment", "updated_at"])
     if approve and change.kind and change.issue_id:
         _apply_approved_date(change, user)
+    if approve and change.issue_id:
+        from .cases import close_for_new_date
+
+        level = roles.level_of(change.workspace_id, change.project_id, user.pk)
+        close_for_new_date(change.issue_id, user, level, change.target_date)
     from .notify import deadline_change_decided
 
     deadline_change_decided(change)

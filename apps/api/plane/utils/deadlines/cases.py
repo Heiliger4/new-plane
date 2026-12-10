@@ -25,6 +25,7 @@ from plane.db.models import (
     DelayCategory,
     DelayDecision,
     DelayDecisionKind,
+    OPEN_CASE_STATUSES,
     WorkspaceMember,
 )
 
@@ -220,6 +221,44 @@ def open_case(issue, developer, missed_date, setting=None):
 
     transaction.on_commit(lambda: case_event(case, "opened"))
     return case, True
+
+
+STEP_OF_LEVEL = {roles.LEVEL_DIRECTOR: "director", roles.LEVEL_CTO: "cto", roles.LEVEL_ADMIN: "admin"}
+
+
+def close_for_new_date(issue_id, actor, level, new_date):
+    """
+    Someone whose approval is final (director, CTO, admin) set the work item a new due date after today: its open
+    delay cases have nothing left to decide, so they close as approved with that date. Returns how many closed.
+    """
+    step = STEP_OF_LEVEL.get(level)
+    if step is None or new_date is None or new_date <= today():
+        return 0
+    now = timezone.now()
+    closed = []
+    with transaction.atomic():
+        for case in DelayCase.objects.select_for_update().filter(issue_id=issue_id, status__in=OPEN_CASE_STATUSES):
+            if actor is not None and str(actor.pk) == str(case.developer_id):
+                continue
+            case.requested_date = new_date
+            _log(
+                case,
+                step,
+                DelayDecisionKind.APPROVED,
+                actor,
+                acting_as=step,
+                comment=f"{roles.ROLE_LABELS[step]} set the due date to {new_date:%d %b %Y}; no justification needed",
+                date=new_date,
+            )
+            _close(case, DelayCaseStatus.APPROVED, now)
+            case.save()
+            closed.append(case)
+    if closed:
+        from .notify import case_event
+
+        for case in closed:
+            transaction.on_commit(lambda case=case: case_event(case, "closed_by_date", actor=actor))
+    return len(closed)
 
 
 def _as_date(value):
