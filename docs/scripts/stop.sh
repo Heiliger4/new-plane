@@ -38,8 +38,8 @@ stop_processes() {
 
 echo "🛑 Stopping the app processes..."
 [ "${1:-}" = "--app" ] || stop_processes "run.sh" "docs/scripts/run\.sh$"
-stop_processes "web, admin & space dev servers" "pnpm .*dev|turbo run dev|react-router.* dev --port|(^|/)vite( |$)"
-stop_processes "web app (production build, run.sh --prod)" "serve-static\.mjs"
+stop_processes "web, admin & space dev servers" "pnpm .*dev|turbo run dev|react-router.* dev --|(^|/)vite( |$)"
+stop_processes "web app, Super Admin & public pages (production builds, run.sh --prod)" "serve-static\.mjs|react-router-serve"
 stop_processes "API" "manage\.py runserver"
 stop_processes "Telegram bot" "manage\.py telegram_bot"
 stop_processes "background jobs (Celery)" "celery -A plane"
