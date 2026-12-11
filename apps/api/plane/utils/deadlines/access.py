@@ -76,7 +76,18 @@ def visible_cases(workspace_id, user_id):
 
 
 def waiting_on(workspace_id, user_id):
-    """Cases at a step the person may decide now (not the developer's own step)."""
+    """
+    Cases at a step the person may decide now (not the developer's own step). The Super Admin decides any open case,
+    so every one waits on them, also those still waiting for the developer's justification.
+    """
+    if roles.is_super_admin(user_id) and roles.is_workspace_admin(workspace_id, user_id):
+        from plane.db.models import OPEN_CASE_STATUSES
+
+        return on_live_work(
+            DelayCase.objects.filter(workspace_id=workspace_id, status__in=OPEN_CASE_STATUSES).exclude(
+                developer_id=user_id
+            )
+        )
     return on_live_work(
         DelayCase.objects.filter(
             workspace_id=workspace_id,
@@ -121,7 +132,7 @@ def case_actions(case, user):
         # waiting for them, or rejected: they can always (re)submit
         "can_submit": is_developer and (step == "developer" or case.status == "rejected"),
         "can_decide": role is not None,
-        "can_return": role is not None,
+        "can_return": role is not None and step != "developer",
         # a director can hand the decision to the project's CTO instead of making it
         "can_forward": role is not None
         and step == "director"

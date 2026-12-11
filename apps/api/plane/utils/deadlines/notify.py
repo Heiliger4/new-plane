@@ -129,6 +129,10 @@ def case_event(case, event, actor=None, recipients=None):
                 **common,
             )
             send(workspace, developer, f"{who} approved your delay justification on {item}; it moved on", **common)
+    elif event == "closed_by_date":
+        others = [user_id for user_id in case.participant_ids or [] if user_id not in developer]
+        send(workspace, developer, f"{who} set a new due date on {item}: no delay justification needed", **common)
+        send(workspace, others, f"{who} set a new due date on {item}: its delay case is closed", **common)
     elif event == "returned":
         send(workspace, developer, f"{who} sent your delay justification on {item} back: please improve it", **common)
     elif event == "rejected":

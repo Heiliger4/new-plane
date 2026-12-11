@@ -3,9 +3,22 @@ Add to defect: a defect raised from a work item, with the service's test cases i
 Issue tracker settings turn it on, and only in the states they choose.
 """
 
+from uuid import uuid4
+
 import pytest
 
-from plane.db.models import Issue, QaBug, QaProjectSettings, State
+from plane.db.models import (
+    GlobalTeam,
+    Issue,
+    IssueAssignee,
+    ProjectMember,
+    ProjectTeam,
+    QaBug,
+    QaProjectSettings,
+    State,
+    User,
+    WorkspaceMember,
+)
 
 from .test_qa_test_management_app import make_case, make_project, make_service, qa_url, quiet_tasks  # noqa: F401
 
@@ -86,6 +99,21 @@ class TestRaisingADefect:
         assert listed.status_code == 200
         assert [b["id"] for b in listed.data] == [response.data["id"]]
 
+        # the counts every work item list shows, in one request
+        assert raise_defect(session_client, workspace, setup).status_code == 201
+        counts = session_client.get(qa_url(workspace, setup["project"], "work-items/defect-counts/"))
+        assert counts.status_code == 200 and counts.data == {str(setup["item"].id): {"own": 2, "total": 2}}
+
+        # a sub-work item's defects count for its parents too
+        parent = Issue.objects.create(name="Feature", project=setup["project"], state=setup["item"].state)
+        grandparent = Issue.objects.create(name="Epic", project=setup["project"], state=setup["item"].state)
+        Issue.objects.filter(pk=parent.pk).update(parent=grandparent)
+        Issue.objects.filter(pk=setup["item"].pk).update(parent=parent)
+        counts = session_client.get(qa_url(workspace, setup["project"], "work-items/defect-counts/")).data
+        assert counts[str(setup["item"].id)] == {"own": 2, "total": 2}
+        assert counts[str(parent.id)] == {"own": 0, "total": 2}
+        assert counts[str(grandparent.id)] == {"own": 0, "total": 2}
+
     @pytest.mark.django_db
     def test_refused_when_off_or_in_another_state(self, session_client, workspace, setup):
         assert raise_defect(session_client, workspace, setup).status_code == 400  # turned off
@@ -112,3 +140,55 @@ class TestRaisingADefect:
         foreign = Issue.objects.create(name="Not here", project=elsewhere, state=state)
         response = raise_defect(session_client, workspace, setup, source_issue_id=str(foreign.id))
         assert response.status_code == 400 and "source_issue_id" in response.data
+
+
+def member(project, prefix):
+    uid = uuid4().hex[:8]
+    user = User.objects.create(email=f"{prefix}-{uid}@example.com", username=f"{prefix}_{uid}")
+    WorkspaceMember.objects.create(workspace=project.workspace, member=user, role=15)
+    ProjectMember.objects.create(project=project, member=user, role=15, is_active=True)
+    return user
+
+
+def assignee_ids(response):
+    return {str(i) for i in QaBug.objects.get(pk=response.data["id"]).assignees.values_list("id", flat=True)}
+
+
+@pytest.mark.contract
+class TestWhoGetsANewDefect:
+    @pytest.mark.django_db
+    def test_from_a_work_item_its_developer(self, session_client, workspace, setup, create_user):
+        turn_on(setup)
+        project, item = setup["project"], setup["item"]
+        developer = member(project, "dev")
+        IssueAssignee.objects.create(issue=item, assignee=developer, project=project, workspace=workspace)
+        # the reporter on it too (QA took it over): not them
+        IssueAssignee.objects.create(issue=item, assignee=create_user, project=project, workspace=workspace)
+        response = raise_defect(session_client, workspace, setup)
+        assert response.status_code == 201, response.data
+        assert assignee_ids(response) == {str(developer.id)}
+
+    @pytest.mark.django_db
+    def test_from_a_work_item_handed_to_qa_whoever_had_it_last(self, session_client, workspace, setup, create_user):
+        turn_on(setup)
+        project, item = setup["project"], setup["item"]
+        developer = member(project, "dev")
+        IssueAssignee.objects.create(issue=item, assignee=developer, project=project, workspace=workspace).delete()
+        IssueAssignee.objects.create(issue=item, assignee=create_user, project=project, workspace=workspace)
+        response = raise_defect(session_client, workspace, setup)
+        assert assignee_ids(response) == {str(developer.id)}
+
+    @pytest.mark.django_db
+    def test_otherwise_the_teamspace_lead_and_a_choice_wins(self, session_client, workspace, setup):
+        project = setup["project"]
+        lead, chosen = member(project, "lead"), member(project, "picked")
+        team = GlobalTeam.objects.create(workspace=workspace, name="Backend")
+        ProjectTeam.objects.create(project=project, name="Backend", global_team=team).leads.set([lead])
+        body = {"service_id": str(setup["service"].id), "module_id": str(setup["service"].module_id),
+                "name": "Crash on login", "priority": "high", "team_ids": [str(team.id)]}  # fmt: skip
+        url = qa_url(workspace, project, "bugs/")
+        response = session_client.post(url, body, format="json")
+        assert response.status_code == 201, response.data
+        assert assignee_ids(response) == {str(lead.id)}
+        response = session_client.post(url, {**body, "assignee_ids": [str(chosen.id)]}, format="json")
+        assert assignee_ids(response) == {str(chosen.id)}

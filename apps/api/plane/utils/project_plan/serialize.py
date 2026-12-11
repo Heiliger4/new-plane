@@ -115,9 +115,13 @@ def deliverable_detail(deliverable, permissions):
     release_ids = [entry["target_id"] for entry in scope if entry["kind"] == "release"]
     from plane.db.models import ModuleIssue, ProjectReleaseIssue
 
-    for module_id, issue_id in ModuleIssue.objects.filter(module_id__in=module_ids).values_list(
-        "module_id", "issue_id"
-    ):
+    module_rows = list(ModuleIssue.objects.filter(module_id__in=module_ids).values_list("module_id", "issue_id"))
+    # work items picked from a module narrow it to them: it counts those, not all of its work items
+    picked = {entry["target_id"] for entry in scope if entry["kind"] == "issue"}
+    narrowed = {str(module_id) for module_id, issue_id in module_rows if str(issue_id) in picked}
+    for module_id, issue_id in module_rows:
+        if str(module_id) in narrowed and str(issue_id) not in picked:
+            continue
         entry = next(e for e in scope if e["kind"] == "module" and e["target_id"] == str(module_id))
         via[str(issue_id)].append(entry["id"])
     for release_id, issue_id in ProjectReleaseIssue.objects.filter(release_id__in=release_ids).values_list(

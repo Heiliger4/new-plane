@@ -14,7 +14,6 @@ import lightModulesAsset from "@/app/assets/empty-state/disabled-feature/modules
 import { PageHead } from "@/components/core/page-title";
 import { DetailedEmptyState } from "@/components/empty-state/detailed-empty-state-root";
 import { ModuleAppliedFiltersList, ModulesListView } from "@/components/modules";
-import { ModuleStatusTabs } from "@/components/modules/module-status-tabs";
 // hooks
 import { useModuleFilter } from "@/hooks/store/use-module-filter";
 import { useProject } from "@/hooks/store/use-project";
@@ -41,7 +40,6 @@ function ProjectModulesPage({ params }: Route.ComponentProps) {
   } = useModuleFilter();
   const { allowPermissions } = useUserPermissions();
   // derived values
-  const { status: _status, ...otherFilters } = currentProjectFilters;
   const project = getProjectById(projectId);
   const pageTitle = project?.name ? `${project?.name} - Modules` : undefined;
   const canPerformEmptyStateActions = allowPermissions([EUserProjectRoles.ADMIN], EUserPermissionsLevel.PROJECT);
@@ -82,11 +80,9 @@ function ProjectModulesPage({ params }: Route.ComponentProps) {
     <>
       <PageHead title={pageTitle} />
       <div className="flex h-full w-full flex-col">
-        <ModuleStatusTabs projectId={projectId} />
-        {/* the state shows in the tabs */}
-        {(calculateTotalFilters(otherFilters) !== 0 || currentProjectDisplayFilters?.favorites) && (
+        {(calculateTotalFilters(currentProjectFilters) !== 0 || currentProjectDisplayFilters?.favorites) && (
           <ModuleAppliedFiltersList
-            appliedFilters={otherFilters}
+            appliedFilters={currentProjectFilters}
             isFavoriteFilterApplied={currentProjectDisplayFilters?.favorites ?? false}
             handleClearAllFilters={() => clearAllFilters(projectId)}
             handleRemoveFilter={handleRemoveFilter}

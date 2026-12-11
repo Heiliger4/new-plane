@@ -9,7 +9,7 @@ from django.utils import timezone
 # Module imports
 from plane.db.models import IssueAssignee, ProjectTeam, WorkflowStepItem, WorkflowTeamLabel
 
-from .engine import BACKLOG, FINISHED, active_items, active_steps
+from .engine import BACKLOG, FINISHED, active_items, active_steps, within_a_step
 
 
 def label_map(project_id):
@@ -107,7 +107,7 @@ def feature_data(project, issue):
             "project_identifier": project.identifier,
         },
         "current_issue_id": str(issue.id) if own else None,
-        "can_add_steps": not own and not items and bool(steps),
+        "can_add_steps": not own and not items and bool(steps) and not within_a_step(issue),
         "steps": [
             {
                 "id": str(step.id),

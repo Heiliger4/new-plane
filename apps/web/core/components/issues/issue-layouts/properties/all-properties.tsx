@@ -46,6 +46,7 @@ import { usePlatformOS } from "@/hooks/use-platform-os";
 // local components
 import { IssuePropertyLabels } from "./labels";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
+import { WorkItemDefectCount } from "@/components/qa/work-item-defects";
 import { WithDisplayPropertiesHOC } from "./with-display-properties-HOC";
 
 export interface IIssueProperties {
@@ -297,6 +298,16 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
 
       {/* sub-work items done, right next to the state */}
       {subIssueProgress && subIssuesProperty}
+
+      {/* its defects, its sub-work items' included */}
+      {!isEpic && workspaceSlug && (
+        <WorkItemDefectCount
+          workspaceSlug={workspaceSlug.toString()}
+          projectId={issue.project_id}
+          issueId={issue.id}
+          className="h-5 border-[0.5px] border-danger-subtle py-0"
+        />
+      )}
 
       {/* priority */}
       <WithDisplayPropertiesHOC displayProperties={displayProperties} displayPropertyKey="priority">

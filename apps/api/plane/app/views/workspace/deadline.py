@@ -4,8 +4,12 @@ changes), a case with its history, justifying and deciding, a work item's deadli
 metrics and the CSV export. See plane.utils.deadlines.
 """
 
+# Python imports
+from datetime import datetime
+
 # Django imports
 
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -49,7 +53,34 @@ def _setting_data(setting):
         "step_days": setting.step_days,
         "rework_days": setting.rework_days,
         "others_can_send_back": setting.others_can_send_back,
+        "days_off": setting.days_off or [],
+        "default_due_time": setting.default_due_time.strftime("%H:%M") if setting.default_due_time else None,
     }
+
+
+# how many days off a workspace keeps, and how long one range may be
+MAX_DAYS_OFF = 200
+MAX_DAYS_OFF_RANGE = 366
+
+
+def _clean_days_off(value):
+    """The days off sent, as sorted {from, to} entries (to is from for a single day): (list, None) or (None, error)."""
+    if not isinstance(value, list) or len(value) > MAX_DAYS_OFF:
+        return None, f"days_off must be a list of at most {MAX_DAYS_OFF} days or ranges."
+    cleaned = {}
+    for entry in value:
+        if not isinstance(entry, dict):
+            return None, "Each day off is {from, to}."
+        first = history._as_date(entry.get("from"))
+        last = history._as_date(entry.get("to") or entry.get("from"))
+        if first is None or last is None:
+            return None, "Each day off needs a date."
+        if last < first:
+            return None, "A range of days off ends after it starts."
+        if (last - first).days >= MAX_DAYS_OFF_RANGE:
+            return None, f"A range of days off is at most {MAX_DAYS_OFF_RANGE} days."
+        cleaned[(first, last)] = {"from": first.isoformat(), "to": last.isoformat()}
+    return [cleaned[key] for key in sorted(cleaned)], None
 
 
 class DeadlineSettingEndpoint(BaseAPIView):
@@ -71,6 +102,16 @@ class DeadlineSettingEndpoint(BaseAPIView):
                     {"error": "others_can_send_back must be true or false."}, status=status.HTTP_400_BAD_REQUEST
                 )
             setting.others_can_send_back = data["others_can_send_back"]
+        if "default_due_time" in data:
+            try:
+                setting.default_due_time = datetime.strptime(str(data["default_due_time"])[:5], "%H:%M").time()
+            except ValueError:
+                return Response({"error": "The default due time is HH:MM."}, status=status.HTTP_400_BAD_REQUEST)
+        if "days_off" in data:
+            days_off, error = _clean_days_off(data["days_off"])
+            if error:
+                return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+            setting.days_off = days_off
         for field, low, high in (("step_days", 1, 30), ("rework_days", 1, 30)):
             if field in data:
                 value = data[field]
@@ -147,18 +188,35 @@ class DelayCaseListEndpoint(BaseAPIView):
             if not access.can_see_all(workspace.id, user_id):
                 return Response({"error": "Only admins, directors and CTOs see all cases."}, status=403)
             queryset = access.visible_cases(workspace.id, user_id).order_by("-created_at")
-            if params.get("developer_id"):
-                queryset = queryset.filter(developer_id=params["developer_id"])
         else:
             return Response({"error": "Unknown tab."}, status=status.HTTP_400_BAD_REQUEST)
-        # every tab: one project, Everything / In progress / Approved / Rejected, and a range of missed due dates
-        if params.get("project_id"):
-            queryset = queryset.filter(project_id=params["project_id"])
-        wanted = params.get("status")
-        if wanted == "open":
-            queryset = queryset.filter(status__in=OPEN_CASE_STATUSES)
-        elif wanted in ("approved", "rejected", "cancelled"):
-            queryset = queryset.filter(status=wanted)
+        # every tab, each a comma separated list (any of them): projects, developers, statuses ("open" for every step
+        # still open), the time limit (past or within), and a range of missed due dates
+        try:
+            project_ids = _uuid_list(params.get("project_id"))
+            developer_ids = _uuid_list(params.get("developer_id"))
+        except ValueError:
+            return Response({"error": "Filter by ids."}, status=status.HTTP_400_BAD_REQUEST)
+        if project_ids:
+            queryset = queryset.filter(project_id__in=project_ids)
+        if developer_ids:
+            queryset = queryset.filter(developer_id__in=developer_ids)
+        wanted = set(_list(params.get("status")))
+        if wanted:
+            statuses = {value for value in wanted if value in DelayCaseStatus.values}
+            if "open" in wanted:
+                statuses |= set(OPEN_CASE_STATUSES)
+            # "any" (or nothing known) is every status
+            if statuses:
+                queryset = queryset.filter(status__in=statuses)
+        limits = set(_list(params.get("time_limit")))
+        if limits and limits != {"past", "within"}:
+            past = Q(status__in=OPEN_CASE_STATUSES, step_due_at__lt=timezone.now())
+            queryset = (
+                queryset.filter(past)
+                if "past" in limits
+                else queryset.filter(status__in=OPEN_CASE_STATUSES).exclude(past)
+            )
         for field, lookup in (("from", "missed_date__gte"), ("to", "missed_date__lte")):
             value = history._as_date(params.get(field)) if params.get(field) else None
             if value is not None:
@@ -174,6 +232,16 @@ class DelayCaseListEndpoint(BaseAPIView):
             {"cases": rows, "total": total, "page": page, "per_page": per_page, "pages": pages},
             status=status.HTTP_200_OK,
         )
+
+
+def _list(value):
+    return [item.strip() for item in (value or "").split(",") if item.strip()]
+
+
+def _uuid_list(value):
+    from uuid import UUID
+
+    return [str(UUID(item)) for item in _list(value)]
 
 
 def _positive_int(value, default, maximum=None):

@@ -62,11 +62,35 @@ def current_lock(issue_id):
     )
 
 
-def past_due(issue, deadline, now=None):
+def default_due_time(workspace_id):
+    """The time of day a due date without a due time is due at, in the workspace."""
+    from plane.db.models import WorkspaceDeadlineSetting
+    from plane.db.models.deadline import DEFAULT_DUE_TIME
+
+    saved = (
+        WorkspaceDeadlineSetting.objects.filter(workspace_id=workspace_id)
+        .values_list("default_due_time", flat=True)
+        .first()
+    )
+    return saved or DEFAULT_DUE_TIME
+
+
+def due_time_of(issue, deadline, default_time=None):
+    """
+    The time of day `deadline` is due at: the work item's own due time when the deadline is its due date, else the
+    workspace's default due time.
+    """
+    own = getattr(issue, "target_time", None)
+    if own is not None and _as_date(issue.target_date) == deadline:
+        return own
+    return default_time or default_due_time(issue.workspace_id)
+
+
+def past_due(issue, deadline, now=None, default_time=None):
     """
     Whether `deadline` (a work item's due date, maybe moved on by days on hold) has passed, in the workspace's
-    timezone: the day after it, or on the day itself once the work item's due time is past (when it has one and the
-    deadline is its own due date).
+    timezone: the day after it, or on the day itself once its due time is past (the work item's own, else the
+    workspace's default due time).
     """
     from plane.utils.workspace_timezone import workspace_zone
 
@@ -75,13 +99,7 @@ def past_due(issue, deadline, now=None):
     local = (now or timezone.now()).astimezone(workspace_zone(workspace_id=issue.workspace_id))
     if deadline < local.date():
         return True
-    due_time = getattr(issue, "target_time", None)
-    return (
-        deadline == local.date()
-        and due_time is not None
-        and _as_date(issue.target_date) == deadline
-        and local.time().replace(tzinfo=None) >= due_time
-    )
+    return deadline == local.date() and local.time().replace(tzinfo=None) >= due_time_of(issue, deadline, default_time)
 
 
 def overdue(issue, today=None, now=None):
@@ -233,7 +251,7 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
         WorkItemDeadline.objects.filter(issue_id=issue.pk, status=DeadlineChangeStatus.PENDING, kind="").update(
             status=DeadlineChangeStatus.SUPERSEDED, decided_at=now
         )
-        return WorkItemDeadline.objects.create(
+        change = WorkItemDeadline.objects.create(
             workspace_id=issue.workspace_id,
             project_id=issue.project_id,
             issue=issue,
@@ -247,6 +265,11 @@ def record_deadline_change(issue_id, actor_id, old_value, new_value):
             decided_at=now,
             level=level,
         )
+        # a director or above set the new date: the delay case it would have decided has nothing left to decide
+        from .cases import close_for_new_date
+
+        close_for_new_date(issue.pk, actor, level, new)
+        return change
 
 
 def _apply_approved_date(change, user):
@@ -297,6 +320,11 @@ def decide_deadline_change(change, user, approve, comment):
     change.save(update_fields=["status", "decided_by", "decided_at", "comment", "updated_at"])
     if approve and change.kind and change.issue_id:
         _apply_approved_date(change, user)
+    if approve and change.issue_id:
+        from .cases import close_for_new_date
+
+        level = roles.level_of(change.workspace_id, change.project_id, user.pk)
+        close_for_new_date(change.issue_id, user, level, change.target_date)
     from .notify import deadline_change_decided
 
     deadline_change_decided(change)

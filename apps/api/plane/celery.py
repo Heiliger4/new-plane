@@ -78,6 +78,16 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.deadline_task.daily_deadline_check",
         "schedule": crontab(hour=3, minute=5),  # UTC 03:05 (06:05 in Addis Ababa)
     },
+    # and every 6 hours: the cases of deadlines missed since (a due date passed, or a due time today), the same day
+    "open-missed-deadline-cases-every-6-hours": {
+        "task": "plane.bgtasks.deadline_task.hourly_deadline_check",
+        "schedule": crontab(minute=7, hour="*/6"),  # every 6 hours at :07 (00:07, 06:07, 12:07, 18:07 UTC)
+    },
+    # as soon as a due time passes: the work items due today or yesterday, every minute
+    "open-due-deadline-cases-every-minute": {
+        "task": "plane.bgtasks.deadline_task.minute_deadline_check",
+        "schedule": crontab(),
+    },
     # the evening report of the day's missed deadlines: hourly, each workspace's goes out once from 18:00 its time
     "send-the-evening-missed-deadline-reports": {
         "task": "plane.bgtasks.deadline_task.send_deadline_reports",

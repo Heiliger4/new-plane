@@ -134,6 +134,27 @@ class TestPlan:
         assert deliverable(setup, d["id"])["status"] == "completed"
 
     @pytest.mark.django_db
+    def test_work_items_picked_from_a_module_narrow_it_to_them(self, setup):
+        items, project = setup["items"], setup["project"]
+        module = Module.objects.create(name="ERP Admin", project=project)
+        for item in items[:3]:
+            ModuleIssue.objects.create(module=module, issue=item, project=project)
+        d = new_deliverable(setup)
+        scope = f"{setup['base']}/deliverables/{d['id']}/scope/"
+        setup["admin"].post(scope, {"module_ids": [str(module.id)]}, format="json")
+        assert deliverable(setup, d["id"])["items_total"] == 3
+        # one picked from the module: the module counts just that one, plus one from outside it
+        setup["admin"].post(scope, {"issue_ids": [str(items[1].id), str(items[4].id)]}, format="json")
+        now = deliverable(setup, d["id"])
+        assert now["items_total"] == 2
+        assert {item["id"] for item in now["items"]} == {str(items[1].id), str(items[4].id)}
+        # the picker lists the module's work items only
+        url = f"/api/workspaces/{project.workspace.slug}/projects/{project.id}/search-issues/"
+        found = setup["admin"].get(url, {"in_modules": str(module.id)}).json()
+        assert {row["id"] for row in found} == {str(item.id) for item in items[:3]}
+        assert setup["admin"].get(url, {"in_modules": "nope"}).status_code == 400
+
+    @pytest.mark.django_db
     def test_only_this_projects_work_goes_in_scope(self, setup, workspace):
         other = Project.objects.create(name="Other", identifier="OT", workspace=workspace)
         state = State.objects.create(name="Todo", project=other, group="unstarted", default=True)

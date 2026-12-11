@@ -166,6 +166,8 @@ export type TProjectIssuesSearchParams = {
   issue_relation?: boolean;
   cycle?: boolean;
   module?: string;
+  /** only the work items of these modules, comma separated */
+  in_modules?: string;
   sub_issue?: boolean;
   issue_id?: string;
   workspace_search: boolean;
