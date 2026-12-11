@@ -143,6 +143,10 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
                 DelayCase.objects.filter(workspace=workspace, developer_id=user_id, status="awaiting_justification")
             ).values_list("id", flat=True)
         ]
+        # every open delay of theirs, whoever it waits on (the My delays tab's count)
+        my_open = access.on_live_work(
+            DelayCase.objects.filter(workspace=workspace, developer_id=user_id, status__in=OPEN_CASE_STATUSES)
+        ).count()
         # due date changes are part of the cases now (a date is proposed in the justification)
         change_ids = []
         waiting, to_justify, changes = len(waiting_ids), len(to_justify_ids), len(change_ids)
@@ -154,6 +158,7 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
                 "is_admin": is_admin,
                 "waiting_on_me": waiting,
                 "to_justify": to_justify,
+                "my_open": my_open,
                 "deadline_changes": changes,
                 "badge": waiting + to_justify + changes,
                 "waiting_on_me_ids": waiting_ids,

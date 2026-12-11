@@ -288,6 +288,8 @@ def submit(case, user, justification, category, requested_date=None):
         return "Write why the deadline was missed."
     if len(justification) > MAX_JUSTIFICATION:
         return f"Keep the justification under {MAX_JUSTIFICATION} characters."
+    # the category is optional: a justification without one counts as "Other"
+    category = category or DelayCategory.OTHER
     if category not in DelayCategory.values:
         return "Choose a reason category."
     new_date = _as_date(requested_date) if requested_date else None

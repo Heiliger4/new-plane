@@ -20,8 +20,9 @@ import {
 // plane imports
 import { Button } from "@plane/propel/button";
 import { Loader } from "@plane/ui";
-import { cn } from "@plane/utils";
+import { cn, getDate, renderFormattedPayloadDate } from "@plane/utils";
 // components
+import { DateRangeDropdown } from "@/components/dropdowns/date-range";
 import { QaAppliedFilters, QaFilterMenu } from "@/components/qa/filter-menu";
 import type { TQaFilterGroup, TQaFilterValue } from "@/components/qa/filter-menu";
 // hooks
@@ -121,7 +122,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
 
   const tabs: { key: TTab; label: string; icon: typeof Inbox; count?: number; show: boolean }[] = [
     { key: "waiting", label: "Waiting on me", icon: Inbox, count: summary?.waiting_on_me, show: true },
-    { key: "mine", label: "My delays", icon: UserRound, count: summary?.to_justify, show: true },
+    { key: "mine", label: "My delays", icon: UserRound, count: summary?.my_open ?? summary?.to_justify, show: true },
     { key: "decided", label: "Decided by me", icon: ClipboardCheck, show: !!summary?.is_approver },
     { key: "all", label: "All cases", icon: ListChecks, show: !!summary?.can_see_all },
   ];
@@ -274,18 +275,21 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
             <QaFilterMenu groups={filterGroups} value={filters} onChange={setFilters} />
             <span className="mx-1 h-5 w-px bg-layer-3" />
             <span className="text-12 text-tertiary">Missed between</span>
-            {(["from", "to"] as const).map((edge) => (
-              <input
-                key={edge}
-                type="date"
-                aria-label={edge === "from" ? "Missed from" : "Missed until"}
-                value={dateRange[edge]}
-                onChange={(event) =>
-                  setDateRanges({ ...dateRanges, [tab]: { ...dateRange, [edge]: event.target.value } })
-                }
-                className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-12 text-primary"
-              />
-            ))}
+            <DateRangeDropdown
+              buttonVariant="border-with-text"
+              className="h-7"
+              value={{ from: getDate(dateRange.from), to: getDate(dateRange.to) }}
+              onSelect={(next) =>
+                setDateRanges({
+                  ...dateRanges,
+                  [tab]: {
+                    from: next?.from ? (renderFormattedPayloadDate(next.from) ?? "") : "",
+                    to: next?.to ? (renderFormattedPayloadDate(next.to) ?? "") : "",
+                  },
+                })
+              }
+              placeholder={{ from: "From", to: "To" }}
+            />
             {(dateRange.from || dateRange.to) && (
               <button
                 type="button"

@@ -809,6 +809,23 @@ class TestApprovalsApi:
         return f"/api/workspaces/{org['project'].workspace.slug}/{path}"
 
     @pytest.mark.django_db
+    def test_a_justification_without_a_category_counts_as_other(self, org):
+        case = open_case(org)
+        developer = client_for(org["developer"])
+        assert developer.get(self.url(org, "approvals/summary/")).data["my_open"] == 1
+        submitted = developer.post(
+            self.url(org, f"delay-cases/{case.id}/submit/"),
+            {"justification": "The bank was late", "requested_date": FUTURE},
+            format="json",
+        )
+        assert submitted.status_code == 200, submitted.data
+        case.refresh_from_db()
+        assert case.category == "other"
+        # still theirs to follow while it waits on the team lead
+        summary = developer.get(self.url(org, "approvals/summary/")).data
+        assert summary["to_justify"] == 0 and summary["my_open"] == 1
+
+    @pytest.mark.django_db
     def test_the_whole_flow_through_the_api(self, org):
         case = open_case(org)
         developer, lead = client_for(org["developer"]), client_for(org["lead"])

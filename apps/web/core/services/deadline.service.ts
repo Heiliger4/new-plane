@@ -126,6 +126,8 @@ export type TApprovalsSummary = {
   show: boolean;
   waiting_on_me: number;
   to_justify: number;
+  /** every open delay of theirs, whoever it waits on */
+  my_open?: number;
   deadline_changes: number;
   badge: number;
   waiting_on_me_ids?: string[];
