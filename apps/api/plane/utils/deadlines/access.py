@@ -135,9 +135,10 @@ def case_actions(case, user):
         "can_return": role is not None and step != "developer",
         # a director can hand the decision to the project's CTO instead of making it
         "can_forward": role is not None
-        and step == "director"
+        and (role == "director" or (step == "director" and role == "admin"))
         and bool([uid for uid in cto_ids(case) if uid != str(case.developer_id)]),
         # whether approving now sets the due date (else it goes on to the next approver)
-        "approve_is_final": role is not None and (step in FINAL_STEPS or not later),
+        # (a director or CTO deciding in the team lead's place approves as themselves: final)
+        "approve_is_final": role is not None and (step in FINAL_STEPS or role in FINAL_STEPS or not later),
         "acting_as": role,
     }
