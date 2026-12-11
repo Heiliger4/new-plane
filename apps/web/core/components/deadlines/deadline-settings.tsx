@@ -5,10 +5,13 @@ import { CalendarClock, X } from "lucide-react";
 // plane imports
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Loader, ToggleSwitch } from "@plane/ui";
+import { renderFormattedPayloadDate } from "@plane/utils";
 // services
 import type { TDayOff, TDeadlineSetting } from "@/services/deadline.service";
 import { deadlineService } from "@/services/deadline.service";
 // local
+import { DateRangeDropdown } from "@/components/dropdowns/date-range";
+import { TimeInput } from "@/components/dropdowns/time-input";
 import { refreshApprovals } from "./use-approvals";
 
 const errorMessage = (error: unknown) =>
@@ -70,35 +73,21 @@ function DaysField(props: {
 }
 
 /** The time a due date without its own due time is due at: saved on leaving the field. */
-function DueTimeField(props: { value: string; onChange: (value: string) => Promise<boolean> }) {
-  const { value, onChange } = props;
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-
-  const commit = () => {
-    if (!text || text === value) {
-      setText(value);
-      return;
-    }
-    void (async () => {
-      if (!(await onChange(text))) setText(value);
-    })();
-  };
+function TimeField(props: { label: string; value: string; onChange: (value: string) => Promise<boolean> }) {
+  const { label, value, onChange } = props;
 
   return (
-    <label className="flex flex-col gap-2 border-t border-subtle px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-      <span className="text-13 font-medium text-primary">Default due time</span>
-      <input
-        type="time"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+    <div className="flex flex-col gap-2 border-t border-subtle px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <span className="text-13 font-medium text-primary">{label}</span>
+      <TimeInput
+        label={label}
+        value={value}
+        onChange={(next) => {
+          // the time is always set; clearing it keeps the saved one
+          if (next && next !== value) void onChange(next);
         }}
-        className="rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary tabular-nums"
       />
-    </label>
+    </div>
   );
 }
 
@@ -111,41 +100,34 @@ const dayOffLabel = (dayOff: TDayOff) =>
 /** Days off the working days skip: single days or ranges, added with a from (and an optional to) date. */
 function DaysOffField(props: { value: TDayOff[]; onChange: (value: TDayOff[]) => Promise<boolean> }) {
   const { value, onChange } = props;
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [range, setRange] = useState<{ from: Date | undefined; to: Date | undefined }>({
+    from: undefined,
+    to: undefined,
+  });
+  const from = range.from ? renderFormattedPayloadDate(range.from) : null;
 
   const add = () => {
     if (!from) return;
+    const to = range.to ? renderFormattedPayloadDate(range.to) : null;
     const last = to && to > from ? to : from;
     void (async () => {
       if (!(await onChange([...value, { from, to: last }]))) return;
-      setFrom("");
-      setTo("");
+      setRange({ from: undefined, to: undefined });
     })();
   };
-
-  const inputClass = "rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary";
 
   return (
     <div className="flex flex-col gap-2 border-t border-subtle px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <span className="text-13 font-medium text-primary">Days off</span>
         <span className="flex flex-wrap items-center gap-2">
-          <input
-            type="date"
-            aria-label="From"
-            value={from}
-            onChange={(event) => setFrom(event.target.value)}
-            className={inputClass}
-          />
-          <span className="text-13 text-tertiary">to</span>
-          <input
-            type="date"
-            aria-label="To"
-            min={from || undefined}
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-            className={inputClass}
+          <DateRangeDropdown
+            buttonVariant="border-with-text"
+            className="h-7"
+            value={range}
+            onSelect={(next) => setRange({ from: next?.from, to: next?.to })}
+            placeholder={{ from: "From", to: "To" }}
+            isClearable
           />
           <button
             type="button"
@@ -219,9 +201,15 @@ export const DeadlineApprovalsSettings = observer(function DeadlineApprovalsSett
             value={data.rework_days}
             onChange={(value) => save({ rework_days: value }, "Rework time saved.")}
           />
-          <DueTimeField
+          <TimeField
+            label="Default due time"
             value={data.default_due_time ?? "18:00"}
             onChange={(value) => save({ default_due_time: value }, "Default due time saved.")}
+          />
+          <TimeField
+            label="Idle people alert"
+            value={data.idle_alert_time ?? "09:00"}
+            onChange={(value) => save({ idle_alert_time: value }, "Idle people alert time saved.")}
           />
           <DaysOffField
             value={data.days_off ?? []}

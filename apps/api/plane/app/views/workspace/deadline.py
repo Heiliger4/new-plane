@@ -55,6 +55,7 @@ def _setting_data(setting):
         "others_can_send_back": setting.others_can_send_back,
         "days_off": setting.days_off or [],
         "default_due_time": setting.default_due_time.strftime("%H:%M") if setting.default_due_time else None,
+        "idle_alert_time": setting.idle_alert_time.strftime("%H:%M") if setting.idle_alert_time else None,
     }
 
 
@@ -107,6 +108,11 @@ class DeadlineSettingEndpoint(BaseAPIView):
                 setting.default_due_time = datetime.strptime(str(data["default_due_time"])[:5], "%H:%M").time()
             except ValueError:
                 return Response({"error": "The default due time is HH:MM."}, status=status.HTTP_400_BAD_REQUEST)
+        if "idle_alert_time" in data:
+            try:
+                setting.idle_alert_time = datetime.strptime(str(data["idle_alert_time"])[:5], "%H:%M").time()
+            except ValueError:
+                return Response({"error": "The idle alert time is HH:MM."}, status=status.HTTP_400_BAD_REQUEST)
         if "days_off" in data:
             days_off, error = _clean_days_off(data["days_off"])
             if error:
@@ -143,6 +149,10 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
                 DelayCase.objects.filter(workspace=workspace, developer_id=user_id, status="awaiting_justification")
             ).values_list("id", flat=True)
         ]
+        # every open delay of theirs, whoever it waits on (the My delays tab's count)
+        my_open = access.on_live_work(
+            DelayCase.objects.filter(workspace=workspace, developer_id=user_id, status__in=OPEN_CASE_STATUSES)
+        ).count()
         # due date changes are part of the cases now (a date is proposed in the justification)
         change_ids = []
         waiting, to_justify, changes = len(waiting_ids), len(to_justify_ids), len(change_ids)
@@ -154,6 +164,7 @@ class ApprovalsSummaryEndpoint(BaseAPIView):
                 "is_admin": is_admin,
                 "waiting_on_me": waiting,
                 "to_justify": to_justify,
+                "my_open": my_open,
                 "deadline_changes": changes,
                 "badge": waiting + to_justify + changes,
                 "waiting_on_me_ids": waiting_ids,

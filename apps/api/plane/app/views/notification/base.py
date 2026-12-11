@@ -28,7 +28,8 @@ from ..base import BaseAPIView, BaseViewSet
 
 
 # deadline_report: the evening report of the day's missed deadlines (plane.utils.deadlines.daily_report)
-NOTIFICATION_ENTITIES = ("issue", "page", "project_team", "deadline_report", "qa_bug")
+# idle_people: a team lead's or director's daily list of their idle people
+NOTIFICATION_ENTITIES = ("issue", "page", "project_team", "deadline_report", "qa_bug", "idle_people")
 
 
 class NotificationViewSet(BaseViewSet, BasePaginator):

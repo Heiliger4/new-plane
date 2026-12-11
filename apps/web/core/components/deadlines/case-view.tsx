@@ -7,7 +7,9 @@ import { CalendarClock, CheckCircle2, ExternalLink, Forward, Send, XCircle } fro
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { EModalPosition, EModalWidth, Loader, ModalCore, TextArea } from "@plane/ui";
-import { cn } from "@plane/utils";
+import { cn, renderFormattedPayloadDate } from "@plane/utils";
+// components
+import { DateDropdown } from "@/components/dropdowns/date";
 
 // services
 import type { TDelayCase, TDelayCategoryOption } from "@/services/deadline.service";
@@ -17,6 +19,14 @@ import { CaseStatusBadge } from "./status-badge";
 import { DeadlineTimeline } from "./timeline";
 import { ACTING_AS_LABEL, caseTitle, formatDate, formatDateTime } from "./labels";
 import { refreshApprovals } from "./use-approvals";
+
+/** The earliest due date anyone may set: tomorrow. */
+const tomorrowDate = () => {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() + 1);
+  return date;
+};
 
 const errorMessage = (error: unknown) =>
   (error as { error?: string } | undefined)?.error ?? "Something went wrong. Try again.";
@@ -35,7 +45,6 @@ function JustifyForm(props: {
   // the sentence a reason chip put in the box: picking another chip replaces it, typed text is never replaced
   const [chipText, setChipText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const tomorrow = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10);
 
   const pickCategory = (option: TDelayCategoryOption) => {
     setCategory(option.key);
@@ -47,11 +56,16 @@ function JustifyForm(props: {
   };
 
   const submit = async () => {
+    if (!requestedDate) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "Not sent", message: "Propose the new due date." });
+      return;
+    }
     setSaving(true);
     try {
       const next = await deadlineService.submit(workspaceSlug, delayCase.id, {
         justification,
-        category,
+        // no chip picked: "Other"
+        category: category || "other",
         requested_date: requestedDate || null,
       });
       setToast({ type: TOAST_TYPE.SUCCESS, title: "Sent", message: "Your justification went to the next approver." });
@@ -98,22 +112,24 @@ function JustifyForm(props: {
         maxLength={5000}
       />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="flex flex-col gap-1 text-12 text-secondary">
+        <div className="flex flex-col gap-1 text-12 text-secondary">
           Proposed new due date
           <span className="text-11 text-tertiary">Your team lead, director or CTO may change it</span>
-          <input
-            type="date"
-            min={tomorrow}
-            value={requestedDate}
-            onChange={(event) => setRequestedDate(event.target.value)}
-            className="w-44 rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary"
+          <DateDropdown
+            value={requestedDate || null}
+            onChange={(next) => setRequestedDate(next ? (renderFormattedPayloadDate(next) ?? "") : "")}
+            minDate={tomorrowDate()}
+            buttonVariant="border-with-text"
+            buttonClassName="w-44 bg-surface-1"
+            placeholder="Pick a date"
+            closeOnSelect
           />
-        </label>
+        </div>
         <Button
           variant="primary"
           size="sm"
           loading={saving}
-          disabled={!justification.trim() || !category || !requestedDate}
+          disabled={!justification.trim()}
           onClick={() => void submit()}
           prependIcon={<Send className="size-3.5" />}
         >
@@ -124,6 +140,14 @@ function JustifyForm(props: {
   );
 }
 
+/** Ready-made decision comments: a click puts one in the comment box. */
+const DECISION_MESSAGES = [
+  "Valid reason, approved.",
+  "Approved; keep the new date.",
+  "Needs more detail.",
+  "Not a valid reason.",
+];
+
 /**
  * Approve (keeping the proposed due date or setting another), send back, reject, or (a director) send it to the CTO,
  * with a required comment.
@@ -131,9 +155,10 @@ function JustifyForm(props: {
 function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDone: (next: TDelayCase) => void }) {
   const { workspaceSlug, delayCase, onDone } = props;
   const [comment, setComment] = useState("");
+  // the message a chip put in the box: picking another chip replaces it, typed text is never replaced
+  const [chipText, setChipText] = useState<string | null>(null);
   const [date, setDate] = useState(delayCase.requested_date ?? "");
   const [saving, setSaving] = useState<string | null>(null);
-  const tomorrow = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10);
   const changedDate = !!date && date !== delayCase.requested_date;
 
   const decide = async (decision: "approve" | "return" | "reject" | "forward") => {
@@ -174,14 +199,16 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
           </span>
         )}
       </p>
-      <label className="flex flex-wrap items-center gap-2 text-12 text-secondary">
+      <div className="flex flex-wrap items-center gap-2 text-12 text-secondary">
         Due date
-        <input
-          type="date"
-          min={tomorrow}
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-          className="w-44 rounded-md border border-subtle bg-surface-1 px-2 py-1 text-13 text-primary"
+        <DateDropdown
+          value={date || null}
+          onChange={(next) => setDate(next ? (renderFormattedPayloadDate(next) ?? "") : "")}
+          minDate={tomorrowDate()}
+          buttonVariant="border-with-text"
+          buttonClassName="w-44 bg-surface-1"
+          placeholder="Pick a date"
+          closeOnSelect
         />
         <span className="text-11 text-tertiary">
           {changedDate
@@ -190,7 +217,28 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
               ? `Proposed: ${formatDate(delayCase.requested_date)}; keep it or set yours`
               : "Set the due date"}
         </span>
-      </label>
+      </div>
+      <div className="flex flex-wrap gap-1.5" aria-label="Ready-made comments">
+        {DECISION_MESSAGES.map((message) => (
+          <button
+            key={message}
+            type="button"
+            aria-pressed={comment === message}
+            onClick={() => {
+              if (!comment.trim() || comment === chipText) {
+                setComment(message);
+                setChipText(message);
+              }
+            }}
+            className={cn("rounded-md border px-2 py-1 text-12", {
+              "border-accent-strong bg-accent-subtle text-accent-primary": comment === message,
+              "border-subtle bg-surface-1 text-secondary hover:bg-layer-1": comment !== message,
+            })}
+          >
+            {message}
+          </button>
+        ))}
+      </div>
       <TextArea
         value={comment}
         onChange={(event) => setComment(event.target.value)}

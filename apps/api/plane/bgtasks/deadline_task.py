@@ -43,12 +43,24 @@ def hourly_deadline_check():
 
 @shared_task
 def minute_deadline_check():
-    """Every minute: open the case of a work item as soon as its due time passes (its own, else the default)."""
+    """
+    Every minute: open the case of a work item as soon as its due time passes (its own, else the default), and send
+    the idle people alerts whose time came.
+    """
     from plane.utils.deadlines.detection import hourly_open
+
+    from plane.utils.deadlines.daily_report import send_due_idle_alerts
 
     results = hourly_open(recent=True)
     if results:
         logger.info("Deadline check opened: %s", results)
+    # and, at each workspace's idle alert time, who became idle
+    try:
+        idle = send_due_idle_alerts()
+        if idle:
+            logger.info("Idle people alerts: %s", idle)
+    except Exception:  # noqa: BLE001 - the case check above already ran
+        logger.exception("Idle people alerts failed")
     return results
 
 
@@ -282,4 +294,82 @@ def send_deadline_report_telegram(
             countdown = error.retry_after if error.kind == "rate_limited" else 30 * (self.request.retries + 1)
             raise self.retry(countdown=countdown, exc=error) from None
         logger.error("Deadline report Telegram message for %s not delivered: %s", receiver_id, error.kind)
+        return "failed"
+
+
+@shared_task(bind=True, max_retries=3)
+def send_idle_people_email(self, receiver_id, title, people, url):
+    """A team lead's or director's daily list of their teamspaces' idle people."""
+    from plane.utils.deadlines.notify import user_email
+
+    email = user_email(receiver_id)
+    if not email:
+        return "no-email"
+    try:
+        host, user, password, port, use_tls, use_ssl, sender = get_email_configuration()
+        if not host:
+            return "no-email-settings"
+        body = (
+            "\n".join([title, "", "No open work:"] + [f"- {p['name']}: {p.get('url', '')}" for p in people])
+            + f"\n\nOpen Eaglelion: {url}"
+        )
+        names = "".join(
+            f'<li><a href="{html.escape(p.get("url", ""))}" style="color:#9d2a2f;text-decoration:none">'
+            f"{html.escape(p['name'])}</a></li>"
+            for p in people
+        )
+        html_body = (
+            '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">'
+            f'<p style="font-size:15px;font-weight:600">{html.escape(title)}</p>'
+            f"<p>No open work:</p><ul>{names}</ul>"
+            f'<p><a href="{html.escape(url)}" style="color:#9d2a2f">Open Eaglelion</a></p>'
+            '<p style="color:#6b7280;font-size:12px">Sent each evening to team leads and directors about their '
+            "teamspace. Workspace admins choose the channels in Workspace settings, Notifications (Idle people).</p>"
+            "</div>"
+        )
+        connection = get_connection(
+            host=host,
+            port=int(port),
+            username=user,
+            password=password,
+            use_tls=use_tls == "1",
+            use_ssl=use_ssl == "1",
+        )
+        message = EmailMultiAlternatives(
+            subject=title[:200], body=body, from_email=sender, to=[email], connection=connection
+        )
+        message.attach_alternative(html_body, "text/html")
+        message.send()
+        return "sent"
+    except Exception as error:  # noqa: BLE001 - retried a few times, then logged
+        if self.request.retries < self.max_retries:
+            raise self.retry(countdown=60 * (self.request.retries + 1), exc=error) from None
+        logger.error("Idle people email to %s not sent: %s", receiver_id, error.__class__.__name__)
+        return "failed"
+
+
+@shared_task(bind=True, max_retries=3)
+def send_idle_people_telegram(self, receiver_id, title, people, url):
+    """The idle people alert on Telegram."""
+    chat_id = connected_chat_id(str(receiver_id))
+    if chat_id is None:
+        return "not-connected"
+    lines = ["💤  <b>Idle people</b>", RULE, html.escape(title), ""]
+    lines += [f"• {html.escape(p['name'])}" for p in people[:TELEGRAM_REPORT_ITEMS]]
+    if len(people) > TELEGRAM_REPORT_ITEMS:
+        lines.append(f"… and {len(people) - TELEGRAM_REPORT_ITEMS} more")
+    markup = None
+    if linkable(url):
+        markup = {"inline_keyboard": [[{"text": "Open in Eaglelion  ↗", "url": url}]]}
+    try:
+        send_message(chat_id, "\n".join(lines), markup)
+        return "sent"
+    except TelegramError as error:
+        if error.kind == "unreachable":
+            disconnect(str(receiver_id), "bot_blocked")
+            return "unreachable"
+        if error.kind in ("transient", "rate_limited") and self.request.retries < self.max_retries:
+            countdown = error.retry_after if error.kind == "rate_limited" else 30 * (self.request.retries + 1)
+            raise self.retry(countdown=countdown, exc=error) from None
+        logger.error("Idle people Telegram message for %s not delivered: %s", receiver_id, error.kind)
         return "failed"

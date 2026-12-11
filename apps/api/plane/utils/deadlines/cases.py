@@ -288,6 +288,8 @@ def submit(case, user, justification, category, requested_date=None):
         return "Write why the deadline was missed."
     if len(justification) > MAX_JUSTIFICATION:
         return f"Keep the justification under {MAX_JUSTIFICATION} characters."
+    # the category is optional: a justification without one counts as "Other"
+    category = category or DelayCategory.OTHER
     if category not in DelayCategory.values:
         return "Choose a reason category."
     new_date = _as_date(requested_date) if requested_date else None
@@ -328,6 +330,11 @@ def submit(case, user, justification, category, requested_date=None):
 RESUBMITTABLE = (DelayCaseStatus.AWAITING_JUSTIFICATION, DelayCaseStatus.REJECTED)
 
 
+def _is_above(role, step):
+    """Whether chain role `role` comes after chain step `step` (a director above the team lead)."""
+    return role in roles.CHAIN and step in roles.CHAIN and roles.CHAIN.index(role) > roles.CHAIN.index(step)
+
+
 def acting_role(case, user):
     """The role `user` acts as on the case's current step, or None when they may not act on it."""
     step = current_step(case)
@@ -349,6 +356,10 @@ def acting_role(case, user):
         if str(user.pk) in (case.current_approver_ids or []) and held:
             # escalated to them: they act as their own (higher) role
             return held[-1]
+        above = [role for role in held if roles.CHAIN.index(role) > roles.CHAIN.index(step)]
+        if above:
+            # a director (or CTO) of this chain decides a step below theirs in its place, as their own role
+            return above[-1]
     if step == "admin" and str(user.pk) in (case.current_approver_ids or []):
         return "admin"
     # the Super Admin decides any step, and their approval is final; other admins and managers act only through a
@@ -400,7 +411,9 @@ def decide(case, user, decision, comment, date=None):
         if step == "developer" and decision == "return":
             return "It is already with the developer."
         if decision == "forward":
-            if step != "director" or not [uid for uid in cto_ids(case) if uid != str(case.developer_id)]:
+            if (role != "director" and not (step == "director" and role == "admin")) or not [
+                uid for uid in cto_ids(case) if uid != str(case.developer_id)
+            ]:
                 return "Only a director sends a case to the project's CTO."
         if decision in ("approve", "forward") and new_date is not None:
             # the approver's own date replaces the proposed one
@@ -411,8 +424,10 @@ def decide(case, user, decision, comment, date=None):
             _log(
                 case, step, DelayDecisionKind.APPROVED, user, acting_as=role, comment=comment, date=case.requested_date
             )
-            # the Super Admin's approval is final at any step
-            _advance(case, "admin" if role == "admin" else step, now, setting, actor=user, acting_as=role)
+            # the Super Admin's approval is final at any step; a director or CTO deciding in a lead's place approves
+            # as themselves (final, as at their own step)
+            after = "admin" if role == "admin" else role if _is_above(role, step) else step
+            _advance(case, after, now, setting, actor=user, acting_as=role)
         elif decision == "forward":
             _log(
                 case, step, DelayDecisionKind.FORWARDED, user, acting_as=role, comment=comment, date=case.requested_date

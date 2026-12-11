@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { observer } from "mobx-react";
 import { Clock } from "lucide-react";
 // plane imports
-import type { TNotificationMention } from "@plane/types";
+import type { TNotificationDeadlineReport, TNotificationMention } from "@plane/types";
 import { Avatar, Row } from "@plane/ui";
 import { cn, calculateTimeAgo, renderFormattedDate, renderFormattedTime, getFileURL } from "@plane/utils";
 // hooks
@@ -16,6 +16,9 @@ import { InboxPanelContext } from "@/components/workspace-notifications/panel-co
 // local imports
 import { NotificationContent } from "./content";
 import { NotificationOption } from "./options";
+
+/** A team lead's or director's daily list of their teamspaces' idle people (entity_name "idle_people"). */
+type TIdlePeopleAlert = { date: string; count: number; people: { member_id: string; name: string; url: string }[] };
 
 /** Where a mention outside work items leads: the page, or the teamspace with the comment open */
 export const mentionLink = (workspaceSlug: string, mention: TNotificationMention): string | undefined => {
@@ -120,13 +123,20 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
   };
 
   // the evening report of the day's missed deadlines: one notification for several work items, in no one project
-  const report = notification?.data?.deadline_report;
+  // (a team lead's idle people alert shows in the same card)
+  const idleAlert = (notification?.data as { idle_people?: TIdlePeopleAlert } | undefined)?.idle_people;
+  const report: TNotificationDeadlineReport | undefined =
+    notification?.data?.deadline_report ??
+    (idleAlert
+      ? { date: idleAlert.date, count: 0, items: [], idle: idleAlert.people, idle_count: idleAlert.count }
+      : undefined);
   if (report && workspaceSlug && notification?.id)
     return (
       <DeadlineReportNotification
         workspaceSlug={workspaceSlug}
         notificationId={notification.id}
         report={report}
+        variant={idleAlert ? "idle" : "report"}
         options={
           <NotificationOption
             workspaceSlug={workspaceSlug}

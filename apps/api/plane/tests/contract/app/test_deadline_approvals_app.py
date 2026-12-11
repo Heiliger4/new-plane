@@ -519,7 +519,7 @@ class TestApprovalChain:
         case = open_case(org)
         cases.submit(case, org["developer"], "Reason", "other", FUTURE)
         cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine")
-        assert "can't decide" in cases.decide(DelayCase.objects.get(pk=case.pk), org["cto"], "forward", "x")
+        assert "Only a director" in cases.decide(DelayCase.objects.get(pk=case.pk), org["cto"], "forward", "x")
         assert cases.decide(DelayCase.objects.get(pk=case.pk), org["director"], "forward", "CTO should look") is None
         case.refresh_from_db()
         assert case.status == "pending_cto" and case.current_approver_ids == [str(org["cto"].id)]
@@ -536,7 +536,6 @@ class TestApprovalChain:
         assert "Only the developer" in cases.submit(case, org["lead"], "x", "other", FUTURE)
         cases.submit(case, org["developer"], "Reason", "other", FUTURE)
         case.refresh_from_db()
-        assert "can't decide" in cases.decide(case, org["cto"], "approve", "Skipping ahead")
         assert "can't decide" in cases.decide(case, org["outsider"], "approve", "Me too")
         assert "comment is required" in cases.decide(case, org["lead"], "approve", " ")
         # a workspace admin outside the chain can't act; the Super Admin can, and their approval is final
@@ -545,6 +544,50 @@ class TestApprovalChain:
         assert cases.decide(case, boss, "approve", "Super Admin approves") is None
         case.refresh_from_db()
         assert case.status == "approved"
+
+    @pytest.mark.django_db
+    def test_a_director_decides_in_the_team_leads_place(self, org):
+        from plane.utils.deadlines.access import case_actions
+
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        case.refresh_from_db()
+        assert case.status == "pending_lead"
+        actions = case_actions(case, org["director"])
+        assert actions["can_decide"] and actions["approve_is_final"] and actions["acting_as"] == "director"
+        assert cases.decide(case, org["director"], "approve", "Taking it over") is None
+        case.refresh_from_db()
+        # final, as at the director's own step, and the date is set
+        assert case.status == "approved"
+        assert Issue.objects.get(pk=case.issue_id).target_date.isoformat() == FUTURE
+        approved = DelayDecision.objects.get(case=case, step="team_lead", decision="approved")
+        assert approved.acting_as == "director"
+
+    @pytest.mark.django_db
+    def test_a_case_the_lead_lets_run_late_waits_on_the_director_too(self, org):
+        from plane.utils.deadlines.access import waiting_on
+
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        workspace_id = org["project"].workspace_id
+        # in time: only the lead's
+        assert list(waiting_on(workspace_id, org["director"].id)) == []
+        DelayCase.objects.filter(pk=case.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        # past its time: the director (and the CTO) can step in; the lead still has it
+        assert [c.pk for c in waiting_on(workspace_id, org["director"].id)] == [case.pk]
+        assert [c.pk for c in waiting_on(workspace_id, org["cto"].id)] == [case.pk]
+        assert [c.pk for c in waiting_on(workspace_id, org["lead"].id)] == [case.pk]
+        assert list(waiting_on(workspace_id, org["outsider"].id)) == []
+
+    @pytest.mark.django_db
+    def test_a_director_can_send_it_to_the_cto_from_the_team_leads_step(self, org):
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        assert cases.decide(DelayCase.objects.get(pk=case.pk), org["director"], "forward", "CTO should look") is None
+        case.refresh_from_db()
+        assert case.status == "pending_cto"
+        # nobody decides their own delay
+        assert "own delay" in cases.decide(case, org["developer"], "approve", "Mine")
 
     @pytest.mark.django_db
     def test_a_missing_lead_is_skipped(self, org):
@@ -748,11 +791,10 @@ class TestUpkeep:
         assert check_workspace(org["setting"])["escalated"] == 1
         assert check_workspace(org["setting"])["escalated"] == 0
         case.refresh_from_db()
-        # the director is told, the lead reminded; only the lead decides
+        # the director is told, the lead reminded; it still waits on the lead (the director may decide in their place)
         told = {str(call.args[0]) for call in no_background_tasks.call_args_list}
         assert {str(org["director"].id), str(org["lead"].id)} <= told
         assert case.current_approver_ids == [str(org["lead"].id)] and case.status == "pending_lead"
-        assert "can't decide" in cases.decide(case, org["director"], "approve", "Taking it over")
         assert cases.decide(DelayCase.objects.get(pk=case.pk), org["lead"], "approve", "Fine") is None
 
     @pytest.mark.django_db
@@ -807,6 +849,23 @@ class TestUpkeep:
 class TestApprovalsApi:
     def url(self, org, path):
         return f"/api/workspaces/{org['project'].workspace.slug}/{path}"
+
+    @pytest.mark.django_db
+    def test_a_justification_without_a_category_counts_as_other(self, org):
+        case = open_case(org)
+        developer = client_for(org["developer"])
+        assert developer.get(self.url(org, "approvals/summary/")).data["my_open"] == 1
+        submitted = developer.post(
+            self.url(org, f"delay-cases/{case.id}/submit/"),
+            {"justification": "The bank was late", "requested_date": FUTURE},
+            format="json",
+        )
+        assert submitted.status_code == 200, submitted.data
+        case.refresh_from_db()
+        assert case.category == "other"
+        # still theirs to follow while it waits on the team lead
+        summary = developer.get(self.url(org, "approvals/summary/")).data
+        assert summary["to_justify"] == 0 and summary["my_open"] == 1
 
     @pytest.mark.django_db
     def test_the_whole_flow_through_the_api(self, org):

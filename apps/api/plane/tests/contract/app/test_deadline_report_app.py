@@ -26,6 +26,7 @@ from plane.db.models import (
     WorkspaceNotificationSetting,
 )
 from plane.utils.deadlines.daily_report import send_due_reports
+from plane.utils.deadlines.settings import setting_for
 
 ZONE = ZoneInfo("Africa/Addis_Ababa")
 TODAY = timezone.now().astimezone(ZONE).date()
@@ -41,8 +42,10 @@ def channels():
         mock.patch("plane.db.mixins.soft_delete_related_objects.delay"),
         mock.patch("plane.bgtasks.deadline_task.send_deadline_report_email.delay") as email,
         mock.patch("plane.bgtasks.deadline_task.send_deadline_report_telegram.delay") as telegram,
+        mock.patch("plane.bgtasks.deadline_task.send_idle_people_email.delay") as idle_email,
+        mock.patch("plane.bgtasks.deadline_task.send_idle_people_telegram.delay") as idle_telegram,
     ):
-        yield {"email": email, "telegram": telegram}
+        yield {"email": email, "telegram": telegram, "idle_email": idle_email, "idle_telegram": idle_telegram}
 
 
 def person(workspace, prefix):
@@ -210,20 +213,78 @@ class TestDailyDeadlineReport:
 class TestIdlePeople:
     @pytest.mark.django_db
     def test_team_leads_and_directors_hear_about_their_idle_people(self, org, channels):
+        from plane.utils.deadlines.daily_report import send_due_idle_alerts
+
         # everyone busy but the developer, who has only finished work
         for key in ("lead", "director", "cto", "outsider"):
             item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
         item(org, "Done already", due=TODAY + timedelta(days=3), state="completed")
-        send_due_reports(now=at(18))
+        setting_for(org["workspace"].id)
+        # not before the workspace's idle alert time (9:00 by default), and not in the evening report
+        assert send_due_idle_alerts(now=at(8)) == {}
+        send_due_reports(now=at(18, day=TODAY - timedelta(days=1)))
+        assert not Notification.objects.filter(entity_name="idle_people").exists()
+        send_due_idle_alerts(now=at(9))
 
-        sent = {n.receiver_id: n for n in Notification.objects.filter(entity_name="deadline_report")}
+        sent = {n.receiver_id: n for n in Notification.objects.filter(entity_name="idle_people")}
         assert set(sent) == {org["lead"].id, org["director"].id}
-        report = sent[org["lead"].id].data["deadline_report"]
-        assert report["count"] == 0 and report["idle_count"] == 1
-        assert report["idle"][0]["member_id"] == str(org["dev"].id)
-        assert f"/profile/{org['dev'].id}/" in report["idle"][0]["url"]
-        assert "1 idle" in sent[org["lead"].id].title
-        assert channels["email"].call_args.kwargs["idle"][0]["member_id"] == str(org["dev"].id)
+        alert = sent[org["lead"].id].data["idle_people"]
+        assert alert["count"] == 1 and alert["people"][0]["member_id"] == str(org["dev"].id)
+        assert f"/profile/{org['dev'].id}/" in alert["people"][0]["url"]
+        assert channels["idle_email"].call_count == 2 and channels["idle_telegram"].call_count == 2
+        assert channels["idle_email"].call_args.args[2][0]["member_id"] == str(org["dev"].id)
+
+    @pytest.mark.django_db
+    def test_only_people_who_became_idle_since_the_last_alert(self, org):
+        from plane.utils.deadlines.daily_report import send_due_idle_alerts
+
+        for key in ("lead", "director", "cto", "outsider"):
+            item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
+        setting_for(org["workspace"].id)
+        send_due_idle_alerts(now=at(9, day=TODAY - timedelta(days=1)))
+        assert Notification.objects.filter(entity_name="idle_people").count() == 2
+        # once a day, and the developer, still idle, isn't listed again
+        send_due_idle_alerts(now=at(10, day=TODAY - timedelta(days=1)))
+        send_due_idle_alerts(now=at(9))
+        assert Notification.objects.filter(entity_name="idle_people").count() == 2
+        # the lead runs out of work: only they are new (their director hears about them)
+        Issue.objects.filter(name="Open for lead").delete()
+        send_due_idle_alerts(now=at(9, day=TODAY + timedelta(days=1)))
+        latest = Notification.objects.filter(entity_name="idle_people").order_by("-created_at").first()
+        assert latest.receiver_id == org["director"].id
+        assert [p["member_id"] for p in latest.data["idle_people"]["people"]] == [str(org["lead"].id)]
+
+    @pytest.mark.django_db
+    def test_its_own_row_in_the_policy_turns_a_channel_off(self, org, channels):
+        from plane.utils.deadlines.daily_report import send_due_idle_alerts
+
+        WorkspaceNotificationSetting.objects.create(
+            workspace=org["workspace"], email={"idle_people": False}, telegram={"idle_people": False}
+        )
+        for key in ("lead", "director", "cto", "outsider"):
+            item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
+        setting_for(org["workspace"].id)
+        send_due_idle_alerts(now=at(9))
+        assert Notification.objects.filter(entity_name="idle_people").count() == 2
+        channels["idle_email"].assert_not_called()
+        channels["idle_telegram"].assert_not_called()
+
+    @pytest.mark.django_db
+    def test_only_their_own_teamspace_hears_about_them(self, org):
+        from plane.utils.deadlines.daily_report import idle_recipients
+        from plane.utils.permissions.access import ensure_roles
+
+        # a teamspace without a director in a project without a CTO: the workspace's Directors aren't told
+        ProjectTeam.objects.get(project=org["project"]).directors.clear()
+        org["project"].ctos.clear()
+        director_role = next(role for role in ensure_roles(org["workspace"].id) if role.key == "director")
+        workspace_director = person(org["workspace"], "wsdirector")
+        WorkspaceMember.objects.filter(workspace=org["workspace"], member=workspace_director).update(
+            role=20, custom_role=director_role
+        )
+        for key in ("lead", "director", "cto", "outsider"):
+            item(org, f"Open for {key}", due=TODAY + timedelta(days=3), assignee=key)
+        assert set(idle_recipients(org["workspace"])) == {str(org["lead"].id)}
 
     @pytest.mark.django_db
     def test_anyone_with_open_work_is_not_idle(self, org, channels):

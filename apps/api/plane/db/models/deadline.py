@@ -20,6 +20,8 @@ from .base import BaseModel
 
 # a due date without a due time is due at the end of the working day
 DEFAULT_DUE_TIME = time(18, 0)
+# when team leads and directors hear who in their teamspace became idle (the workspace's time)
+DEFAULT_IDLE_ALERT_TIME = time(9, 0)
 
 
 class WorkspaceDeadlineSetting(BaseModel):
@@ -46,6 +48,11 @@ class WorkspaceDeadlineSetting(BaseModel):
     # the workspace's day (in its time zone) whose evening report of missed deadlines went out: once a day, however
     # often the hourly check runs
     report_sent_on = models.DateField(null=True, blank=True)
+    # the idle people alert: the time of day it goes out, the workspace's day it last went out, and who was idle then
+    # (only people who became idle since are in the next one)
+    idle_alert_time = models.TimeField(default=DEFAULT_IDLE_ALERT_TIME, db_default=DEFAULT_IDLE_ALERT_TIME)
+    idle_alert_sent_on = models.DateField(null=True, blank=True)
+    idle_alerted_ids = models.JSONField(default=list, db_default=[], blank=True)
 
     class Meta:
         verbose_name = "Workspace Deadline Setting"

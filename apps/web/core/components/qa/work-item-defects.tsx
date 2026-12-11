@@ -46,21 +46,28 @@ const useWorkItemDefectCounts = (workspaceSlug: string, projectId: string | unde
   return enabled ? data : undefined;
 };
 
-/** On a work item card or row: its defects in red, its sub-work items' included, once there are any. */
+/**
+ * On a work item card or row, in red once there are any: a work item's own defects; a parent's, the ones raised on its
+ * sub-work items (defects are raised on sub-work items, not on the parent).
+ */
 export const WorkItemDefectCount = observer(function WorkItemDefectCount(props: {
   workspaceSlug: string;
   projectId: string | undefined | null;
   issueId: string;
+  /** how many sub-work items it has: a parent counts its sub-work items' defects */
+  subItemCount?: number;
   className?: string;
 }) {
-  const { workspaceSlug, projectId, issueId, className } = props;
+  const { workspaceSlug, projectId, issueId, subItemCount = 0, className } = props;
   const counts = useWorkItemDefectCounts(workspaceSlug, projectId)?.[issueId];
-  if (!counts?.total) return null;
-  const fromSubItems = counts.total - counts.own;
+  const isParent = subItemCount > 0;
+  // a parent: only its sub-work items' (any it was given itself, before that was refused, aren't counted)
+  const shown = isParent ? (counts?.total ?? 0) - (counts?.own ?? 0) : (counts?.own ?? 0);
+  if (!shown) return null;
   return (
     <Tooltip
       tooltipHeading="Defects"
-      tooltipContent={fromSubItems ? `${counts.own} here · ${fromSubItems} in sub-work items` : `${counts.total}`}
+      tooltipContent={isParent ? `${shown} in sub-work items` : `${shown}`}
       position="top"
     >
       <span
@@ -70,7 +77,7 @@ export const WorkItemDefectCount = observer(function WorkItemDefectCount(props: 
         )}
       >
         <Bug className="size-3" strokeWidth={2} />
-        {counts.total}
+        {shown}
       </span>
     </Tooltip>
   );
@@ -101,7 +108,8 @@ export const AddToDefectButton = observer(function AddToDefectButton(props: {
   const [open, setOpen] = useState(false);
   const defects = useWorkItemDefects(workspaceSlug, projectId, issueId);
   const count = defects?.length ?? 0;
-  if (!enabled || !issue) return null;
+  // a parent's defects are raised on its sub-work items
+  if (!enabled || !issue || (issue.sub_issues_count ?? 0) > 0) return null;
   const states = settings?.defect_from_work_item_state_ids ?? [];
   const canAdd =
     !!settings &&

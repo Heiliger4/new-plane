@@ -136,6 +136,9 @@ def bug_queryset(project):
 
 def defect_button_error(project, issue):
     """Why "Add to defect" isn't offered on this work item (the project's Issue tracker settings), or None."""
+    # defects are raised on the work item itself: a parent's are raised on its sub-work items
+    if Issue.issue_objects.filter(parent_id=issue.id).exists():
+        return "Raise the defect on one of its sub-work items."
     settings = get_qa_settings(project)
     if not settings.defect_from_work_item:
         return "Raising defects from work items is turned off in this project's Issue tracker settings."

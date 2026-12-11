@@ -299,12 +299,13 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       {/* sub-work items done, right next to the state */}
       {subIssueProgress && subIssuesProperty}
 
-      {/* its defects, its sub-work items' included */}
+      {/* its own defects (not on a parent) */}
       {!isEpic && workspaceSlug && (
         <WorkItemDefectCount
           workspaceSlug={workspaceSlug.toString()}
           projectId={issue.project_id}
           issueId={issue.id}
+          subItemCount={issue.sub_issues_count}
           className="h-5 border-[0.5px] border-danger-subtle py-0"
         />
       )}

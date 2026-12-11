@@ -133,6 +133,15 @@ class TestRaisingADefect:
         assert not QaBug.objects.exists()
 
     @pytest.mark.django_db
+    def test_a_parent_work_item_raises_them_on_its_sub_work_items(self, session_client, workspace, setup):
+        turn_on(setup)
+        Issue.objects.create(
+            name="Bill total field", project=setup["project"], state=setup["review"], parent=setup["item"]
+        )
+        response = raise_defect(session_client, workspace, setup)
+        assert response.status_code == 400 and "sub-work items" in response.data["error"]
+
+    @pytest.mark.django_db
     def test_a_work_item_of_another_project_is_refused(self, session_client, workspace, setup, create_user):
         turn_on(setup)
         elsewhere = make_project(workspace, create_user, "OTH")

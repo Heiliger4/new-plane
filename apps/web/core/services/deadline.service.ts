@@ -126,6 +126,8 @@ export type TApprovalsSummary = {
   show: boolean;
   waiting_on_me: number;
   to_justify: number;
+  /** every open delay of theirs, whoever it waits on */
+  my_open?: number;
   deadline_changes: number;
   badge: number;
   waiting_on_me_ids?: string[];
@@ -150,6 +152,8 @@ export type TDeadlineSetting = {
   days_off: TDayOff[];
   /** HH:MM: a due date without a due time is due then */
   default_due_time: string;
+  /** when team leads and directors hear who in their teamspace became idle */
+  idle_alert_time?: string;
 };
 
 /** a day off or a range of them, as YYYY-MM-DD */

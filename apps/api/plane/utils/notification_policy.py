@@ -18,14 +18,18 @@ DEADLINE = "deadline"
 DEADLINE_REPORT = "deadline_report"
 # a defect or ticket assigned to someone (plane.qa.notify): set in the workspace policy only, on every channel
 DEFECT = "defect"
-POLICY_CATEGORIES = (*CATEGORIES, DEADLINE, DEADLINE_REPORT, DEFECT)
+# a team lead's or director's daily list of their teamspace's idle people (plane.utils.deadlines.daily_report)
+IDLE_PEOPLE = "idle_people"
+POLICY_CATEGORIES = (*CATEGORIES, DEADLINE, DEADLINE_REPORT, DEFECT, IDLE_PEOPLE)
 
 
 def default_policy():
     policy = {channel: {category: True for category in POLICY_CATEGORIES} for channel in CHANNELS}
-    # Telegram (for people who connected it): mentions, deadlines, the daily report and defects, until admins add more
+    # Telegram (for people who connected it): mentions, deadlines, the daily report, defects and idle people, until
+    # admins add more
     policy["telegram"] = {
-        category: category in ("mention", DEADLINE, DEADLINE_REPORT, DEFECT) for category in POLICY_CATEGORIES
+        category: category in ("mention", DEADLINE, DEADLINE_REPORT, DEFECT, IDLE_PEOPLE)
+        for category in POLICY_CATEGORIES
     }
     return policy
 

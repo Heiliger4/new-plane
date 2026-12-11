@@ -57,8 +57,9 @@ def effective_role(member, roles_by_key=None):
 
 def role_permissions(role):
     """
-    Permission keys a role grants; admin-based roles hold every registered permission, except ones reserved
-    for another built-in role (only the C-Suite role holds the AI assistant).
+    Permission keys a role grants. Built-in admin-based roles hold every registered permission, except ones reserved
+    for another built-in role (only the C-Suite role holds the AI assistant); roles made in the workspace hold what
+    is ticked.
     """
     if role is None:
         return set()
@@ -68,6 +69,9 @@ def role_permissions(role):
         for key, permission in PERMISSION_REGISTRY.items()
         if permission.exclusive_to is None or permission.exclusive_to == role.key
     }
+    if role.base_role == ADMIN and not role.is_system:
+        # a role made in the workspace holds what is ticked, whatever its base access
+        return {key for key in role.permissions or [] if key in allowed}
     if role.base_role == ADMIN:
         # every permission, except the ones held only where they are ticked (explicit)
         ticked = {key for key in role.permissions or [] if key in allowed}
@@ -77,7 +81,7 @@ def role_permissions(role):
             if PERMISSION_REGISTRY[key].exclusive_to is None and not PERMISSION_REGISTRY[key].explicit
         }
         explicit = {key for key in ticked if PERMISSION_REGISTRY[key].explicit}
-        if role.key == "admin" or not role.is_system:
+        if role.key == "admin":
             return automatic | explicit
         return automatic | ticked
     granted = {key for key in role.permissions or [] if key in allowed}
