@@ -140,6 +140,14 @@ function JustifyForm(props: {
   );
 }
 
+/** Ready-made decision comments: a click puts one in the comment box. */
+const DECISION_MESSAGES = [
+  "Valid reason, approved.",
+  "Approved; keep the new date.",
+  "Needs more detail.",
+  "Not a valid reason.",
+];
+
 /**
  * Approve (keeping the proposed due date or setting another), send back, reject, or (a director) send it to the CTO,
  * with a required comment.
@@ -147,6 +155,8 @@ function JustifyForm(props: {
 function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDone: (next: TDelayCase) => void }) {
   const { workspaceSlug, delayCase, onDone } = props;
   const [comment, setComment] = useState("");
+  // the message a chip put in the box: picking another chip replaces it, typed text is never replaced
+  const [chipText, setChipText] = useState<string | null>(null);
   const [date, setDate] = useState(delayCase.requested_date ?? "");
   const [saving, setSaving] = useState<string | null>(null);
   const changedDate = !!date && date !== delayCase.requested_date;
@@ -207,6 +217,27 @@ function DecideForm(props: { workspaceSlug: string; delayCase: TDelayCase; onDon
               ? `Proposed: ${formatDate(delayCase.requested_date)}; keep it or set yours`
               : "Set the due date"}
         </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5" aria-label="Ready-made comments">
+        {DECISION_MESSAGES.map((message) => (
+          <button
+            key={message}
+            type="button"
+            aria-pressed={comment === message}
+            onClick={() => {
+              if (!comment.trim() || comment === chipText) {
+                setComment(message);
+                setChipText(message);
+              }
+            }}
+            className={cn("rounded-md border px-2 py-1 text-12", {
+              "border-accent-strong bg-accent-subtle text-accent-primary": comment === message,
+              "border-subtle bg-surface-1 text-secondary hover:bg-layer-1": comment !== message,
+            })}
+          >
+            {message}
+          </button>
+        ))}
       </div>
       <TextArea
         value={comment}
