@@ -1,6 +1,7 @@
 import { useParams } from "next/navigation";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { EIssuesStoreType, TIssue, TIssueGroupByOptions, TIssueOrderByOptions } from "@plane/types";
+import { showWorkItemUpdateFailure } from "@/components/issues/issue-layouts/update-failure";
 import type { GroupDropLocation } from "@/components/issues/issue-layouts/utils";
 import { handleGroupDragDrop } from "@/components/issues/issue-layouts/utils";
 import { ISSUE_FILTER_DEFAULT_DATA } from "@/store/issue/helpers/base-issues.store";
@@ -21,18 +22,8 @@ type DNDStoreType =
   | EIssuesStoreType.EPIC
   | EIssuesStoreType.TEAM_PROJECT_WORK_ITEMS;
 
-/**
- * When the server refuses a move (e.g. the person's teamspace can only view work items), the card goes back where it
- * was and they see why, as a notice rather than an error. Anything else is an unexpected failure.
- */
-const showDropFailure = (err: unknown) => {
-  const reason = (err as { error?: unknown } | undefined)?.error;
-  if (typeof reason === "string" && reason) {
-    setToast({ type: TOAST_TYPE.INFO, title: "This work item can't be moved", message: reason });
-    return;
-  }
-  setToast({ type: TOAST_TYPE.ERROR, title: "Error!", message: "Error while updating work item" });
-};
+/** When the server refuses a move, the card goes back where it was and the person sees why. */
+const showDropFailure = (err: unknown) => showWorkItemUpdateFailure(err, "This work item can't be moved");
 
 export const useGroupIssuesDragNDrop = (
   storeType: DNDStoreType,

@@ -47,6 +47,7 @@ import { usePlatformOS } from "@/hooks/use-platform-os";
 import { IssuePropertyLabels } from "./labels";
 import { IssueReleaseSelect } from "@/components/project-releases/issue-property/release-select";
 import { WorkItemDefectCount } from "@/components/qa/work-item-defects";
+import { showWorkItemUpdateFailure } from "../update-failure";
 import { WithDisplayPropertiesHOC } from "./with-display-properties-HOC";
 
 export interface IIssueProperties {
@@ -60,7 +61,12 @@ export interface IIssueProperties {
 }
 
 export const IssueProperties = observer(function IssueProperties(props: IIssueProperties) {
-  const { issue, updateIssue, displayProperties, isReadOnly, className, isEpic = false } = props;
+  const { issue, updateIssue: saveIssue, displayProperties, isReadOnly, className, isEpic = false } = props;
+  // a change the server refuses (e.g. Done while late or with open sub-work items) shows why instead of snapping back
+  const updateIssue = saveIssue
+    ? (projectId: string | null, issueId: string, data: Partial<TIssue>) =>
+        saveIssue(projectId, issueId, data).catch((error) => showWorkItemUpdateFailure(error))
+    : undefined;
   // new assignees come from the people of the state's teamspaces
   const assignableIds = useStateMemberIds(issue?.project_id ?? undefined, issue?.state_id, issue?.assignee_ids ?? []);
   // i18n

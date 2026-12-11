@@ -10,6 +10,7 @@ import { useFeaturePermissions } from "@/components/workspace-roles/use-feature-
 import { useIsProjectAdmin } from "@/components/workspace-roles/use-can-set-work-item-dates";
 import { shouldRenderColumn } from "@/helpers/issue-filter.helper";
 import { WithDisplayPropertiesHOC } from "../properties/with-display-properties-HOC";
+import { showWorkItemUpdateFailure } from "../update-failure";
 
 // columns a "move only" teamspace may change; the other editable ones need "create and edit"
 // the columns with their own box on the teamspace's Permissions page
@@ -57,7 +58,9 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
   if (!Column) return null;
 
   const handleUpdateIssue = async (issue: TIssue, data: Partial<TIssue>) => {
-    if (updateIssue) await updateIssue(issue.project_id, issue.id, data);
+    // a change the server refuses shows why instead of snapping back
+    if (updateIssue)
+      await updateIssue(issue.project_id, issue.id, data).catch((error) => showWorkItemUpdateFailure(error));
   };
 
   return (
