@@ -61,7 +61,8 @@ export const WorkItemDefectCount = observer(function WorkItemDefectCount(props: 
   const { workspaceSlug, projectId, issueId, subItemCount = 0, className } = props;
   const counts = useWorkItemDefectCounts(workspaceSlug, projectId)?.[issueId];
   const isParent = subItemCount > 0;
-  const shown = isParent ? (counts?.total ?? 0) : (counts?.own ?? 0);
+  // a parent: only its sub-work items' (any it was given itself, before that was refused, aren't counted)
+  const shown = isParent ? (counts?.total ?? 0) - (counts?.own ?? 0) : (counts?.own ?? 0);
   if (!shown) return null;
   return (
     <Tooltip
