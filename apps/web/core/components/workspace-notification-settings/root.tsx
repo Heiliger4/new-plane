@@ -85,7 +85,7 @@ const CATEGORY: Record<TPolicyCategory, { label: string; short: string; hint: st
   idle_people: {
     label: "Idle people",
     short: "Idle",
-    hint: "Each evening, team leads and directors hear who in their teamspace has no open work",
+    hint: "Team leads and directors hear who in their teamspace became idle, at the time set above",
     icon: UserRoundX,
   },
 };

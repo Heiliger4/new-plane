@@ -73,17 +73,17 @@ function DaysField(props: {
 }
 
 /** The time a due date without its own due time is due at: saved on leaving the field. */
-function DueTimeField(props: { value: string; onChange: (value: string) => Promise<boolean> }) {
-  const { value, onChange } = props;
+function TimeField(props: { label: string; value: string; onChange: (value: string) => Promise<boolean> }) {
+  const { label, value, onChange } = props;
 
   return (
     <div className="flex flex-col gap-2 border-t border-subtle px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-      <span className="text-13 font-medium text-primary">Default due time</span>
+      <span className="text-13 font-medium text-primary">{label}</span>
       <TimeInput
-        label="Default due time"
+        label={label}
         value={value}
         onChange={(next) => {
-          // a default due time is always set; clearing it keeps the saved one
+          // the time is always set; clearing it keeps the saved one
           if (next && next !== value) void onChange(next);
         }}
       />
@@ -201,9 +201,15 @@ export const DeadlineApprovalsSettings = observer(function DeadlineApprovalsSett
             value={data.rework_days}
             onChange={(value) => save({ rework_days: value }, "Rework time saved.")}
           />
-          <DueTimeField
+          <TimeField
+            label="Default due time"
             value={data.default_due_time ?? "18:00"}
             onChange={(value) => save({ default_due_time: value }, "Default due time saved.")}
+          />
+          <TimeField
+            label="Idle people alert"
+            value={data.idle_alert_time ?? "09:00"}
+            onChange={(value) => save({ idle_alert_time: value }, "Idle people alert time saved.")}
           />
           <DaysOffField
             value={data.days_off ?? []}

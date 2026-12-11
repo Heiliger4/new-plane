@@ -55,6 +55,7 @@ def _setting_data(setting):
         "others_can_send_back": setting.others_can_send_back,
         "days_off": setting.days_off or [],
         "default_due_time": setting.default_due_time.strftime("%H:%M") if setting.default_due_time else None,
+        "idle_alert_time": setting.idle_alert_time.strftime("%H:%M") if setting.idle_alert_time else None,
     }
 
 
@@ -107,6 +108,11 @@ class DeadlineSettingEndpoint(BaseAPIView):
                 setting.default_due_time = datetime.strptime(str(data["default_due_time"])[:5], "%H:%M").time()
             except ValueError:
                 return Response({"error": "The default due time is HH:MM."}, status=status.HTTP_400_BAD_REQUEST)
+        if "idle_alert_time" in data:
+            try:
+                setting.idle_alert_time = datetime.strptime(str(data["idle_alert_time"])[:5], "%H:%M").time()
+            except ValueError:
+                return Response({"error": "The idle alert time is HH:MM."}, status=status.HTTP_400_BAD_REQUEST)
         if "days_off" in data:
             days_off, error = _clean_days_off(data["days_off"])
             if error:

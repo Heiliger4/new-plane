@@ -152,6 +152,8 @@ export type TDeadlineSetting = {
   days_off: TDayOff[];
   /** HH:MM: a due date without a due time is due then */
   default_due_time: string;
+  /** when team leads and directors hear who in their teamspace became idle */
+  idle_alert_time?: string;
 };
 
 /** a day off or a range of them, as YYYY-MM-DD */

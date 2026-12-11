@@ -43,12 +43,24 @@ def hourly_deadline_check():
 
 @shared_task
 def minute_deadline_check():
-    """Every minute: open the case of a work item as soon as its due time passes (its own, else the default)."""
+    """
+    Every minute: open the case of a work item as soon as its due time passes (its own, else the default), and send
+    the idle people alerts whose time came.
+    """
     from plane.utils.deadlines.detection import hourly_open
+
+    from plane.utils.deadlines.daily_report import send_due_idle_alerts
 
     results = hourly_open(recent=True)
     if results:
         logger.info("Deadline check opened: %s", results)
+    # and, at each workspace's idle alert time, who became idle
+    try:
+        idle = send_due_idle_alerts()
+        if idle:
+            logger.info("Idle people alerts: %s", idle)
+    except Exception:  # noqa: BLE001 - the case check above already ran
+        logger.exception("Idle people alerts failed")
     return results
 
 

@@ -16,9 +16,9 @@ A work item belongs to the teamspaces of its assignees, or its creator's when no
 It also lists every work item still overdue (due before that day, not done, not on hold; time on hold moves the due
 date), with how many days late, to the same people. Each work item names its team lead.
 
-At the same time team leads and directors get their own "Idle people" notification (its own row in the policy): the
-workspace Members of their teamspaces who are in a project but have no open work assigned to them (work on hold still
-counts as work). It goes out on days with no missed deadline too, when someone is idle.
+Team leads and directors also get an "Idle people" alert (its own row in the policy) at the workspace's idle alert
+time (Deadline approvals settings): the workspace Members of their teamspaces who became idle since the last one, that
+is who are in a project but have no open work assigned to them (work on hold still counts as work).
 
 The hourly beat task calls `send_due_reports`; a workspace's report goes out on the first run from REPORT_HOUR in its
 time zone, once a day (`WorkspaceDeadlineSetting.report_sent_on`), so a worker that was down at that hour catches up
@@ -226,9 +226,9 @@ def idle_people(workspace):
     return {member_id: project_ids for member_id, project_ids in projects.items() if member_id not in busy}
 
 
-def idle_recipients(workspace):
+def idle_recipients(workspace, idle=None):
     """{receiver id: [idle person]} for the leads and directors of each idle person's teamspaces (not the person)."""
-    idle = idle_people(workspace)
+    idle = idle_people(workspace) if idle is None else idle
     if not idle:
         return {}
     users = {str(u.id): u for u in User.objects.filter(id__in=list(idle))}
@@ -283,8 +283,8 @@ def title_for(count, day, idle_count=0, overdue_count=0):
 
 
 def send_report(workspace, day, issues=None):
-    """Send `day`'s report, and the idle people alerts, in a workspace. Returns how many people they went to."""
-    reached = set(send_idle_people(workspace, day))
+    """Send `day`'s report in a workspace. Returns how many people it went to."""
+    reached = set()
     policy = notification_policy.policy_for(workspace.id)
     category = notification_policy.DEADLINE_REPORT
     channels = [channel for channel in notification_policy.CHANNELS if policy[channel].get(category, True)]
@@ -355,17 +355,17 @@ def send_report(workspace, day, issues=None):
     return len(reached)
 
 
-def send_idle_people(workspace, day):
+def send_idle_people(workspace, day, idle=None):
     """
-    Each team lead's and director's list of their teamspaces' idle people, on the channels the "Idle people" row of
-    the policy allows. Returns the ids of the people it went to.
+    Each team lead's and director's list of their teamspaces' idle people (`idle`: {member id: [project ids]}, all of
+    them when None), on the channels the "Idle people" row of the policy allows. Returns the ids it went to.
     """
     policy = notification_policy.policy_for(workspace.id)
     category = notification_policy.IDLE_PEOPLE
     channels = [channel for channel in notification_policy.CHANNELS if policy[channel].get(category, True)]
     if not channels:
         return []
-    idle_by_receiver = idle_recipients(workspace)
+    idle_by_receiver = idle_recipients(workspace, idle)
     if not idle_by_receiver:
         return []
     from plane.bgtasks.deadline_task import send_idle_people_email, send_idle_people_telegram
@@ -374,7 +374,7 @@ def send_idle_people(workspace, day):
     reached = []
     for receiver_id in sorted(idle_by_receiver):
         people = idle_by_receiver[receiver_id]
-        title = f"Idle people · {day:%d %b %Y} · {len(people)}"
+        title = f"Became idle · {day:%d %b %Y} · {len(people)}"
         try:
             if "in_app" in channels:
                 Notification.objects.create(
@@ -419,4 +419,38 @@ def send_due_reports(now=None):
                 results[workspace.slug] = send_report(workspace, local.date())
         except Exception:  # noqa: BLE001 - one workspace can't stop the others
             logger.exception("Deadline report for workspace %s failed", workspace.slug)
+    return results
+
+
+def send_due_idle_alerts(now=None):
+    """
+    The per-minute run: in each workspace whose day reached its idle alert time and didn't have the alert yet, team
+    leads and directors hear who in their teamspaces became idle since the last one (people still idle aren't listed
+    again; someone who gets work and later runs out of it again is).
+    """
+    results = {}
+    for setting in WorkspaceDeadlineSetting.objects.select_related("workspace").filter(
+        workspace__deleted_at__isnull=True
+    ):
+        workspace = setting.workspace
+        local = local_now(workspace, now)
+        if local.time() < setting.idle_alert_time:
+            continue
+        day = local.date()
+        try:
+            claimed = (
+                WorkspaceDeadlineSetting.objects.filter(pk=setting.pk)
+                .filter(Q(idle_alert_sent_on__isnull=True) | Q(idle_alert_sent_on__lt=day))
+                .update(idle_alert_sent_on=day)
+            )
+            if not claimed:
+                continue
+            idle = idle_people(workspace)
+            already = set(setting.idle_alerted_ids or [])
+            new = {member_id: projects for member_id, projects in idle.items() if member_id not in already}
+            WorkspaceDeadlineSetting.objects.filter(pk=setting.pk).update(idle_alerted_ids=sorted(idle))
+            if new:
+                results[workspace.slug] = len(send_idle_people(workspace, day, new))
+        except Exception:  # noqa: BLE001 - one workspace can't stop the others
+            logger.exception("Idle people alert for workspace %s failed", workspace.slug)
     return results

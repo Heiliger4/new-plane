@@ -169,7 +169,12 @@ export const SubIssuesListItem = observer(function SubIssuesListItem(props: Prop
               <Tooltip tooltipContent={issue.name} isMobile={isMobile}>
                 <span className="w-0 flex-1 truncate text-13 text-primary">{issue.name}</span>
               </Tooltip>
-              <WorkItemDefectCount workspaceSlug={workspaceSlug} projectId={issue.project_id} issueId={issue.id} />
+              <WorkItemDefectCount
+                workspaceSlug={workspaceSlug}
+                projectId={issue.project_id}
+                issueId={issue.id}
+                subItemCount={issue.sub_issues_count}
+              />
             </div>
 
             {/* only keeps clicks on the properties from opening the row's link */}
