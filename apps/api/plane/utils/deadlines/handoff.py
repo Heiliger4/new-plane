@@ -198,7 +198,7 @@ def suggested_assignees(issue, team_ids, member_ids):
 
 def rework_suggestion(workspace_id):
     setting = setting_for(workspace_id)
-    return add_working_days(timezone.now(), setting.rework_days).date()
+    return add_working_days(timezone.now(), setting.rework_days, setting.days_off).date()
 
 
 def plan_move(user, issue, data):

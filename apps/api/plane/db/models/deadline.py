@@ -5,6 +5,9 @@ deadline change, and a case and its history outlive the work item (they keep its
 lose only the link when the work item is deleted).
 """
 
+# Python imports
+from datetime import time
+
 # Django imports
 from django.conf import settings
 from django.db import models
@@ -14,6 +17,9 @@ from django.dispatch import receiver
 
 # Module imports
 from .base import BaseModel
+
+# a due date without a due time is due at the end of the working day
+DEFAULT_DUE_TIME = time(18, 0)
 
 
 class WorkspaceDeadlineSetting(BaseModel):
@@ -32,6 +38,11 @@ class WorkspaceDeadlineSetting(BaseModel):
     rework_days = models.PositiveSmallIntegerField(default=2, db_default=2)
     # Whether people outside the teamspaces that send work back may too (their rework dates always need approval)
     others_can_send_back = models.BooleanField(default=False, db_default=False)
+    # Days off (holidays) the working days skip, besides Saturdays and Sundays: [{"from": "2027-01-07", "to": ...}],
+    # a single day with from and to the same
+    days_off = models.JSONField(default=list, db_default=[], blank=True)
+    # a due date without a due time is due at this time of day (the workspace's time)
+    default_due_time = models.TimeField(default=DEFAULT_DUE_TIME, db_default=DEFAULT_DUE_TIME)
     # the workspace's day (in its time zone) whose evening report of missed deadlines went out: once a day, however
     # often the hourly check runs
     report_sent_on = models.DateField(null=True, blank=True)

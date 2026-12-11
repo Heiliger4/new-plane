@@ -30,6 +30,28 @@ def daily_deadline_check():
     return results
 
 
+@shared_task
+def hourly_deadline_check():
+    """Every 6 hours: open the cases of deadlines missed since the last check, so they reach Approvals the same day."""
+    from plane.utils.deadlines.detection import hourly_open
+
+    results = hourly_open()
+    if results:
+        logger.info("Hourly deadline check opened: %s", results)
+    return results
+
+
+@shared_task
+def minute_deadline_check():
+    """Every minute: open the case of a work item as soon as its due time passes (its own, else the default)."""
+    from plane.utils.deadlines.detection import hourly_open
+
+    results = hourly_open(recent=True)
+    if results:
+        logger.info("Deadline check opened: %s", results)
+    return results
+
+
 DEADLINE_EMAIL_FOOTER = (
     "Missed deadlines and their approvals. Workspace admins choose which of these are emailed in Workspace settings, "
     "Notifications."

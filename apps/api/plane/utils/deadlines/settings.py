@@ -1,7 +1,7 @@
 """A workspace's deadline approvals setting. Deadline approvals are always on; admins only set each step's time."""
 
 # Python imports
-from datetime import timedelta
+from datetime import date, timedelta
 
 # Django imports
 from django.utils import timezone
@@ -25,17 +25,49 @@ def setting_for(workspace_id):
     return setting
 
 
-def is_working_day(day):
-    return day.weekday() < 5
+def _as_date(value):
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
 
 
-def add_working_days(start, days):
-    """`start` (a datetime) moved forward by `days` working days (Monday to Friday), same time of day."""
+def days_off_ranges(days_off):
+    """The saved days off as (first, last) date pairs; a broken entry is left out."""
+    ranges = []
+    for entry in days_off or []:
+        first = _as_date(entry.get("from")) if isinstance(entry, dict) else None
+        last = _as_date(entry.get("to") or entry.get("from")) if isinstance(entry, dict) else None
+        if first and last and first <= last:
+            ranges.append((first, last))
+    return ranges
+
+
+def is_working_day(day, days_off=None):
+    """Monday to Friday, and not one of the workspace's days off."""
+    if day.weekday() >= 5:
+        return False
+    return not any(first <= day <= last for first, last in days_off_ranges(days_off))
+
+
+# a guard: a long enough run of days off can't make the count go on for ever
+MAX_DAYS_LOOKED_AT = 3650
+
+
+def add_working_days(start, days, days_off=None):
+    """
+    `start` (a datetime) moved forward by `days` working days (Monday to Friday, skipping the workspace's days off),
+    same time of day.
+    """
+    ranges = days_off_ranges(days_off)
     moment = start
     added = 0
-    while added < days:
+    looked = 0
+    while added < days and looked < MAX_DAYS_LOOKED_AT:
         moment += timedelta(days=1)
-        if is_working_day(moment.date()):
+        looked += 1
+        day = moment.date()
+        if day.weekday() < 5 and not any(first <= day <= last for first, last in ranges):
             added += 1
     return moment
 
