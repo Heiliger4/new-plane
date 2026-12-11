@@ -20,6 +20,7 @@ import { cn } from "@plane/utils";
 // components
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { CountChip } from "@/components/common/count-chip";
+import { RefreshButton } from "@/components/common/refresh-button";
 // constants
 import { HeaderFilters } from "@/components/issues/filters";
 // helpers
@@ -41,7 +42,7 @@ export const IssuesHeader = observer(function IssuesHeader() {
   const { workspaceSlug, projectId } = useParams();
   // store hooks
   const {
-    issues: { getGroupIssueCount },
+    issues: { getGroupIssueCount, fetchIssuesWithExistingPagination },
   } = useIssues(EIssuesStoreType.PROJECT);
   // i18n
   const { t } = useTranslation();
@@ -115,6 +116,13 @@ export const IssuesHeader = observer(function IssuesHeader() {
         )}
       </Header.LeftItem>
       <Header.RightItem>
+        {workspaceSlug && projectId && (
+          <RefreshButton
+            onRefresh={() =>
+              fetchIssuesWithExistingPagination(workspaceSlug.toString(), projectId.toString(), "mutation")
+            }
+          />
+        )}
         <div className="hidden gap-2 md:flex">
           <HeaderFilters
             projectId={projectId}
