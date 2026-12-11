@@ -189,14 +189,20 @@ class TestOverdueLock:
         data = client_for(org["developer"]).get(url).data
         assert data["is_overdue"] and data["can_request"], data
         assert client_for(org["developer"]).post(f"{url}request/", {}, format="json").status_code in (200, 201)
-        # the same day, before its time (or with no time), it isn't late yet
+        # the same day, before its time, it isn't late yet
         later = late_item(org, days_late=0, name="Later today")
         later.target_date, later.target_time = today, time(23, 59, 59)
         later.save()
         assert not overdue(later)
+        # with no time it is due at the workspace's default due time
         later.target_time = None
         later.save()
+        org["setting"].default_due_time = time(23, 59, 59)
+        org["setting"].save()
         assert not overdue(later)
+        org["setting"].default_due_time = time(0, 0)
+        org["setting"].save()
+        assert overdue(later)
 
     @pytest.mark.django_db
     def test_a_work_item_on_hold_is_not_locked(self, org):
@@ -284,6 +290,31 @@ class TestSuperAdmin:
         with mock.patch("plane.app.views.issue.base.issue_activity.delay"):
             response = client_for(boss).patch(url, {"state_id": str(done.id)}, format="json")
         assert response.status_code == 204, response.data
+
+    @pytest.mark.django_db
+    def test_every_open_case_waits_on_them_and_they_decide_before_the_justification(self, org):
+        from plane.utils.deadlines.access import case_actions, waiting_on
+
+        boss = make_super_admin(person(org["project"].workspace, "superadmin", role=15))
+        ProjectMember.objects.create(project=org["project"], member=boss, role=15)
+        waiting = open_case(org)
+        submitted = open_case(org, name="Justified already")
+        cases.submit(submitted, org["developer"], "Reason", "other", FUTURE)
+        workspace_id = org["project"].workspace_id
+        assert set(waiting_on(workspace_id, boss.id)) == {waiting, submitted}
+        # the others still only see what is at their own step
+        assert waiting not in set(waiting_on(workspace_id, org["director"].id))
+
+        actions = case_actions(waiting, boss)
+        assert actions["can_decide"] and actions["approve_is_final"] and not actions["can_return"]
+        assert "already with the developer" in cases.decide(waiting, boss, "return", "Back")
+        assert "Set the due date" in cases.decide(waiting, boss, "approve", "Fine")
+        assert cases.decide(waiting, boss, "approve", "Fine", date=FUTURE) is None
+        waiting.refresh_from_db()
+        assert waiting.status == "approved" and waiting.issue.target_date.isoformat() == FUTURE
+        # nobody else decides a case still waiting for its justification
+        other = open_case(org, name="Still with the developer")
+        assert cases.decide(other, org["director"], "approve", "Fine", date=FUTURE) is not None
 
     @pytest.mark.django_db
     def test_every_permission_and_every_project_action(self, org):
@@ -402,6 +433,40 @@ class TestDetection:
         check_workspace(org["setting"])
         assert list(DelayCase.objects.values_list("issue_id", flat=True)) == [late.id]
         assert not DelayCase.objects.filter(issue=due_today).exists()
+
+    @pytest.mark.django_db
+    def test_every_hour_a_due_time_past_today_opens_its_case_the_same_day(self, org):
+        from datetime import datetime, time
+
+        from plane.utils.deadlines.detection import hourly_open
+        from plane.utils.workspace_timezone import workspace_zone
+
+        zone = workspace_zone(workspace_id=org["project"].workspace_id)
+        noon = datetime.combine(workspace_today(org), time(12, 0), tzinfo=zone)
+        morning = late_item(org, days_late=0, name="Due at nine")
+        evening = late_item(org, days_late=0, name="Due at three")
+        no_time = late_item(org, days_late=0, name="Due today, no time")
+        yesterday = late_item(org, days_late=1, name="Due yesterday")
+        for issue, due in ((morning, time(9, 0)), (evening, time(15, 0))):
+            Issue.objects.filter(pk=issue.pk).update(target_date=noon.date(), target_time=due)
+        Issue.objects.filter(pk=no_time.pk).update(target_date=noon.date())
+
+        hourly_open(now=noon)
+        hourly_open(now=noon)
+        opened = set(DelayCase.objects.values_list("issue_id", flat=True))
+        assert opened == {morning.id, yesterday.id}
+        assert DelayCase.objects.get(issue=morning).missed_date == noon.date()
+
+        # the every-minute check: no time means the default due time (18:00), and each case opens once
+        assert org["setting"].default_due_time == time(18, 0)
+        hourly_open(now=noon.replace(hour=15, minute=1), recent=True)
+        assert set(DelayCase.objects.values_list("issue_id", flat=True)) == {morning.id, yesterday.id, evening.id}
+        hourly_open(now=noon.replace(hour=17, minute=59), recent=True)
+        assert not DelayCase.objects.filter(issue=no_time).exists()
+        hourly_open(now=noon.replace(hour=18, minute=0), recent=True)
+        hourly_open(now=noon.replace(hour=18, minute=1), recent=True)
+        assert DelayCase.objects.filter(issue=no_time).count() == 1
+        assert DelayCase.objects.count() == 4
 
     @pytest.mark.django_db
     def test_every_workspace_is_checked_counting_from_when_it_first_was(self, org, create_user):
@@ -628,6 +693,51 @@ class TestApprovalChain:
 
 
 @pytest.mark.contract
+class TestANewDateFromAboveClosesTheCase:
+    """A due date set by a director or above is the decision the justification was for: the case closes."""
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("who", ["director", "cto", "admin"])
+    def test_a_final_approver_setting_the_date_closes_the_open_case(self, org, who):
+        case = open_case(org)
+        new = workspace_today(org) + timedelta(days=5)
+        record_deadline_change(case.issue_id, org[who].id, case.missed_date, new)
+        case.refresh_from_db()
+        assert case.status == "approved" and case.requested_date == new and case.closed_at is not None
+        last = DelayDecision.objects.filter(case=case).order_by("-created_at").first()
+        assert last.decision == "approved" and last.actor_id == org[who].id and last.date == new
+        # on time now: the daily check opens nothing new
+        check_workspace(org["setting"])
+        assert DelayCase.objects.filter(issue_id=case.issue_id).count() == 1
+
+    @pytest.mark.django_db
+    def test_it_closes_whatever_step_the_case_is_at(self, org):
+        case = open_case(org)
+        assert cases.submit(case, org["developer"], "Blocked by the bank", "other", FUTURE) is None
+        case.refresh_from_db()
+        assert case.status == "pending_lead"
+        record_deadline_change(
+            case.issue_id, org["director"].id, case.missed_date, workspace_today(org) + timedelta(days=4)
+        )
+        case.refresh_from_db()
+        assert case.status == "approved"
+
+    @pytest.mark.django_db
+    def test_a_team_leads_date_or_a_date_not_after_today_leaves_it_open(self, org):
+        case = open_case(org)
+        record_deadline_change(
+            case.issue_id, org["lead"].id, case.missed_date, workspace_today(org) + timedelta(days=4)
+        )
+        case.refresh_from_db()
+        assert case.status == "awaiting_justification"
+        record_deadline_change(
+            case.issue_id, org["director"].id, workspace_today(org) + timedelta(days=4), workspace_today(org)
+        )
+        case.refresh_from_db()
+        assert case.status == "awaiting_justification"
+
+
+@pytest.mark.contract
 class TestUpkeep:
     @pytest.mark.django_db
     def test_a_late_step_escalates_once_but_stays_with_its_own_approver(self, org, no_background_tasks):
@@ -778,6 +888,29 @@ class TestApprovalsApi:
         org["setting"].refresh_from_db()
         assert org["setting"].enabled and org["setting"].grace_days == 0
         assert admin.patch(self.url(org, "deadline-settings/"), {"step_days": 0}, format="json").status_code == 400
+
+        # days off: single days and ranges, kept sorted, a repeat dropped; a broken one is refused
+        days_off = [
+            {"from": "2027-01-19", "to": "2027-01-21"},
+            {"from": "2027-01-07"},
+            {"from": "2027-01-07", "to": "2027-01-07"},
+        ]
+        saved = admin.patch(self.url(org, "deadline-settings/"), {"default_due_time": "17:30"}, format="json")
+        assert saved.status_code == 200 and saved.data["default_due_time"] == "17:30"
+        assert (
+            admin.patch(self.url(org, "deadline-settings/"), {"default_due_time": "late"}, format="json").status_code
+            == 400
+        )
+        saved = admin.patch(self.url(org, "deadline-settings/"), {"days_off": days_off}, format="json")
+        assert saved.status_code == 200
+        assert saved.data["days_off"] == [
+            {"from": "2027-01-07", "to": "2027-01-07"},
+            {"from": "2027-01-19", "to": "2027-01-21"},
+        ]
+        for broken in ([{"from": "2027-01-09", "to": "2027-01-08"}], [{"from": "soon"}], "2027-01-07"):
+            assert (
+                admin.patch(self.url(org, "deadline-settings/"), {"days_off": broken}, format="json").status_code == 400
+            )
 
         metrics = admin.get(self.url(org, "deadline-metrics/")).data
         assert metrics["metrics"]["cases_by_step"] == {"awaiting_justification": 1}
@@ -930,6 +1063,31 @@ class TestCaseListByProject:
             assert client.get(base, {"tab": tab, "project_id": str(other.id)}).data["cases"] == []
 
     @pytest.mark.django_db
+    def test_filters_take_several_values_on_every_tab(self, org):
+        from plane.db.models import DelayCase as Case
+
+        first = open_case(org)
+        second = open_case(org, name="Lead's own", assignee="lead")
+        cases.submit(second, org["lead"], "Reason", "other", FUTURE)
+        Case.objects.filter(pk=first.pk).update(step_due_at=timezone.now() - timedelta(days=1))
+        base = f"/api/workspaces/{org['project'].workspace.slug}/delay-cases/"
+        client = client_for(org["admin"])
+
+        def ids(**query):
+            return {row["id"] for row in client.get(base, {"tab": "all", **query}).data["cases"]}
+
+        both = {str(first.id), str(second.id)}
+        assert ids(developer_id=f"{org['developer'].id},{org['lead'].id}") == both
+        assert ids(developer_id=str(org["lead"].id)) == {str(second.id)}
+        assert ids(status="awaiting_justification") == {str(first.id)}
+        assert ids(status="awaiting_justification,pending_director") == both
+        assert ids(status="open") == both and ids(status="any") == both
+        assert ids(time_limit="past") == {str(first.id)}
+        assert ids(time_limit="within") == {str(second.id)}
+        assert ids(project_id=f"{org['project'].id},{uuid4()}") == both
+        assert client.get(base, {"tab": "all", "project_id": "nope"}).status_code == 400
+
+    @pytest.mark.django_db
     def test_the_list_comes_a_page_at_a_time(self, org):
         for _ in range(3):
             open_case(org)
@@ -944,3 +1102,22 @@ class TestCaseListByProject:
         # a page past the end shows the last one, and nonsense falls back to the defaults
         assert client.get(base, {"tab": "all", "per_page": 2, "page": 9}).data["page"] == 2
         assert client.get(base, {"tab": "all", "per_page": "x", "page": "-1"}).data["per_page"] == 25
+
+
+@pytest.mark.unit
+class TestDaysOff:
+    def test_working_days_skip_weekends_and_days_off(self):
+        from datetime import datetime
+
+        from plane.utils.deadlines.settings import add_working_days, is_working_day
+
+        # Thursday 7 January 2027, a day off on Friday 8 and a range from Tuesday 12 to Wednesday 13
+        days_off = [{"from": "2027-01-08", "to": "2027-01-08"}, {"from": "2027-01-12", "to": "2027-01-13"}]
+        start = datetime(2027, 1, 7, 10, 0)
+        assert add_working_days(start, 2) == datetime(2027, 1, 11, 10, 0)
+        # Friday off, the weekend, then Monday 11, then Thursday 14 after the range
+        assert add_working_days(start, 2, days_off) == datetime(2027, 1, 14, 10, 0)
+        assert not is_working_day(start.date().replace(day=12), days_off)
+        assert is_working_day(start.date().replace(day=11), days_off)
+        # a broken entry is left out rather than breaking the count
+        assert add_working_days(start, 1, [{"from": "later"}]) == datetime(2027, 1, 8, 10, 0)

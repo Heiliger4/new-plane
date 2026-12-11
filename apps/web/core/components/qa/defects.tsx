@@ -9,7 +9,6 @@ import {
   X,
   CircleDot,
   ExternalLink,
-  Layers,
   Paperclip,
   Play,
   Plus,
@@ -47,15 +46,7 @@ import { useQaModule } from "./module-context";
 import { qaPath } from "./constants";
 import { QaOptionBadge } from "./option-badge";
 import { inputClass, qaToastError } from "./helpers";
-import {
-  pickDefaultRun,
-  qaKeys,
-  useQaMembers,
-  useQaPermissions,
-  useQaResults,
-  useQaRuns,
-  useQaServices,
-} from "./use-qa";
+import { pickDefaultRun, qaKeys, useQaMembers, useQaPermissions, useQaResults, useQaRuns } from "./use-qa";
 
 type Props = { workspaceSlug: string; projectId: string };
 
@@ -343,7 +334,16 @@ function Tab(props: { active: boolean; label: string; count: number; onClick: ()
 
 function People(props: { ids: string[] }) {
   if (!props.ids.length) return <span className="w-6 text-center text-tertiary">—</span>;
-  return <ButtonAvatars showTooltip={false} userIds={props.ids} size="md" />;
+  return <ButtonAvatars showTooltip userIds={props.ids} size="md" />;
+}
+
+/** The column names above a list's rows: the same widths as its cells. */
+function HeaderRow(props: { children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 border-b border-subtle bg-layer-1 px-4 py-1.5 text-11 font-medium text-tertiary">
+      {props.children}
+    </div>
+  );
 }
 
 /** Project → Issue tracker → Issues: a help desk lists its tickets; other trackers their defects. */
@@ -371,7 +371,6 @@ const QaDefectsList = observer(function QaDefectsList(props: Props) {
   );
   const [runId, setRunId] = useState<string>();
   const run = runs?.find((r) => r.id === runId) ?? pickDefaultRun(runs);
-  const { data: services } = useQaServices(workspaceSlug, projectId, issuesOnly ? undefined : module?.id);
   const { data: failed, isLoading } = useQaResults(workspaceSlug, projectId, run?.id, { result: "failed" });
   const { data: outside } = useSWR(issuesOnly ? "QA_BUGS_ALL" : module ? `QA_BUGS_OUTSIDE_${module.id}` : null, () =>
     issuesOnly
@@ -390,7 +389,6 @@ const QaDefectsList = observer(function QaDefectsList(props: Props) {
   const { options: priorities } = useQaOptions("priority", workspaceSlug);
   const { data: statuses = [] } = useQaDefectStatuses(workspaceSlug);
 
-  const serviceName = (id: string) => services?.find((s) => s.id === id)?.name ?? "";
   const people = [{ value: "none", label: "No one" }, ...members.map((m) => ({ value: m.id, label: m.name }))];
   const filterGroups: TQaFilterGroup[] = [
     {
@@ -419,12 +417,6 @@ const QaDefectsList = observer(function QaDefectsList(props: Props) {
         { value: "none", label: "Not set" },
         ...priorities.map((o) => ({ value: o.key, label: o.name, icon: qaPriorityIcon(o.issue_priority) })),
       ],
-    },
-    {
-      key: "service",
-      label: "Service",
-      icon: Layers,
-      options: (services ?? []).map((sv) => ({ value: sv.id, label: sv.name })),
     },
     { key: "qa", label: "Assigned QA", icon: UserCheck, options: people },
     { key: "reporter", label: "Reported by", icon: UserPen, options: people },
@@ -515,75 +507,95 @@ const QaDefectsList = observer(function QaDefectsList(props: Props) {
           !run ? (
             <p className="p-8 text-center text-13 text-tertiary">No test runs</p>
           ) : rows.length ? (
-            rows.map((row) => (
-              <Row key={row.id} label={`${row.case.key} ${row.case.title}`} onOpen={() => openCase(row)}>
-                <span className="w-14 flex-shrink-0 text-12 text-tertiary">{row.case.key}</span>
-                <span className="min-w-0 flex-1 truncate text-primary">{row.case.title}</span>
-                <span className="hidden w-28 truncate text-12 text-tertiary lg:block">
-                  {serviceName(row.case.service_id)}
-                </span>
-                <span className="hidden w-24 text-12 md:block">
-                  <QaOptionBadge kind="severity" value={row.case.category} />
-                </span>
-                <span
-                  className="hidden w-10 items-center gap-1 text-12 text-tertiary md:flex"
-                  title={`${row.evidence_count} evidence`}
-                >
-                  <Paperclip className="size-3.5" />
-                  {row.evidence_count}
-                </span>
-                <span className="flex w-8 justify-center">
-                  <People ids={row.assigned_qa_id ? [row.assigned_qa_id] : []} />
-                </span>
-                <span className="flex w-44 justify-end">
-                  {row.bug ? (
-                    <span className="flex items-center gap-2">
-                      <span className="text-12 font-medium text-accent-primary">{row.bug.key}</span>
-                      <QaStatusPill status={row.bug.status} />
-                    </span>
-                  ) : canEdit ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      prependIcon={<Plus className="size-3" />}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        router.push(
-                          qaPath(workspaceSlug, projectId, `defects/new?run=${row.run_id}&case=${row.case.id}`)
-                        );
-                      }}
-                    >
-                      Bug
-                    </Button>
-                  ) : (
-                    <span className="text-tertiary">—</span>
-                  )}
-                </span>
-              </Row>
-            ))
+            <>
+              <HeaderRow>
+                <span className="w-14 flex-shrink-0">Case</span>
+                <span className="min-w-0 flex-1">Title</span>
+                <span className="hidden w-24 md:block">Severity</span>
+                <span className="hidden w-10 md:block">Proof</span>
+                <span className="w-8 text-center">QA</span>
+                <span className="w-44 text-right">Defect</span>
+              </HeaderRow>
+              {rows.map((row) => (
+                <Row key={row.id} label={`${row.case.key} ${row.case.title}`} onOpen={() => openCase(row)}>
+                  <span className="w-14 flex-shrink-0 text-12 text-tertiary">{row.case.key}</span>
+                  <span className="min-w-0 flex-1 truncate text-primary">{row.case.title}</span>
+                  <span className="hidden w-24 text-12 md:block">
+                    <QaOptionBadge kind="severity" value={row.case.category} />
+                  </span>
+                  <span
+                    className="hidden w-10 items-center gap-1 text-12 text-tertiary md:flex"
+                    title={`${row.evidence_count} evidence`}
+                  >
+                    <Paperclip className="size-3.5" />
+                    {row.evidence_count}
+                  </span>
+                  <span className="flex w-8 justify-center">
+                    <People ids={row.assigned_qa_id ? [row.assigned_qa_id] : []} />
+                  </span>
+                  <span className="flex w-44 justify-end">
+                    {row.bug ? (
+                      <span className="flex items-center gap-2">
+                        <span className="text-12 font-medium text-accent-primary">{row.bug.key}</span>
+                        <QaStatusPill status={row.bug.status} />
+                      </span>
+                    ) : canEdit ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        prependIcon={<Plus className="size-3" />}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          router.push(
+                            qaPath(workspaceSlug, projectId, `defects/new?run=${row.run_id}&case=${row.case.id}`)
+                          );
+                        }}
+                      >
+                        Bug
+                      </Button>
+                    ) : (
+                      <span className="text-tertiary">—</span>
+                    )}
+                  </span>
+                </Row>
+              ))}
+            </>
           ) : (
             <p className="p-8 text-center text-13 text-tertiary">No failed cases</p>
           )
         ) : outsideRows.length ? (
-          outsideRows.map((bug) => (
-            <Row key={bug.id} label={`${bug.key} ${bug.title}`} onOpen={() => openBug(bug.id)}>
-              <span className="w-14 flex-shrink-0 text-12 font-medium text-accent-primary">{bug.key}</span>
-              <span className="min-w-0 flex-1 truncate text-primary">{bug.title}</span>
-              <span className="hidden w-28 truncate text-12 text-tertiary lg:block">{bug.service_name}</span>
-              <span className="hidden w-24 text-12 md:block">
-                <QaOptionBadge kind="severity" value={bug.severity} />
-              </span>
-              <span className="hidden w-24 text-12 md:block">
-                <QaOptionBadge kind="priority" value={bug.priority} />
-              </span>
-              <span className="flex w-36">
-                <QaStatusPill status={bug.status} />
-              </span>
-              <span className="flex w-16 justify-end">
-                <People ids={bug.assignee_ids} />
-              </span>
-            </Row>
-          ))
+          <>
+            <HeaderRow>
+              <span className="w-14 flex-shrink-0">ID</span>
+              <span className="min-w-0 flex-1">Title</span>
+              <span className="hidden w-24 md:block">Severity</span>
+              <span className="hidden w-24 md:block">Priority</span>
+              <span className="w-36">Status</span>
+              <span className="w-16 text-right">Assignee</span>
+              <span className="w-16 text-right">Author</span>
+            </HeaderRow>
+            {outsideRows.map((bug) => (
+              <Row key={bug.id} label={`${bug.key} ${bug.title}`} onOpen={() => openBug(bug.id)}>
+                <span className="w-14 flex-shrink-0 text-12 font-medium text-accent-primary">{bug.key}</span>
+                <span className="min-w-0 flex-1 truncate text-primary">{bug.title}</span>
+                <span className="hidden w-24 text-12 md:block">
+                  <QaOptionBadge kind="severity" value={bug.severity} />
+                </span>
+                <span className="hidden w-24 text-12 md:block">
+                  <QaOptionBadge kind="priority" value={bug.priority} />
+                </span>
+                <span className="flex w-36">
+                  <QaStatusPill status={bug.status} />
+                </span>
+                <span className="flex w-16 justify-end">
+                  <People ids={bug.assignee_ids} />
+                </span>
+                <span className="flex w-16 justify-end">
+                  <People ids={bug.reported_by_id ? [bug.reported_by_id] : []} />
+                </span>
+              </Row>
+            ))}
+          </>
         ) : (
           <p className="p-8 text-center text-13 text-tertiary">No defects</p>
         )}

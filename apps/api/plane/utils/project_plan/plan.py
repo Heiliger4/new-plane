@@ -87,6 +87,12 @@ def shared_issue_ids(plan_id):
         JOIN module_issues mi ON mi.module_id = s.module_id AND mi.deleted_at IS NULL
         JOIN plan_deliverables d ON d.id = s.deliverable_id AND d.deleted_at IS NULL
         WHERE s.deleted_at IS NULL AND d.plan_id = %s
+            AND NOT EXISTS (
+                SELECT 1 FROM plan_deliverable_scopes p
+                JOIN module_issues pm ON pm.issue_id = p.issue_id AND pm.module_id = s.module_id
+                    AND pm.deleted_at IS NULL
+                WHERE p.deliverable_id = s.deliverable_id AND p.deleted_at IS NULL AND p.issue_id IS NOT NULL
+            )
         UNION
         SELECT s.deliverable_id, s.issue_id FROM plan_deliverable_scopes s
         JOIN plan_deliverables d ON d.id = s.deliverable_id AND d.deleted_at IS NULL

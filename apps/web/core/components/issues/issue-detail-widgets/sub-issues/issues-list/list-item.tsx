@@ -18,6 +18,7 @@ import useIssuePeekOverviewRedirection from "@/hooks/use-issue-peek-overview-red
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // components
 import { IssueIdentifier } from "@/components/issues/issue-detail/issue-identifier";
+import { WorkItemDefectCount } from "@/components/qa/work-item-defects";
 // local components
 import { SubIssuesListItemProperties } from "./properties";
 import { SubIssuesListRoot } from "./root";
@@ -168,6 +169,7 @@ export const SubIssuesListItem = observer(function SubIssuesListItem(props: Prop
               <Tooltip tooltipContent={issue.name} isMobile={isMobile}>
                 <span className="w-0 flex-1 truncate text-13 text-primary">{issue.name}</span>
               </Tooltip>
+              <WorkItemDefectCount workspaceSlug={workspaceSlug} projectId={issue.project_id} issueId={issue.id} />
             </div>
 
             {/* only keeps clicks on the properties from opening the row's link */}

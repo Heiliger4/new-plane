@@ -148,7 +148,7 @@ export const QaSettingsForm = observer(function QaSettingsForm(props: Props) {
                     ariaLabel="States"
                     value={settings.defect_from_work_item_state_ids}
                     onChange={(ids) => void saveDefectButton({ defect_from_work_item_state_ids: ids })}
-                    placeholder="Every state"
+                    allLabel="Every state"
                     options={states.map((state) => ({
                       value: state.id,
                       label: state.name,

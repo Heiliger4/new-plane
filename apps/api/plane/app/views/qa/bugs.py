@@ -12,7 +12,9 @@ from plane.app.serializers.qa import QaBugCreateSerializer, QaBugUpdateSerialize
 from plane.db.models import (
     GlobalTeam,
     Issue,
+    IssueAssignee,
     ProjectMember,
+    ProjectTeam,
     QaBug,
     QaDefectStatus,
     QaOption,
@@ -111,6 +113,10 @@ def serialize_bug(bug, prefix, identifier):
     }
 
 
+# how far up the parents a defect counts (a guard against a parent loop)
+MAX_PARENT_DEPTH = 20
+
+
 def bug_queryset(project):
     return (
         QaBug.objects.filter(project=project)
@@ -196,6 +202,37 @@ def default_team(project, tracker, user):
         .values_list("id", flat=True)
         .first()
     )
+
+
+def default_assignee_ids(project, source_issue, team_ids, reporter):
+    """
+    Who a new defect goes to when its reporter picks no one: raised from a work item, the developer who has it (its
+    assignees other than the reporter, else whoever had it last); otherwise, or with no such developer, the leads of
+    the defect's teamspaces in this project.
+    """
+    if source_issue is not None:
+        current = list(
+            IssueAssignee.objects.filter(issue=source_issue)
+            .exclude(assignee=reporter)
+            .order_by("created_at")
+            .values_list("assignee_id", flat=True)
+        )
+        if not current:
+            last = (
+                IssueAssignee.all_objects.filter(issue=source_issue, deleted_at__isnull=False)
+                .exclude(assignee=reporter)
+                .order_by("-deleted_at")
+                .values_list("assignee_id", flat=True)
+                .first()
+            )
+            current = [last] if last else []
+        found = active_member_ids(project.id, current)
+        if found:
+            return [str(i) for i in current if str(i) in found]
+    teams = ProjectTeam.objects.filter(project=project, global_team_id__in=team_ids or [])
+    leads = {str(i) for i in teams.values_list("leads", flat=True) if i}
+    leads |= {str(i) for i in teams.values_list("lead_id", flat=True) if i}
+    return sorted(active_member_ids(project.id, leads))
 
 
 def check_lists(project, tracker, data):
@@ -323,6 +360,11 @@ class QaBugEndpoint(QaTabAccessMixin, BaseAPIView):
             team_ids = [str(default)] if default else []
         if team_ids:
             set_teams(bug, team_ids)
+        if not data.get("assignee_ids"):
+            assignee_ids = default_assignee_ids(project, source_issue, team_ids, request.user)
+            if assignee_ids:
+                bug.assignees.set(assignee_ids)
+                notify_assigned(bug, assignee_ids, request.user)
         if start_status is not None and start_status.id != bug.status_id:
             change_status(bug, start_status, request.user, "")
         bug = bug_queryset(project).get(pk=bug.pk)
@@ -462,3 +504,44 @@ class QaWorkItemDefectsEndpoint(BaseAPIView):
         prefix = get_qa_settings(project).case_id_prefix
         bugs = bug_queryset(project).filter(source_issue_id=issue_id).order_by("-created_at")
         return Response([serialize_bug(b, prefix, project.identifier) for b in bugs])
+
+
+class QaWorkItemDefectCountsEndpoint(BaseAPIView):
+    """
+    The defects of each of the project's work items (only those with any): {issue_id: {"own": n, "total": m}}, own
+    the ones raised from it, total with those of its sub-work items at any depth.
+    """
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        from django.db.models import Count
+
+        from plane.db.models import Issue
+
+        project = get_qa_project(slug, project_id)
+        own = {
+            row["source_issue_id"]: row["count"]
+            for row in bug_queryset(project)
+            .filter(source_issue_id__isnull=False)
+            .order_by()
+            .values("source_issue_id")
+            .annotate(count=Count("id"))
+        }
+        totals = dict(own)
+        # each work item's defects count for every parent above it: a level of parents per query
+        frontier = {issue_id: count for issue_id, count in own.items()}
+        for _ in range(MAX_PARENT_DEPTH):
+            if not frontier:
+                break
+            parents = Issue.issue_objects.filter(id__in=frontier, parent_id__isnull=False).values_list(
+                "id", "parent_id"
+            )
+            following = {}
+            for issue_id, parent_id in parents:
+                following[parent_id] = following.get(parent_id, 0) + frontier[issue_id]
+            for parent_id, count in following.items():
+                totals[parent_id] = totals.get(parent_id, 0) + count
+            frontier = following
+        return Response(
+            {str(issue_id): {"own": own.get(issue_id, 0), "total": total} for issue_id, total in totals.items()}
+        )

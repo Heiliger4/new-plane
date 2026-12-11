@@ -146,7 +146,14 @@ export type TDeadlineSetting = {
   rework_days: number;
   /** people outside teamspaces that send work back may too; their rework dates always need approval */
   others_can_send_back: boolean;
+  /** days off the working days skip, besides weekends: a single day has `to` the same as `from` */
+  days_off: TDayOff[];
+  /** HH:MM: a due date without a due time is due then */
+  default_due_time: string;
 };
+
+/** a day off or a range of them, as YYYY-MM-DD */
+export type TDayOff = { from: string; to: string };
 
 export type TWorkItemDeadline = {
   enabled: boolean;

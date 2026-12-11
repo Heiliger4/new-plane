@@ -11,17 +11,22 @@ import {
   Download,
   FileSpreadsheet,
   Inbox,
+  Briefcase,
+  CircleDot,
   ListChecks,
+  Timer,
   UserRound,
 } from "lucide-react";
 // plane imports
 import { Button } from "@plane/propel/button";
-import { Logo } from "@plane/propel/emoji-icon-picker";
-import { ChevronDownIcon, ProjectIcon } from "@plane/propel/icons";
-import { CustomSearchSelect, Loader } from "@plane/ui";
+import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+// components
+import { QaAppliedFilters, QaFilterMenu } from "@/components/qa/filter-menu";
+import type { TQaFilterGroup, TQaFilterValue } from "@/components/qa/filter-menu";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
 // services
 import type { TApprovalsTab, TDelayCase, TDelayCasePage } from "@/services/deadline.service";
@@ -33,6 +38,21 @@ import { ACTING_AS_LABEL, formatDate } from "./labels";
 import { useApprovalsSummary } from "./use-approvals";
 
 type TTab = TApprovalsTab;
+
+// the steps a case can wait at, and how it can end
+const STEP_OPTIONS = [
+  { value: "open", label: "In progress" },
+  { value: "awaiting_justification", label: "Waiting for the justification" },
+  { value: "pending_lead", label: "With the team lead" },
+  { value: "pending_director", label: "With the director" },
+  { value: "pending_cto", label: "With the CTO" },
+  { value: "pending_admin", label: "With an admin" },
+];
+const DECIDED_OPTIONS = [
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 function CaseRow(props: { delayCase: TDelayCase; tab: TTab; onOpen: () => void }) {
   const { delayCase, tab, onOpen } = props;
@@ -78,16 +98,14 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { data: summary, isLoading: summaryLoading } = useApprovalsSummary(workspaceSlug);
-  // each filtered tab keeps its own choice: all cases start on the open ones, my delays on everything
-  const [statusFilters, setStatusFilters] = useState<Record<string, string>>({
-    all: "open",
-    mine: "any",
-    decided: "any",
-  });
+  // each tab keeps its own filters: all cases start on the open ones
+  const [filtersByTab, setFiltersByTab] = useState<Record<string, TQaFilterValue>>({ all: { status: ["open"] } });
   // a range of missed due dates, per tab
   const [dateRanges, setDateRanges] = useState<Record<string, { from: string; to: string }>>({});
-  // one project's cases, per tab ("" for every project)
-  const [projectFilters, setProjectFilters] = useState<Record<string, string>>({});
+  const {
+    getUserDetails,
+    workspace: { workspaceMemberIds },
+  } = useMember();
   // the page shown, per tab and filters
   const [pages, setPages] = useState<Record<string, number>>({});
   const { workspaceProjectIds, getProjectById } = useProject();
@@ -127,13 +145,48 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
     router.push(query ? `${pathname}?${query}` : pathname);
   };
 
-  const hasStatusFilter = tab === "all" || tab === "mine" || tab === "decided";
-  const statusFilter = statusFilters[tab] ?? "any";
+  const filters = filtersByTab[tab] ?? {};
+  const setFilters = (next: TQaFilterValue) => setFiltersByTab({ ...filtersByTab, [tab]: next });
   const dateRange = dateRanges[tab] ?? { from: "", to: "" };
-  const projectFilter = projectFilters[tab] ?? "";
-  const selectedProject = projectOptions.find((project) => project.id === projectFilter);
+  const filtered = Object.values(filters).some((values) => values.length) || !!dateRange.from || !!dateRange.to;
+  // what waits on you is always still open: its filters are the steps only
+  const statusOptions = tab === "waiting" ? STEP_OPTIONS : [...STEP_OPTIONS, ...DECIDED_OPTIONS];
+  const filterGroups: TQaFilterGroup[] = [
+    {
+      key: "project",
+      label: "Project",
+      icon: Briefcase,
+      options: projectOptions.map((project) => ({ value: project.id, label: project.name })),
+    },
+    { key: "status", label: "Step", icon: CircleDot, options: statusOptions },
+    ...(tab === "mine"
+      ? []
+      : [
+          {
+            key: "developer",
+            label: "Developer",
+            icon: UserRound,
+            options: sortBy(
+              (workspaceMemberIds ?? []).flatMap((id) => {
+                const person = getUserDetails(id);
+                return person && !person.is_bot ? [{ value: id, label: person.display_name }] : [];
+              }),
+              (option) => option.label.toLowerCase()
+            ),
+          },
+        ]),
+    {
+      key: "time_limit",
+      label: "Time limit",
+      icon: Timer,
+      options: [
+        { value: "past", label: "Past its time limit" },
+        { value: "within", label: "Within its time limit" },
+      ],
+    },
+  ];
   // the tab with its filters: each keeps its own page, so changing a filter starts again at page 1
-  const filterKey = `${tab}_${projectFilter}_${hasStatusFilter ? `${statusFilter}_${dateRange.from}_${dateRange.to}` : ""}`;
+  const filterKey = `${tab}_${JSON.stringify(filters)}_${dateRange.from}_${dateRange.to}`;
   const page = pages[filterKey] ?? 1;
   const listKey = `APPROVALS_LIST_${workspaceSlug}_${filterKey}_${page}`;
   const {
@@ -143,12 +196,14 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
   } = useSWR(
     listKey,
     async (): Promise<TDelayCasePage> => {
-      const filters: Record<string, string> = { page: String(page), per_page: String(CASES_PER_PAGE) };
-      if (hasStatusFilter && statusFilter !== "any") filters.status = statusFilter;
-      if (hasStatusFilter && dateRange.from) filters.from = dateRange.from;
-      if (hasStatusFilter && dateRange.to) filters.to = dateRange.to;
-      if (projectFilter) filters.project_id = projectFilter;
-      return deadlineService.listCases(workspaceSlug, tab, filters);
+      const query: Record<string, string> = { page: String(page), per_page: String(CASES_PER_PAGE) };
+      const param = { project: "project_id", status: "status", developer: "developer_id", time_limit: "time_limit" };
+      for (const [key, name] of Object.entries(param)) {
+        if (filters[key]?.length) query[name] = filters[key].join(",");
+      }
+      if (dateRange.from) query.from = dateRange.from;
+      if (dateRange.to) query.to = dateRange.to;
+      return deadlineService.listCases(workspaceSlug, tab, query);
     },
     { keepPreviousData: true }
   );
@@ -189,95 +244,34 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           </div>
         )}
       </div>
-      <div className="flex w-full flex-wrap items-center gap-1 rounded-lg border border-subtle bg-layer-1/50 p-1 sm:w-fit">
-        {visibleTabs.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setParams({ tab: item.key, case: null })}
-            className={cn(
-              "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-13 font-medium transition-colors",
-              tab === item.key ? "bg-surface-1 text-primary shadow-raised-100" : "text-tertiary hover:text-secondary"
-            )}
-          >
-            <item.icon className="size-3.5" />
-            {item.label}
-            {!!item.count && (
-              <span className="rounded-full bg-danger-primary px-1.5 text-10 leading-4 font-semibold text-white">
-                {item.count}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {hasStatusFilter &&
-          [
-            { key: "any", label: "Everything" },
-            { key: "open", label: "In progress" },
-            { key: "approved", label: "Approved" },
-            { key: "rejected", label: "Rejected" },
-          ].map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              onClick={() => setStatusFilters({ ...statusFilters, [tab]: option.key })}
-              className={cn("rounded-md border px-2 py-1 text-12", {
-                "border-accent-strong bg-accent-subtle text-accent-primary": statusFilter === option.key,
-                "border-subtle text-secondary hover:bg-layer-1": statusFilter !== option.key,
-              })}
-            >
-              {option.label}
-            </button>
-          ))}
-        {hasStatusFilter && <span className="mx-1 h-5 w-px bg-layer-3" />}
-        <CustomSearchSelect
-          value={projectFilter}
-          onChange={(value: string) => setProjectFilters({ ...projectFilters, [tab]: value })}
-          options={[
-            {
-              value: "",
-              query: "All projects",
-              content: <span className="text-secondary">All projects</span>,
-            },
-            ...projectOptions.map((project) => ({
-              value: project.id,
-              query: `${project.name} ${project.identifier}`,
-              content: (
-                <span className="flex min-w-0 items-center gap-2">
-                  {project.logo_props ? (
-                    <Logo logo={project.logo_props} size={14} />
-                  ) : (
-                    <ProjectIcon className="size-3.5" />
-                  )}
-                  <span className="truncate">{project.name}</span>
-                </span>
-              ),
-            })),
-          ]}
-          maxHeight="md"
-          optionsClassName="w-56"
-          customButtonClassName="border-none p-0 bg-transparent hover:bg-transparent w-auto h-auto"
-          customButton={
-            <span
-              aria-label="Project"
-              className={cn(
-                "flex max-w-48 items-center gap-1.5 rounded-md border px-2 py-1 text-12",
-                selectedProject ? "border-accent-strong text-accent-primary" : "border-subtle text-primary"
-              )}
-            >
-              {selectedProject?.logo_props ? (
-                <Logo logo={selectedProject.logo_props} size={12} />
-              ) : (
-                <ProjectIcon className="size-3 flex-shrink-0" />
-              )}
-              <span className="truncate">{selectedProject?.name ?? "All projects"}</span>
-              <ChevronDownIcon className="size-3 flex-shrink-0" aria-hidden="true" />
-            </span>
-          }
-        />
-        {hasStatusFilter && (
-          <>
+      {/* the tabs on the left, the filters in the right corner; the chosen filters under them */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-1 rounded-lg border border-subtle bg-layer-1/50 p-1 sm:w-fit">
+            {visibleTabs.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setParams({ tab: item.key, case: null })}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-13 font-medium transition-colors",
+                  tab === item.key
+                    ? "bg-surface-1 text-primary shadow-raised-100"
+                    : "text-tertiary hover:text-secondary"
+                )}
+              >
+                <item.icon className="size-3.5" />
+                {item.label}
+                {!!item.count && (
+                  <span className="rounded-full bg-danger-primary px-1.5 text-10 leading-4 font-semibold text-white">
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+            <QaFilterMenu groups={filterGroups} value={filters} onChange={setFilters} />
             <span className="mx-1 h-5 w-px bg-layer-3" />
             <span className="text-12 text-tertiary">Missed between</span>
             {(["from", "to"] as const).map((edge) => (
@@ -301,8 +295,9 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
                 Clear dates
               </button>
             )}
-          </>
-        )}
+          </div>
+        </div>
+        <QaAppliedFilters groups={filterGroups} value={filters} onChange={setFilters} />
       </div>
       {/* only the list scrolls; the header, tabs, filters and pages stay put */}
       <div className="vertical-scrollbar scrollbar-sm min-h-0 overflow-y-auto rounded-xl border border-subtle bg-surface-1">
@@ -315,7 +310,7 @@ export const ApprovalsRoot = observer(function ApprovalsRoot(props: { workspaceS
           <p className="px-4 py-8 text-center text-13 text-tertiary">
             {tab === "waiting"
               ? "Nothing waits on you."
-              : tab === "mine" && statusFilter === "any" && !dateRange.from && !dateRange.to
+              : tab === "mine" && !filtered
                 ? "You have no missed deadlines."
                 : "No cases here."}
           </p>

@@ -3,6 +3,7 @@ from django.urls import path
 from plane.app.views.qa import (
     QaBugDetailEndpoint,
     QaBugEndpoint,
+    QaWorkItemDefectCountsEndpoint,
     QaWorkItemDefectsEndpoint,
     QaIntakeTrackersEndpoint,
     QaFaqDetailEndpoint,
@@ -121,6 +122,11 @@ urlpatterns = [
     path(f"{QA}/helpdesk/faq/<uuid:faq_id>/", QaFaqDetailEndpoint.as_view(), name="qa-helpdesk-faq-detail"),
     path(f"{QA}/helpdesk/faq/<uuid:faq_id>/used/", QaFaqUsedEndpoint.as_view(), name="qa-helpdesk-faq-used"),
     path(f"{QA}/bugs/<uuid:bug_id>/", QaBugDetailEndpoint.as_view(), name="qa-bug-detail"),
+    path(
+        f"{QA}/work-items/defect-counts/",
+        QaWorkItemDefectCountsEndpoint.as_view(),
+        name="qa-work-item-defect-counts",
+    ),
     path(
         f"{QA}/work-items/<uuid:issue_id>/defects/",
         QaWorkItemDefectsEndpoint.as_view(),

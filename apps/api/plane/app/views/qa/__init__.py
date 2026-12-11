@@ -17,7 +17,7 @@ from .base import (
     QaProjectTrackerEndpoint,
 )
 from .importer import QaExportEndpoint, QaImportEndpoint, QaImportPreviewEndpoint, QaImportTemplateEndpoint
-from .bugs import QaBugDetailEndpoint, QaBugEndpoint, QaWorkItemDefectsEndpoint
+from .bugs import QaBugDetailEndpoint, QaBugEndpoint, QaWorkItemDefectCountsEndpoint, QaWorkItemDefectsEndpoint
 from .intake import QaIntakeTrackersEndpoint, QaRequestDetailEndpoint, QaRequestEndpoint
 from .helpdesk import (
     QaFaqDetailEndpoint,

@@ -8,7 +8,8 @@ import logging
 from datetime import timedelta
 
 # Django imports
-from django.db.models import Q
+from django.db.models import Case, Count, DateField, Exists, F, IntegerField, OuterRef, Q, Subquery, When
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 # Module imports
@@ -16,6 +17,7 @@ from plane.db.models import (
     DeadlineChangeStatus,
     DelayCase,
     Issue,
+    IssueAssignee,
     OPEN_CASE_STATUSES,
     User,
     WorkItemDeadline,
@@ -23,7 +25,7 @@ from plane.db.models import (
 )
 
 from . import cases
-from .history import approved_deadline
+from .history import approved_deadline, past_due
 from .on_hold import ON_HOLD_KEYS, deadline_after_holds
 from .settings import setting_for, today
 
@@ -36,14 +38,18 @@ COMPLETED_LOOKBACK_DAYS = 3
 STALE_DAYS = 7
 
 
-def _late(deadline, setting, on_day):
-    """Whether a deadline counts as missed on `on_day`, and was missed after deadline approvals were switched on."""
+def _late(deadline, setting, on_day, issue=None, now=None):
+    """
+    Whether a deadline counts as missed on `on_day`, and was missed after deadline approvals were switched on: the day
+    after its due date, or (with `issue` and `now`) on the day itself once the work item's due time is past.
+    """
     if deadline is None:
         return False
     if setting.enabled_at and deadline < timezone.localtime(setting.enabled_at).date():
         return False
-    # overdue the day after its due date
-    return deadline < on_day
+    if deadline < on_day:
+        return True
+    return issue is not None and now is not None and past_due(issue, deadline, now, setting.default_due_time)
 
 
 def _assignees(issue):
@@ -62,28 +68,108 @@ def _open_for(issue, deadline, setting):
     return opened
 
 
-def check_workspace(setting, on_day=None):
-    """Open, update and escalate the delay cases of one workspace. Returns counts for the log."""
-    on_day = on_day or today()
-    cutoff = on_day
-    counts = {"opened": 0, "escalated": 0, "advanced": 0, "cancelled": 0}
-    work_items = Issue.issue_objects.filter(workspace_id=setting.workspace_id).select_related("project", "state")
+def _with_approved_deadline(work_items):
+    """
+    The work items with `approved` (their approved deadline, as approved_deadline works it out, in SQL) and the
+    number of their active assignees (`developer_count`) and of those with a case for that deadline already
+    (`covered_count`): the checks then only look one by one at the work items that may need a case.
+    """
+    changes = WorkItemDeadline.objects.filter(issue_id=OuterRef("pk"))
+    latest_approved = changes.filter(status=DeadlineChangeStatus.APPROVED).order_by("-created_at").values("target_date")
+    first_previous = changes.order_by("created_at").values("previous_date")
+    developers = IssueAssignee.objects.filter(
+        issue_id=OuterRef("pk"), deleted_at__isnull=True, assignee__is_active=True, assignee__is_bot=False
+    )
+    # the same, one subquery further in (inside the cases' subquery)
+    developer_ids = IssueAssignee.objects.filter(
+        issue_id=OuterRef(OuterRef("pk")), deleted_at__isnull=True, assignee__is_active=True, assignee__is_bot=False
+    ).values("assignee_id")
+    developer_count = developers.values("issue_id").annotate(n=Count("assignee_id", distinct=True)).values("n")
+    return work_items.annotate(
+        approved=Coalesce(
+            Subquery(latest_approved[:1], output_field=DateField()),
+            Case(
+                When(Exists(changes), then=Subquery(first_previous[:1], output_field=DateField())),
+                default=F("target_date"),
+                output_field=DateField(),
+            ),
+        ),
+        developer_count=Coalesce(Subquery(developer_count, output_field=IntegerField()), 0),
+    ).annotate(
+        # a case is opened once per developer and missed date; days on hold only move a deadline later
+        covered_count=Coalesce(
+            Subquery(
+                DelayCase.objects.filter(
+                    issue_id=OuterRef("pk"),
+                    missed_date__gte=OuterRef("approved"),
+                    developer_id__in=developer_ids,
+                )
+                .values("issue_id")
+                .annotate(n=Count("developer_id", distinct=True))
+                .values("n"),
+                output_field=IntegerField(),
+            ),
+            0,
+        )
+    )
 
-    # open work items: past their due date, or with a due date change still waiting for approval
-    pending_ids = WorkItemDeadline.objects.filter(
-        workspace_id=setting.workspace_id, status=DeadlineChangeStatus.PENDING
-    ).values("issue_id")
-    open_items = (
+
+def _still_open(work_items):
+    return (
         work_items.exclude(state__group__in=CLOSED_GROUPS)
         # on hold: not late while it waits (and the days it waits move its deadline on)
         .exclude(Q(state__system_key__in=ON_HOLD_KEYS) | Q(state__group="on_hold"))
-        .filter(Q(target_date__lt=cutoff) | Q(id__in=pending_ids) | Q(deadline_changes__isnull=False))
-        .distinct()
     )
-    for issue in open_items.iterator(chunk_size=200):
+
+
+def _needing_a_case(work_items, setting, on_day, now=None):
+    """
+    The open work items whose approved deadline is today or before (today only once its due time, its own else the
+    default, is past, when `now` is given) and with a developer who has no case for it yet.
+    """
+    due = Q(approved__lt=on_day)
+    counted = Q()
+    if setting.enabled_at:
+        # missed before the workspace's deadlines counted: never a case
+        counted = Q(approved__gte=timezone.localtime(setting.enabled_at).date())
+    if now is not None:
+        from plane.utils.workspace_timezone import workspace_zone
+
+        local_time = now.astimezone(workspace_zone(workspace_id=setting.workspace_id)).time().replace(tzinfo=None)
+        own_time = Q(target_date=F("approved"), target_time__isnull=False)
+        due |= Q(approved=on_day) & own_time & Q(target_time__lte=local_time)
+        if setting.default_due_time and setting.default_due_time <= local_time:
+            due |= Q(approved=on_day) & ~own_time
+    return (
+        _with_approved_deadline(_still_open(work_items))
+        .filter(due, counted, developer_count__gt=0, covered_count__lt=F("developer_count"))
+        .order_by()
+    )
+
+
+def _open_each(work_items, setting, on_day, now=None):
+    opened = 0
+    for issue in work_items.iterator(chunk_size=200):
         deadline = deadline_after_holds(issue, approved_deadline(issue))
-        if _late(deadline, setting, on_day):
-            counts["opened"] += _open_for(issue, deadline, setting)
+        if _late(deadline, setting, on_day, issue, now):
+            opened += _open_for(issue, deadline, setting)
+    return opened
+
+
+def open_missed(setting, on_day=None, now=None, recent=False):
+    """
+    Open the cases of one workspace's missed deadlines (the open work items past them, and those finished late).
+    With `now`, a work item due today whose due time (its own, else the default) is past counts too. `recent` (the
+    every-minute check): only the work items due today or yesterday. Only the work items with a developer still
+    without a case are looked at one by one, so a check that finds nothing new is one query. Returns how many opened.
+    """
+    on_day = on_day or today()
+    work_items = Issue.issue_objects.filter(workspace_id=setting.workspace_id).select_related("project", "state")
+    if recent:
+        window = work_items.filter(target_date__gte=on_day - timedelta(days=1), target_date__lte=on_day)
+        return _open_each(_needing_a_case(window, setting, on_day, now or timezone.now()), setting, on_day, now)
+
+    opened = _open_each(_needing_a_case(work_items, setting, on_day, now), setting, on_day, now)
 
     # finished late: completed after the approved deadline (and its grace)
     since = timezone.now() - timedelta(days=COMPLETED_LOOKBACK_DAYS)
@@ -91,8 +177,13 @@ def check_workspace(setting, on_day=None):
         deadline = deadline_after_holds(issue, approved_deadline(issue))
         finished = timezone.localtime(issue.completed_at).date()
         if _late(deadline, setting, finished):
-            counts["opened"] += _open_for(issue, deadline, setting)
+            opened += _open_for(issue, deadline, setting)
+    return opened
 
+
+def check_workspace(setting, on_day=None):
+    """Open, update and escalate the delay cases of one workspace. Returns counts for the log."""
+    counts = {"opened": open_missed(setting, on_day), "escalated": 0, "advanced": 0, "cancelled": 0}
     now = timezone.now()
     for case in DelayCase.objects.filter(
         workspace_id=setting.workspace_id, status__in=OPEN_CASE_STATUSES
@@ -130,6 +221,29 @@ def gone_reason(case):
     if case.project.archived_at is not None:
         return "The project was archived"
     return None
+
+
+def hourly_open(now=None, recent=False):
+    """
+    Every workspace: open the cases of deadlines missed since the last check (a due date passed, or a due time today),
+    so they reach Approvals as soon as they are missed. `recent`: the every-minute check, of the work items due today
+    or yesterday only; every 6 hours all of them are looked at. Escalation and the summaries stay with the daily check.
+    """
+    now = now or timezone.now()
+    results = {}
+    for workspace_id in Workspace.objects.values_list("id", flat=True):
+        try:
+            from plane.utils.workspace_timezone import workspace_zone
+
+            setting = setting_for(workspace_id)
+            # the workspace's own date: its evening can already be the next day on the server, or the other way round
+            local_day = now.astimezone(workspace_zone(workspace_id=workspace_id)).date()
+            opened = open_missed(setting, local_day, now=now, recent=recent)
+            if opened:
+                results[str(workspace_id)] = opened
+        except Exception:  # noqa: BLE001 - logged, and the next workspace still runs
+            logger.exception("Hourly deadline check failed for workspace %s", workspace_id)
+    return results
 
 
 def daily_check(on_day=None):

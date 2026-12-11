@@ -482,6 +482,14 @@ export class QaService extends APIService {
     );
   }
 
+  /** each work item's defects (only those with any): own raised from it, total with its sub-work items' */
+  getWorkItemDefectCounts(
+    workspaceSlug: string,
+    projectId: string
+  ): Promise<Record<string, { own: number; total: number }>> {
+    return this.unwrap(this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/qa/work-items/defect-counts/`));
+  }
+
   // template and export (.xlsx downloads)
   downloadTemplate(workspaceSlug: string, projectId: string): Promise<Blob> {
     return this.unwrap(this.get(this.url(workspaceSlug, projectId, "import/template/"), { responseType: "blob" }));

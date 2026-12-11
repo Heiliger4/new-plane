@@ -178,6 +178,10 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         verbose_name_plural = "Issues"
         db_table = "issues"
         ordering = ("-created_at",)
+        indexes = [
+            # the deadline checks: a workspace's work items due on given days
+            models.Index(fields=["workspace", "target_date"], name="issue_workspace_due_idx"),
+        ]
 
     def save(self, *args, **kwargs):
         self._ensure_default_state()

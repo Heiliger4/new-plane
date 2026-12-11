@@ -25,6 +25,7 @@ from plane.db.models import (
     DelayCategory,
     DelayDecision,
     DelayDecisionKind,
+    OPEN_CASE_STATUSES,
     WorkspaceMember,
 )
 
@@ -73,7 +74,7 @@ def _enter_step(case, step, approver_ids, now, setting):
     case.current_approver_ids = sorted(set(approver_ids))
     case.participant_ids = sorted(set(case.participant_ids or []) | set(approver_ids))
     case.step_started_at = now
-    case.step_due_at = add_working_days(now, setting.step_days or 2)
+    case.step_due_at = add_working_days(now, setting.step_days or 2, setting.days_off)
     case.escalated_at = None
 
 
@@ -222,6 +223,51 @@ def open_case(issue, developer, missed_date, setting=None):
     return case, True
 
 
+STEP_OF_LEVEL = {roles.LEVEL_DIRECTOR: "director", roles.LEVEL_CTO: "cto", roles.LEVEL_ADMIN: "admin"}
+
+
+def close_for_new_date(issue_id, actor, level, new_date):
+    """
+    Someone whose approval is final (director, CTO, admin) set the work item a new due date after today: its open
+    delay cases have nothing left to decide, so they close as approved with that date. Returns how many closed.
+    """
+    from plane.db.models import Issue
+    from plane.utils.workspace_timezone import workspace_zone
+
+    step = STEP_OF_LEVEL.get(level)
+    if step is None or new_date is None:
+        return 0
+    now = timezone.now()
+    workspace_id = Issue.all_objects.filter(pk=issue_id).values_list("workspace_id", flat=True).first()
+    # the workspace's own date: its evening can already be the next day on the server, or the other way round
+    if workspace_id is None or new_date <= now.astimezone(workspace_zone(workspace_id=workspace_id)).date():
+        return 0
+    closed = []
+    with transaction.atomic():
+        for case in DelayCase.objects.select_for_update().filter(issue_id=issue_id, status__in=OPEN_CASE_STATUSES):
+            if actor is not None and str(actor.pk) == str(case.developer_id):
+                continue
+            case.requested_date = new_date
+            _log(
+                case,
+                step,
+                DelayDecisionKind.APPROVED,
+                actor,
+                acting_as=step,
+                comment=f"{roles.ROLE_LABELS[step]} set the due date to {new_date:%d %b %Y}; no justification needed",
+                date=new_date,
+            )
+            _close(case, DelayCaseStatus.APPROVED, now)
+            case.save()
+            closed.append(case)
+    if closed:
+        from .notify import case_event
+
+        for case in closed:
+            transaction.on_commit(lambda case=case: case_event(case, "closed_by_date", actor=actor))
+    return len(closed)
+
+
 def _as_date(value):
     from .history import _as_date as parse
 
@@ -285,7 +331,16 @@ RESUBMITTABLE = (DelayCaseStatus.AWAITING_JUSTIFICATION, DelayCaseStatus.REJECTE
 def acting_role(case, user):
     """The role `user` acts as on the case's current step, or None when they may not act on it."""
     step = current_step(case)
-    if step in (None, "developer"):
+    if step is None:
+        return None
+    if step == "developer":
+        # still waiting for the developer's justification: only the Super Admin decides it now
+        if (
+            roles.is_super_admin(user.pk)
+            and roles.is_workspace_admin(case.workspace_id, user.pk)
+            and str(user.pk) != str(case.developer_id)
+        ):
+            return "admin"
         return None
     if step in roles.CHAIN:
         held = roles.roles_of(case.workspace_id, case.project_id, case.developer_id, user.pk)
@@ -333,13 +388,17 @@ def decide(case, user, decision, comment, date=None):
     with transaction.atomic():
         case = DelayCase.objects.select_for_update().get(pk=case.pk)
         step = current_step(case)
-        if step in (None, "developer"):
+        if step is None:
             return "This case isn't waiting for an approval."
         if str(user.pk) == str(case.developer_id):
             return "Nobody approves their own delay."
         role = acting_role(case, user)
         if role is None:
+            if step == "developer":
+                return "This case isn't waiting for an approval."
             return "You can't decide this step of the case."
+        if step == "developer" and decision == "return":
+            return "It is already with the developer."
         if decision == "forward":
             if step != "director" or not [uid for uid in cto_ids(case) if uid != str(case.developer_id)]:
                 return "Only a director sends a case to the project's CTO."

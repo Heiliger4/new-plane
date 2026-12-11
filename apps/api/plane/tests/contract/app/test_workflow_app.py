@@ -239,6 +239,23 @@ class TestSteps:
         assert [step["status"] for step in data["steps"]] == ["done"] * 5
 
     @pytest.mark.django_db
+    def test_nothing_inside_a_step_gets_steps(self, session_client, workspace, project, teams, states, feature):
+        save_chain(session_client, workspace, project, teams)
+        assert session_client.post(url(workspace, project, f"issues/{feature.id}/workflow/steps/")).status_code == 201
+        step_item = items_by_step(feature)["PRD"][0].issue
+        child = Issue.objects.create(name="Draft", project=project, state=states["Backlog"], parent=step_item)
+        grandchild = Issue.objects.create(name="Review", project=project, state=states["Backlog"], parent=child)
+        for issue in (step_item, child, grandchild):
+            data = session_client.get(url(workspace, project, f"issues/{issue.id}/workflow/")).data
+            assert data["can_add_steps"] is False
+            refused = session_client.post(url(workspace, project, f"issues/{issue.id}/workflow/steps/"))
+            assert refused.status_code == 400 and "part of a step" in refused.data["error"]
+        assert not WorkflowStepItem.objects.filter(feature__in=[child, grandchild]).exists()
+        # a work item outside any step still can
+        other = Issue.objects.create(name="Cards", project=project, state=states["Backlog"])
+        assert session_client.get(url(workspace, project, f"issues/{other.id}/workflow/")).data["can_add_steps"]
+
+    @pytest.mark.django_db
     def test_labels_show_on_the_feature(self, session_client, workspace, project, teams, states, feature):
         body = chain(teams)
         body["labels"] = [
