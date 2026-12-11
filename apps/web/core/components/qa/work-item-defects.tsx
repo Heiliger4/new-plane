@@ -46,20 +46,29 @@ const useWorkItemDefectCounts = (workspaceSlug: string, projectId: string | unde
   return enabled ? data : undefined;
 };
 
-/** On a work item card or row: its own defects in red, once there are any; not on a parent (they're on its sub-work items). */
+/**
+ * On a work item card or row, in red once there are any: a work item's own defects; a parent's, the ones raised on its
+ * sub-work items (defects are raised on sub-work items, not on the parent).
+ */
 export const WorkItemDefectCount = observer(function WorkItemDefectCount(props: {
   workspaceSlug: string;
   projectId: string | undefined | null;
   issueId: string;
-  /** how many sub-work items it has: a parent shows no count */
+  /** how many sub-work items it has: a parent counts its sub-work items' defects */
   subItemCount?: number;
   className?: string;
 }) {
   const { workspaceSlug, projectId, issueId, subItemCount = 0, className } = props;
   const counts = useWorkItemDefectCounts(workspaceSlug, projectId)?.[issueId];
-  if (subItemCount > 0 || !counts?.own) return null;
+  const isParent = subItemCount > 0;
+  const shown = isParent ? (counts?.total ?? 0) : (counts?.own ?? 0);
+  if (!shown) return null;
   return (
-    <Tooltip tooltipHeading="Defects" tooltipContent={`${counts.own}`} position="top">
+    <Tooltip
+      tooltipHeading="Defects"
+      tooltipContent={isParent ? `${shown} in sub-work items` : `${shown}`}
+      position="top"
+    >
       <span
         className={cn(
           "flex flex-shrink-0 items-center gap-1 rounded-sm bg-danger-subtle px-1.5 py-0.5 text-11 font-medium text-danger-primary tabular-nums",
@@ -67,7 +76,7 @@ export const WorkItemDefectCount = observer(function WorkItemDefectCount(props: 
         )}
       >
         <Bug className="size-3" strokeWidth={2} />
-        {counts.own}
+        {shown}
       </span>
     </Tooltip>
   );
