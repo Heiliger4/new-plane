@@ -428,6 +428,11 @@ def record_move(user, issue, plan):
             decided_at=now,
             level=level,
         )
+        # like any due date a director or above sets: the delay case of the stretch that ended has nothing left to
+        # decide (left open, it would keep the next teamspace from moving or completing work that isn't late)
+        from .cases import close_for_new_date
+
+        close_for_new_date(issue.pk, user, level, plan["applied_due_date"])
         if plan["requested_due_date"]:
             WorkItemDeadline.objects.create(
                 **common,

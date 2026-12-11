@@ -148,6 +148,26 @@ class TestHandOver:
         assert history.approved_deadline(issue).isoformat() == due
 
     @pytest.mark.django_db
+    def test_an_admin_handing_over_late_work_closes_its_delay_case(self, org):
+        from plane.db.models import DelayCase
+        from plane.utils.deadlines.detection import check_workspace
+
+        # Dev missed the date and its case is open: the state is locked below director
+        issue = item(org, due_in=-3)
+        check_workspace(org["setting"])
+        case = DelayCase.objects.get(issue=issue)
+        assert case.is_open
+        due = (TODAY + timedelta(days=3)).isoformat()
+        response = move(org, "admin", issue, "qa", assignee_ids=[str(org["qa"].id)], handoff={"due_date": due})
+        assert response.status_code in (200, 204), response.data
+        # the new due date is the admin's: the case has nothing left to decide
+        case.refresh_from_db()
+        assert case.status == "approved" and case.requested_date.isoformat() == due
+        # so QA, on time with its own date, moves and completes the work item
+        response = move(org, "qa", issue, "done")
+        assert response.status_code in (200, 204), response.data
+
+    @pytest.mark.django_db
     def test_assignees_must_come_from_the_new_states_teamspaces(self, org):
         issue = item(org)
         due = (TODAY + timedelta(days=3)).isoformat()
