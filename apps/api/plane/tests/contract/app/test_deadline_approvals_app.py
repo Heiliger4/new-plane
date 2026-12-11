@@ -564,6 +564,22 @@ class TestApprovalChain:
         assert approved.acting_as == "director"
 
     @pytest.mark.django_db
+    def test_a_case_the_lead_lets_run_late_waits_on_the_director_too(self, org):
+        from plane.utils.deadlines.access import waiting_on
+
+        case = open_case(org)
+        cases.submit(case, org["developer"], "Reason", "other", FUTURE)
+        workspace_id = org["project"].workspace_id
+        # in time: only the lead's
+        assert list(waiting_on(workspace_id, org["director"].id)) == []
+        DelayCase.objects.filter(pk=case.pk).update(step_due_at=timezone.now() - timedelta(hours=1))
+        # past its time: the director (and the CTO) can step in; the lead still has it
+        assert [c.pk for c in waiting_on(workspace_id, org["director"].id)] == [case.pk]
+        assert [c.pk for c in waiting_on(workspace_id, org["cto"].id)] == [case.pk]
+        assert [c.pk for c in waiting_on(workspace_id, org["lead"].id)] == [case.pk]
+        assert list(waiting_on(workspace_id, org["outsider"].id)) == []
+
+    @pytest.mark.django_db
     def test_a_director_can_send_it_to_the_cto_from_the_team_leads_step(self, org):
         case = open_case(org)
         cases.submit(case, org["developer"], "Reason", "other", FUTURE)

@@ -2,6 +2,7 @@
 
 # Django imports
 from django.db.models import Q
+from django.utils import timezone
 
 # Module imports
 from plane.db.models import (
@@ -88,13 +89,36 @@ def waiting_on(workspace_id, user_id):
                 developer_id=user_id
             )
         )
+    mine = DelayCase.objects.filter(
+        workspace_id=workspace_id,
+        status__in=("pending_lead", "pending_director", "pending_cto", "pending_admin"),
+        current_approver_ids__contains=[str(user_id)],
+    ).exclude(developer_id=user_id)
     return on_live_work(
+        DelayCase.objects.filter(Q(pk__in=mine.values("pk")) | Q(pk__in=stalled_below(workspace_id, user_id)))
+    )
+
+
+def stalled_below(workspace_id, user_id):
+    """
+    Ids of cases past their step's time limit at a step below the person's own role in the chain (a team lead who
+    didn't act): a director or CTO of that chain can decide them in the lower role's place.
+    """
+    from django.contrib.auth import get_user_model
+
+    candidates = (
         DelayCase.objects.filter(
             workspace_id=workspace_id,
-            status__in=("pending_lead", "pending_director", "pending_cto", "pending_admin"),
-            current_approver_ids__contains=[str(user_id)],
-        ).exclude(developer_id=user_id)
+            status__in=("pending_lead", "pending_director"),
+            step_due_at__lt=timezone.now(),
+        )
+        .exclude(developer_id=user_id)
+        .exclude(current_approver_ids__contains=[str(user_id)])
     )
+    user = get_user_model().objects.filter(pk=user_id).first()
+    if user is None:
+        return []
+    return [case.pk for case in candidates if acting_role(case, user) in ("director", "cto")]
 
 
 def decided_by(workspace_id, user_id):
