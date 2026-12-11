@@ -16,9 +16,9 @@ A work item belongs to the teamspaces of its assignees, or its creator's when no
 It also lists every work item still overdue (due before that day, not done, not on hold; time on hold moves the due
 date), with how many days late, to the same people. Each work item names its team lead.
 
-The same report tells team leads and directors about their idle people: workspace Members who are in a project but
-have no open work assigned to them (work on hold still counts as work). It goes out on days with no missed deadline
-too, when someone is idle.
+At the same time team leads and directors get their own "Idle people" notification (its own row in the policy): the
+workspace Members of their teamspaces who are in a project but have no open work assigned to them (work on hold still
+counts as work). It goes out on days with no missed deadline too, when someone is idle.
 
 The hourly beat task calls `send_due_reports`; a workspace's report goes out on the first run from REPORT_HOUR in its
 time zone, once a day (`WorkspaceDeadlineSetting.report_sent_on`), so a worker that was down at that hour catches up
@@ -227,7 +227,7 @@ def idle_people(workspace):
 
 
 def idle_recipients(workspace):
-    """{receiver id: [idle person]} for the team leads and directors of each idle person (not the person)."""
+    """{receiver id: [idle person]} for the leads and directors of each idle person's teamspaces (not the person)."""
     idle = idle_people(workspace)
     if not idle:
         return {}
@@ -243,8 +243,8 @@ def idle_recipients(workspace):
             "url": app_url(f"{workspace.slug}/profile/{member_id}/"),
         }
         for project_id in project_ids:
-            holders = roles.chain_holders(workspace.id, project_id, member_id)
-            for user_id in [*holders["team_lead"], *holders["director"]]:
+            # only their own teamspaces' leads and directors (no workspace-wide fallback)
+            for user_id in roles.teamspace_leads_and_directors(workspace.id, project_id, member_id):
                 if str(user_id) != member_id:
                     report[str(user_id)][member_id] = row
     return {receiver: sorted(rows.values(), key=lambda r: r["name"].lower()) for receiver, rows in report.items()}
@@ -283,33 +283,31 @@ def title_for(count, day, idle_count=0, overdue_count=0):
 
 
 def send_report(workspace, day, issues=None):
-    """Send `day`'s report in a workspace. Returns how many people it went to."""
+    """Send `day`'s report, and the idle people alerts, in a workspace. Returns how many people they went to."""
+    reached = set(send_idle_people(workspace, day))
     policy = notification_policy.policy_for(workspace.id)
     category = notification_policy.DEADLINE_REPORT
     channels = [channel for channel in notification_policy.CHANNELS if policy[channel].get(category, True)]
     if not channels:
-        return 0
+        return len(reached)
     issues = list(issues if issues is not None else missed_on(workspace.id, day))
     late = overdue_before(workspace.id, day)
-    idle_by_receiver = idle_recipients(workspace)
-    if not issues and not late and not idle_by_receiver:
-        return 0
+    if not issues and not late:
+        return len(reached)
     from plane.bgtasks.deadline_task import send_deadline_report_email, send_deadline_report_telegram
 
     url = app_url(f"{workspace.slug}/notifications")
-    sent = 0
     missed = recipients(workspace.id, issues) if issues else {}
     overdue_by_receiver = recipients(workspace.id, late) if late else {}
-    for receiver_id in sorted(set(missed) | set(overdue_by_receiver) | set(idle_by_receiver)):
+    for receiver_id in sorted(set(missed) | set(overdue_by_receiver)):
         rows = missed.get(receiver_id, [])
-        idle = idle_by_receiver.get(receiver_id, [])
         # their own first, then their people's
         rows.sort(key=lambda row: (not row[2], row[0].project.identifier, row[0].sequence_id))
         items = [_item(workspace, *row) for row in rows]
         # the longest overdue first
         late_rows = sorted(overdue_by_receiver.get(receiver_id, []), key=lambda row: row[0].target_date)
         late_items = [_item(workspace, *row, day=day) for row in late_rows]
-        title = title_for(len(items), day, len(idle), len(late_items))
+        title = title_for(len(items), day, overdue_count=len(late_items))
         try:
             if "in_app" in channels:
                 Notification.objects.create(
@@ -328,9 +326,6 @@ def send_report(workspace, day, issues=None):
                             # every work item still past its due date, with its team lead
                             "overdue": late_items[:MAX_ITEMS],
                             "overdue_count": len(late_items),
-                            # their team's people with no open work
-                            "idle": idle[:MAX_ITEMS],
-                            "idle_count": len(idle),
                         }
                     },
                 )
@@ -341,7 +336,6 @@ def send_report(workspace, day, issues=None):
                     items[:MAX_ITEMS],
                     len(items),
                     url,
-                    idle=idle[:MAX_ITEMS],
                     overdue=late_items[:MAX_ITEMS],
                     overdue_count=len(late_items),
                 )
@@ -352,14 +346,55 @@ def send_report(workspace, day, issues=None):
                     items[:MAX_ITEMS],
                     len(items),
                     url,
-                    idle=idle[:MAX_ITEMS],
                     overdue=late_items[:MAX_ITEMS],
                     overdue_count=len(late_items),
                 )
-            sent += 1
+            reached.add(receiver_id)
         except Exception:  # noqa: BLE001 - one person's report can't stop everyone else's
             logger.exception("Deadline report for %s not sent", receiver_id)
-    return sent
+    return len(reached)
+
+
+def send_idle_people(workspace, day):
+    """
+    Each team lead's and director's list of their teamspaces' idle people, on the channels the "Idle people" row of
+    the policy allows. Returns the ids of the people it went to.
+    """
+    policy = notification_policy.policy_for(workspace.id)
+    category = notification_policy.IDLE_PEOPLE
+    channels = [channel for channel in notification_policy.CHANNELS if policy[channel].get(category, True)]
+    if not channels:
+        return []
+    idle_by_receiver = idle_recipients(workspace)
+    if not idle_by_receiver:
+        return []
+    from plane.bgtasks.deadline_task import send_idle_people_email, send_idle_people_telegram
+
+    url = app_url(f"{workspace.slug}/notifications")
+    reached = []
+    for receiver_id in sorted(idle_by_receiver):
+        people = idle_by_receiver[receiver_id]
+        title = f"Idle people · {day:%d %b %Y} · {len(people)}"
+        try:
+            if "in_app" in channels:
+                Notification.objects.create(
+                    workspace=workspace,
+                    project=None,
+                    receiver_id=receiver_id,
+                    entity_identifier=None,
+                    entity_name="idle_people",
+                    title=title,
+                    sender="deadline",
+                    data={"idle_people": {"date": day.isoformat(), "people": people[:MAX_ITEMS], "count": len(people)}},
+                )
+            if "email" in channels:
+                send_idle_people_email.delay(receiver_id, title, people[:MAX_ITEMS], url)
+            if "telegram" in channels:
+                send_idle_people_telegram.delay(receiver_id, title, people[:MAX_ITEMS], url)
+            reached.append(receiver_id)
+        except Exception:  # noqa: BLE001 - one person's alert can't stop everyone else's
+            logger.exception("Idle people alert for %s not sent", receiver_id)
+    return reached
 
 
 def _claim(workspace, day):

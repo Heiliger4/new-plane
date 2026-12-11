@@ -202,6 +202,30 @@ class TestRoleInputChecks:
         assert cleared.status_code == 200 and DEADLINES_CHANGE_PASSED not in cleared.data["permissions"]
 
     @pytest.mark.django_db
+    def test_a_custom_role_on_admin_access_holds_only_what_is_ticked(self, session_client, workspace):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        manager = session_client.post(
+            roles_url(workspace), {"name": "Manager", "base_role": 20, "permissions": []}, format="json"
+        ).data
+        user = make_member(workspace, "manny")
+        WorkspaceMember.objects.filter(workspace=workspace, member=user).update(role=20)
+        session_client.put(roles_url(workspace, f"members/{user.id}/"), {"role_id": manager["id"]}, format="json")
+        # the roles made before this change keep everything they held
+        backfill = importlib.import_module("plane.db.migrations.0199_custom_admin_roles_hold_ticked")
+        backfill.keep_what_they_held(django_apps, None)
+        assert has_permission(user, "activity_log.view", workspace_id=workspace.id)
+        held = WorkspaceRole.objects.get(pk=manager["id"]).permissions
+        unticked = [key for key in held if key != "activity_log.view"]
+        url = roles_url(workspace, f"{manager['id']}/")
+        response = session_client.patch(url, {"permissions": unticked}, format="json")
+        assert response.status_code == 200 and "activity_log.view" not in response.data["permissions"]
+        assert not has_permission(user, "activity_log.view", workspace_id=workspace.id)
+        assert has_permission(user, "analytics.view", workspace_id=workspace.id)
+
+    @pytest.mark.django_db
     def test_changing_and_deleting_a_custom_role(self, session_client, workspace):
         role = session_client.post(roles_url(workspace), {"name": "Auditor", "base_role": 15}, format="json").data
         url = roles_url(workspace, f"{role['id']}/")

@@ -13,6 +13,7 @@ import {
   Send,
   SlidersHorizontal,
   Workflow,
+  UserRoundX,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 // plane imports
@@ -80,6 +81,12 @@ const CATEGORY: Record<TPolicyCategory, { label: string; short: string; hint: st
     short: "Defects",
     hint: "A defect or ticket in the Issue tracker is assigned to someone",
     icon: Bug,
+  },
+  idle_people: {
+    label: "Idle people",
+    short: "Idle",
+    hint: "Each evening, team leads and directors hear who in their teamspace has no open work",
+    icon: UserRoundX,
   },
 };
 const CHANNELS: { key: TNotificationChannel; label: string; icon: LucideIcon }[] = [

@@ -1,6 +1,6 @@
 import { useContext, useState } from "react";
 import { observer } from "mobx-react";
-import { ChevronDown, ClipboardList } from "lucide-react";
+import { ChevronDown, ClipboardList, UserRoundX } from "lucide-react";
 // plane imports
 import type { TNotificationDeadlineReport, TNotificationDeadlineReportItem } from "@plane/types";
 import { Row } from "@plane/ui";
@@ -53,8 +53,11 @@ export const DeadlineReportNotification = observer(function DeadlineReportNotifi
   notificationId: string;
   report: TNotificationDeadlineReport;
   options: React.ReactNode;
+  /** the idle people alert uses the same card */
+  variant?: "report" | "idle";
 }) {
-  const { workspaceSlug, notificationId, report, options } = props;
+  const { workspaceSlug, notificationId, report, options, variant = "report" } = props;
+  const Icon = variant === "idle" ? UserRoundX : ClipboardList;
   const { asJson: notification, markNotificationAsRead } = useNotification(notificationId);
   const router = useAppRouter();
   const panel = useContext(InboxPanelContext);
@@ -103,13 +106,13 @@ export const DeadlineReportNotification = observer(function DeadlineReportNotifi
       )}
       <div className="flex w-full gap-2">
         <div className="grid size-12 flex-shrink-0 place-items-center rounded-full bg-danger-subtle text-danger-primary">
-          <ClipboardList className="size-5" />
+          <Icon className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
             <button type="button" onClick={() => void toggle()} className="min-w-0 flex-1 text-left">
               <p className="text-body-xs-medium text-primary">
-                Deadlines report
+                {variant === "idle" ? "Idle people" : "Deadlines report"}
                 {parts.map((part) => (
                   <span key={part.label}>
                     {" · "}

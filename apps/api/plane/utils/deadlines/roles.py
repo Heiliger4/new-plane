@@ -122,6 +122,16 @@ def chain_holders(workspace_id, project_id, developer_id):
     return {step: [user_id for user_id in ids if user_id != developer] for step, ids in holders.items()}
 
 
+def teamspace_leads_and_directors(workspace_id, project_id, member_id):
+    """The active leads and directors of the member's own teamspaces in a project."""
+    teams = list(developer_teams(project_id, member_id))
+    if not teams:
+        return []
+    leads = User.objects.filter(leading_project_teams__in=teams).values_list("id", flat=True)
+    directors = User.objects.filter(directing_project_teams__in=teams).values_list("id", flat=True)
+    return _active(workspace_id, [*leads, *directors])
+
+
 def roles_of(workspace_id, project_id, developer_id, user_id):
     """The chain steps `user_id` holds for this case, in chain order."""
     holders = chain_holders(workspace_id, project_id, developer_id)
