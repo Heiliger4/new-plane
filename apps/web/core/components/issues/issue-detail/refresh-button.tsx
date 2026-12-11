@@ -16,26 +16,24 @@ type Props = {
   issueId: string;
 };
 
-/** Reloads this work item's section (properties, sub-work items, relations, activity, defects, deadline) in place. */
+/** Reloads this work item only (properties, sub-work items, relations, activity and its cards), not the rest of the page. */
 export const WorkItemRefreshButton = observer(function WorkItemRefreshButton(props: Props) {
   const { workspaceSlug, projectId, issueId } = props;
   const [refreshing, setRefreshing] = useState(false);
   const { isMobile } = usePlatformOS();
   const { mutate } = useSWRConfig();
-  const { fetchIssue, fetchSubIssues, fetchRelations, fetchActivities, fetchComments } = useIssueDetail();
+  const { fetchIssue, fetchRelations } = useIssueDetail();
 
   const refresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
     try {
       await Promise.allSettled([
+        // the work item with its sub-work items, activity and comments
         fetchIssue(workspaceSlug, projectId, issueId),
-        fetchSubIssues(workspaceSlug, projectId, issueId),
         fetchRelations(workspaceSlug, projectId, issueId),
-        fetchActivities(workspaceSlug, projectId, issueId),
-        fetchComments(workspaceSlug, projectId, issueId),
-        // the page's other cards (workflow, defects, deadline) load through SWR: revalidate what is on screen
-        mutate(() => true),
+        // its cards (workflow, defects, deadline, time tracking, testing): only the ones keyed by this work item
+        mutate((key) => (typeof key === "string" ? key : JSON.stringify(key ?? "")).includes(issueId)),
       ]);
     } finally {
       setRefreshing(false);
